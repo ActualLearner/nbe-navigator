@@ -7,13 +7,13 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_postgres import PGVector
 
-DATA_DIR = settings.BASE_DIR.parent / "data" / "extracted_md"
+DATA_DIR = settings.BASE_DIR.parent / "data" / "extracted"
 
 
 def ingest_markdown_files():
     """Reads .md files, chunks them, and saves embeddings to pgvector."""
 
-    embeddings = GoogleGenerativeAIEmbeddings(model="models/embedding-001")
+    embeddings = GoogleGenerativeAIEmbeddings(model="gemini-embedding-001")
 
     connection = os.environ.get("DATABASE_URL")
     vector_store = PGVector(
@@ -34,7 +34,6 @@ def ingest_markdown_files():
     for md_file in DATA_DIR.glob("*.md"):
         filename = md_file.name
 
-        # Check if we already embedded this file (Idempotency!)
         if Document.objects.filter(filename=filename, embedded=True).exists():
             print(f"Skipping {filename}, already embedded.")
             continue
