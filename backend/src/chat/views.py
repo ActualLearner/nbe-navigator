@@ -1,31 +1,48 @@
 import uuid
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
-from rest_framework import status
+import json
+import asyncio
+from django.http import JsonResponse
+from django.views.decorators.http import require_http_methods
+from django.views.decorators.csrf import csrf_exempt
 from .services.rag_chain import RagChatBot
 
+_bot: RagChatBot | None = None
+_bot_lock = None
 
-@api_view(["POST"])
-def chat_endpoint(request):
-    session_id = request.data.get("session_id")
-    user_message = request.data.get("message")
+
+def _get_lock():
+    global _bot_lock
+    if _bot_lock is None:
+        _bot_lock = asyncio.Lock()
+    return _bot_lock
+
+
+async def get_bot() -> RagChatBot:
+    global _bot
+    async with _get_lock():
+        if _bot is None:
+            _bot = await RagChatBot.create()
+    return _bot
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+async def chat_endpoint(request):
+    try:
+        body = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    user_message = body.get("message")
+    session_id = body.get("session_id") or str(uuid.uuid4())
 
     if not user_message:
-        return Response(
-            {"error": "Message is required"}, status=status.HTTP_400_BAD_REQUEST
-        )
-
-    if not session_id:
-        session_id = str(uuid.uuid4())
-
-    bot = RagChatBot()
+        return JsonResponse({"error": "Message is required"}, status=400)
 
     try:
-        response = bot.ask(user_message, session_id)
-        return Response({"response": response, "session_id": session_id})
+        bot = await get_bot()
+        response = await bot.ask(user_message, session_id)
+        return JsonResponse({"session_id": session_id, "response": response["answer"]})
 
     except Exception as e:
-        print(e)
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    finally:
-        bot.close()
+        return JsonResponse({"error": str(e)}, status=500)
