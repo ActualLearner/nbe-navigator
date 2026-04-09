@@ -1,3 +1,4 @@
+import asyncio
 from django.core.management.base import BaseCommand
 from documents.services.embedder import ingest_markdown_files
 
@@ -7,5 +8,5 @@ class Command(BaseCommand):
 
     def handle(self, *args, **kwargs):
         self.stdout.write("Starting ingestion process...")
-        ingest_markdown_files()
+        asyncio.run(ingest_markdown_files())
         self.stdout.write(self.style.SUCCESS("Ingestion complete!"))

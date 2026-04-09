@@ -6,7 +6,7 @@ services:
     container_name: nbe_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: nbe_navigator
+      POSTGRES_DB: nbe_db
       POSTGRES_USER: nbe_user
       POSTGRES_PASSWORD: nbe_password
     ports:
@@ -14,7 +14,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nbe_user -d nbe_navigator"]
+      test: ["CMD-SHELL", "pg_isready -U nbe_user -d nbe_db"]
       interval: 10s
       timeout: 5s
       retries: 5
