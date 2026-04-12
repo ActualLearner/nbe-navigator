@@ -216,3 +216,4 @@ docker-data/
 .sass-cache/
 debug/
 release/\n# Generated data\nbackend/data/extracted/
+backend/data/extracted/
