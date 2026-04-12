@@ -1,16 +1,18 @@
-import uuid
-import json
 import asyncio
-from django.http import JsonResponse
-from django.views.decorators.http import require_http_methods
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import mixins, status, viewsets
+from rest_framework.exceptions import NotFound
+from rest_framework.response import Response
+from drfasyncview import AsyncAPIView
+from django.db.models import Count
+from .models import ChatMessage, ChatSession
+from .serializers import MessageSerializer, SessionDetailSerializer, SessionSerializer
 from .services.rag_chain import RagChatBot
 
 _bot: RagChatBot | None = None
 _bot_lock = None
 
 
-def _get_lock():
+def _get_lock() -> asyncio.Lock:
     global _bot_lock
     if _bot_lock is None:
         _bot_lock = asyncio.Lock()
@@ -25,24 +27,77 @@ async def get_bot() -> RagChatBot:
     return _bot
 
 
-@csrf_exempt
-@require_http_methods(["POST"])
-async def chat_endpoint(request):
-    try:
-        body = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
+# ── Session ViewSet ───────────────────────────────────────────────────────────
+class SessionViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    def get_queryset(self):
+        return ChatSession.objects.annotate(message_count=Count("messages")).order_by(
+            "-created_at"
+        )
 
-    user_message = body.get("message")
-    session_id = body.get("session_id") or str(uuid.uuid4())
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return SessionDetailSerializer
+        return SessionSerializer
 
-    if not user_message:
-        return JsonResponse({"error": "Message is required"}, status=400)
 
-    try:
-        bot = await get_bot()
-        response = await bot.ask(user_message, session_id)
-        return JsonResponse({"session_id": session_id, "response": response["answer"]})
+# ── Message ViewSet ───────────────────────────────────────────────────────────
+class MessageViewSet(
+    mixins.ListModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = MessageSerializer
 
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
+    def get_queryset(self):
+        session_id = self.kwargs["session_id"]
+        if not ChatSession.objects.filter(pk=session_id).exists():
+            raise NotFound()
+        return ChatMessage.objects.filter(session_id=session_id)
+
+
+# ── Chat endpoint ─────────────────────────────────────────────────────────────
+class ChatEndpoint(AsyncAPIView):
+    async def post(self, request, session_id):
+        content = request.data.get("content")
+        if not content:
+            return Response(
+                {"error": "content is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            session = await ChatSession.objects.aget(pk=session_id)
+        except ChatSession.DoesNotExist:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        history_rows = [msg async for msg in session.messages.order_by("created_at")]
+        history = RagChatBot.build_history(history_rows)
+
+        await session.messages.acreate(
+            role=ChatMessage.Role.HUMAN,
+            content=content,
+        )
+
+        try:
+            bot = await get_bot()
+            answer = await bot.ask(content, history)
+        except Exception as e:
+            return Response(
+                {"detail": f"Service error: {e}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ai_message = await session.messages.acreate(
+            role=ChatMessage.Role.AI,
+            content=answer,
+        )
+
+        return Response(
+            MessageSerializer(ai_message).data,
+            status=status.HTTP_201_CREATED,
+        )
