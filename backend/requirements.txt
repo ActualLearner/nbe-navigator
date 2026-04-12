@@ -17,6 +17,7 @@ Django==6.0.3
 django-stubs==6.0.1
 django-stubs-ext==6.0.1
 djangorestframework==3.17.0
+drfasyncview==0.2.3
 filetype==1.2.0
 frozenlist==1.8.0
 google-auth==2.49.1
