@@ -19,7 +19,7 @@ class SessionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ChatSession
-        fields = ["id", "created_at", "message_count"]
+        fields = ["id", "name", "created_at", "message_count"]
         read_only_fields = ["id", "created_at"]
 
 
@@ -27,4 +27,4 @@ class SessionDetailSerializer(SessionSerializer):
     messages = MessageSerializer(many=True, read_only=True)
 
     class Meta(SessionSerializer.Meta):
-        fields = ["id", "created_at", "message_count", "messages"]
+        fields = ["id", "name", "created_at", "message_count", "messages"]

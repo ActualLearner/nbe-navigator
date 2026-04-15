@@ -85,7 +85,7 @@ class ChatEndpoint(AsyncAPIView):
 
         try:
             bot = await get_bot()
-            answer = await bot.ask(content, history)
+            answer, session_name = await bot.ask(content, history)
         except Exception as e:
             return Response(
                 {"detail": f"Service error: {e}"},
@@ -96,6 +96,10 @@ class ChatEndpoint(AsyncAPIView):
             role=ChatMessage.Role.AI,
             content=answer,
         )
+
+        if session_name:
+            session.name = session_name
+            await session.asave(update_fields=["name"])
 
         return Response(
             MessageSerializer(ai_message).data,
