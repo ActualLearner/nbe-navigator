@@ -1,0 +1,61 @@
+x-backend-base: &backend-base
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: prod
+  env_file:
+    - .env.prod
+  environment:
+    PYTHONPATH: /app/src
+    DATABASE_URL: postgresql://nbe_user:nbe_password@postgres:5432/nbe_db
+    CELERY_BROKER_URL: redis://redis:6379/0
+    DEBUG: "False"
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_started
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: nbe_postgres
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nbe_user -d nbe_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nbe_redis
+    restart: unless-stopped
+    expose:
+      - "6379"
+
+  backend:
+    <<: *backend-base
+    container_name: nbe_backend
+    ports:
+      - "8000:8000"
+
+  celery_worker:
+    <<: *backend-base
+    container_name: nbe_celery_worker
+    command: ["celery", "-A", "config", "worker", "--loglevel=info"]
+
+  celery_beat:
+    <<: *backend-base
+    container_name: nbe_celery_beat
+    command: ["celery", "-A", "config", "beat", "--loglevel=info"]
+
+volumes:
+  postgres_data:
