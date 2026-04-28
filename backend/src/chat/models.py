@@ -1,6 +1,8 @@
 import uuid
 from django.db import models
 
+CHAT_MESSAGE_MAX_LENGTH = 4000
+
 
 class ChatSession(models.Model):
     name = models.CharField(max_length=225, blank=True, null=True)

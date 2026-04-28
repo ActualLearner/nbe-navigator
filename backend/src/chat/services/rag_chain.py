@@ -1,30 +1,19 @@
 import re
-from psycopg_pool import AsyncConnectionPool
 from langchain_postgres import PGVectorStore
 from langchain_groq import ChatGroq
-from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
+from langchain_core.messages import BaseMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import RunnableLambda
-from langchain_classic.chains import (
-    create_history_aware_retriever,
-    create_retrieval_chain,
-)
-from langchain_classic.chains.combine_documents import create_stuff_documents_chain
+from langchain.chains import create_history_aware_retriever, create_retrieval_chain
+from langchain.chains.combine_documents import create_stuff_documents_chain
 
 from core.vector_store import get_vector_store
-from core.db_pool import get_pool
 
 
 class RagChatBot:
     """Async RAG service. Always instantiate via `await RagChatBot.create()`."""
 
-    def __init__(
-        self,
-        pool: AsyncConnectionPool,
-        vector_store: PGVectorStore,
-        llm: ChatGroq,
-    ):
-        self.pool = pool
+    def __init__(self, vector_store: PGVectorStore, llm: ChatGroq):
         self.vector_store = vector_store
         self.retriever = vector_store.as_retriever(search_kwargs={"k": 5})
         self.llm = llm
@@ -37,28 +26,10 @@ class RagChatBot:
     ) -> "RagChatBot":
         """Async factory — the only correct way to instantiate RagChatBot."""
         vector_store = await get_vector_store()
-        pool = await get_pool()
         llm = ChatGroq(model=model_name, temperature=temperature)
-        return cls(pool, vector_store, llm)
-
-    @staticmethod
-    def build_history(messages: list) -> list[BaseMessage]:
-        """Convert a queryset of ChatMessage rows into LangChain message objects.
-
-        Called by the view before passing history into ask().
-        """
-        result = []
-        for msg in messages:
-            if msg.role == "human":
-                result.append(HumanMessage(content=msg.content))
-            else:
-                result.append(AIMessage(content=msg.content))
-        return result
+        return cls(vector_store, llm)
 
     def _build_chain(self, is_new_session: bool = False):
-        """Build the RAG chain. No longer scoped to a connection or session —
-        history is injected directly as a list of messages."""
-
         rephrase_prompt = ChatPromptTemplate.from_messages(
             [
                 (
@@ -71,7 +42,6 @@ class RagChatBot:
             ]
         )
 
-        # Coerce AIMessage → str before the retriever embeds the query.
         _safe_retriever = (
             RunnableLambda(lambda x: x.content if hasattr(x, "content") else str(x))
             | self.retriever
@@ -108,31 +78,18 @@ class RagChatBot:
         )
 
         question_answer_chain = create_stuff_documents_chain(self.llm, qa_prompt)
-
         return create_retrieval_chain(history_aware_retriever, question_answer_chain)
 
     async def ask(
         self, question: str, history: list[BaseMessage]
     ) -> tuple[str, str | None]:
-        """Run the RAG chain with the given question and pre-fetched history.
-
-        Args:
-            question: The user's current message.
-            history: LangChain message objects built via build_history().
-
-        Returns:
-            The AI's answer string.
-        """
-        is_new_session = len(history) == 0
-        chain = self._build_chain(is_new_session)
-        response = await chain.ainvoke(
-            {"input": question, "chat_history": history},
-        )
+        chain = self._build_chain(is_new_session=len(history) == 0)
+        response = await chain.ainvoke({"input": question, "chat_history": history})
 
         answer: str = response["answer"]
-
         session_name: str | None = None
-        if is_new_session:
+
+        if len(history) == 0:
             match = re.search(r"<n>(.*?)</n>", answer, re.IGNORECASE)
             if match:
                 session_name = match.group(1).strip()

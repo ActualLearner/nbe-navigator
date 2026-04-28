@@ -1,33 +1,38 @@
-import asyncio
+import logging
+
+from django.db.models import Count
+from drfasyncview import AsyncAPIView
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
-from drfasyncview import AsyncAPIView
-from django.db.models import Count
+
 from .models import ChatMessage, ChatSession
-from .serializers import MessageSerializer, SessionDetailSerializer, SessionSerializer
+from .serializers import (
+    ChatMessageInputSerializer,
+    MessageSerializer,
+    SessionDetailSerializer,
+    SessionSerializer,
+)
 from .services.rag_chain import RagChatBot
 
-_bot: RagChatBot | None = None
-_bot_lock = None
+logger = logging.getLogger(__name__)
 
 
-def _get_lock() -> asyncio.Lock:
-    global _bot_lock
-    if _bot_lock is None:
-        _bot_lock = asyncio.Lock()
-    return _bot_lock
-
-
-async def get_bot() -> RagChatBot:
-    global _bot
-    async with _get_lock():
-        if _bot is None:
-            _bot = await RagChatBot.create()
-    return _bot
+def build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
+    """Convert ChatMessage rows into LangChain message objects."""
+    result = []
+    for msg in messages:
+        if msg.role == ChatMessage.Role.HUMAN:
+            result.append(HumanMessage(content=msg.content))
+        else:
+            result.append(AIMessage(content=msg.content))
+    return result
 
 
 # ── Session ViewSet ───────────────────────────────────────────────────────────
+
+
 class SessionViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
@@ -47,6 +52,8 @@ class SessionViewSet(
 
 
 # ── Message ViewSet ───────────────────────────────────────────────────────────
+
+
 class MessageViewSet(
     mixins.ListModelMixin,
     mixins.DestroyModelMixin,
@@ -62,13 +69,19 @@ class MessageViewSet(
 
 
 # ── Chat endpoint ─────────────────────────────────────────────────────────────
+
+
 class ChatEndpoint(AsyncAPIView):
+    """
+    POST /api/sessions/<session_id>/messages/ask/
+    """
+
     async def post(self, request, session_id):
-        content = request.data.get("content")
-        if not content:
-            return Response(
-                {"error": "content is required"}, status=status.HTTP_400_BAD_REQUEST
-            )
+        input_serializer = ChatMessageInputSerializer(data=request.data)
+        if not input_serializer.is_valid():
+            return Response(input_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        content: str = input_serializer.validated_data["content"]
 
         try:
             session = await ChatSession.objects.aget(pk=session_id)
@@ -76,20 +89,19 @@ class ChatEndpoint(AsyncAPIView):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
         history_rows = [msg async for msg in session.messages.order_by("created_at")]
-        history = RagChatBot.build_history(history_rows)
-
-        await session.messages.acreate(
-            role=ChatMessage.Role.HUMAN,
-            content=content,
-        )
+        history = build_history(history_rows)
+        await session.messages.acreate(role=ChatMessage.Role.HUMAN, content=content)
 
         try:
-            bot = await get_bot()
+            bot = await RagChatBot.create()
             answer, session_name = await bot.ask(content, history)
-        except Exception as e:
+        except Exception:
+            logger.exception("RAG chain failed for session %s", session_id)
             return Response(
-                {"detail": f"Service error: {e}"},
-                status=status.HTTP_400_BAD_REQUEST,
+                {
+                    "detail": "An error occurred while processing your request. Please try again."
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         ai_message = await session.messages.acreate(
@@ -102,6 +114,5 @@ class ChatEndpoint(AsyncAPIView):
             await session.asave(update_fields=["name"])
 
         return Response(
-            MessageSerializer(ai_message).data,
-            status=status.HTTP_201_CREATED,
+            MessageSerializer(ai_message).data, status=status.HTTP_201_CREATED
         )

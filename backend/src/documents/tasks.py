@@ -1,5 +1,16 @@
 import logging
-from celery import shared_task
+
+try:
+    from celery import shared_task
+except ImportError:
+
+    def shared_task(*_args, **_kwargs):
+        def decorator(func):
+            return func
+
+        return decorator
+
+
 from documents.services.pipeline import PipelineSummary, run_etl
 
 logger = logging.getLogger(__name__)
@@ -10,8 +21,9 @@ def sync_nbe_docs_nightly() -> dict[str, int | list[str]]:
     """
     Celery Beat task: nightly full ETL — harvest → extract → embed.
 
-    Already-embedded documents are skipped via the source_url + embedded=True
-    check in the pipeline, so re-running is always safe.
+    Replaces the old harvest-only task. Already-embedded documents are
+    skipped via the source_url + embedded=True check in the pipeline, so
+    re-running is always safe.
     """
     logger.info("Starting nightly NBE document sync...")
     summary: PipelineSummary = run_etl()
@@ -24,7 +36,5 @@ def sync_nbe_docs_nightly() -> dict[str, int | list[str]]:
         "embed_err": summary.embed_err,
         "errors": summary.errors,
     }
-    if summary.errors:
-        logger.warning("Nightly sync completed with %s error(s)", len(summary.errors))
     logger.info("Nightly sync complete: %s", result)
     return result
