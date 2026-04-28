@@ -39,6 +39,7 @@ services:
 
   backend:
     <<: *backend-base
+    command: ["sh", "-c", "python src/manage.py init_vector_store && python src/manage.py runserver 0.0.0.0:8000"]
     container_name: nbe_backend
     ports:
       - "8000:8000"
