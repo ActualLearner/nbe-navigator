@@ -1,7 +1,7 @@
 import logging
 
 from django.db.models import Count
-from drfasyncview import AsyncAPIView
+from adrf.views import APIView as AsyncAPIView
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
