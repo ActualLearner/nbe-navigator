@@ -11,7 +11,7 @@ from .models import CHAT_MESSAGE_MAX_LENGTH, ChatMessage, ChatSession
 def _strip_control_characters(value: str) -> str:
     """
     Remove C0/C1 control characters (except normal whitespace: tab, LF, CR).
-    This blocks null-bytes, escape sequences, and other non-printable chars
+    Blocks null bytes, escape sequences, and other non-printable characters
     that have no legitimate place in a chat message.
     """
     return "".join(
@@ -23,17 +23,15 @@ def _strip_control_characters(value: str) -> str:
 
 
 class ChatMessageInputSerializer(serializers.Serializer):
-    """Validates the incoming user message before it touches the DB or LLM."""
+    """Validates an incoming user message before it touches the DB or LLM."""
 
     content = serializers.CharField(
         min_length=1,
         max_length=CHAT_MESSAGE_MAX_LENGTH,
         trim_whitespace=True,
         error_messages={
-            "blank": "Message content must not be empty.",
-            "max_length": (
-                f"Message exceeds the {CHAT_MESSAGE_MAX_LENGTH}-character limit."
-            ),
+            "blank": "Message must not be empty.",
+            "max_length": f"Message exceeds the {CHAT_MESSAGE_MAX_LENGTH}-character limit.",
         },
     )
 

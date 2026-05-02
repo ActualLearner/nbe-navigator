@@ -11,9 +11,6 @@ COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN --mount=type=cache,target=/root/.cache/pip \
-  pip install -r requirements.txt
-
 COPY ./scripts/entrypoint.sh .
 
 RUN chmod +x entrypoint.sh
@@ -41,6 +38,7 @@ EXPOSE 8000
 CMD ["gunicorn", "config.asgi:application", \
   "--chdir", "src", \
   "--bind", "0.0.0.0:8000", \
-  "--workers", "2", \
+  "--workers", "1", \
+  "--threads", "4", \
   "--worker-class", "uvicorn.workers.UvicornWorker", \
   "--timeout", "120"]

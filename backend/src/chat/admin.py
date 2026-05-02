@@ -1,4 +1,5 @@
 from django.contrib import admin
+
 from .models import ChatMessage, ChatSession
 
 
@@ -12,11 +13,13 @@ class ChatMessageInline(admin.TabularInline):
 
 @admin.register(ChatSession)
 class ChatSessionAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "message_count", "created_at")
+    list_display = ("id", "name", "user", "message_count", "created_at")
+    list_filter = ("user",)
     readonly_fields = ("id", "created_at")
-    search_fields = ("id", "name")
+    search_fields = ("id", "name", "user__email", "user__supabase_id")
     ordering = ("-created_at",)
     inlines = (ChatMessageInline,)
+    raw_id_fields = ("user",)
 
     def message_count(self, obj):
         return obj.messages.count()
@@ -28,7 +31,7 @@ class ChatSessionAdmin(admin.ModelAdmin):
 class ChatMessageAdmin(admin.ModelAdmin):
     list_display = ("id", "session", "role", "short_content", "created_at")
     list_filter = ("role",)
-    search_fields = ("content", "session__id")
+    search_fields = ("content", "session__id", "session__user__email")
     ordering = ("-created_at",)
 
     def short_content(self, obj):

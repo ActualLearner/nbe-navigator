@@ -1,31 +1,27 @@
+"""
+documents/tasks.py
+
+Celery has been removed. The sync task is now triggered via
+POST /api/sync/ (see config/urls.py) and can be called manually:
+
+    python src/manage.py sync_nbe_docs
+
+"""
+
 import logging
-
-try:
-    from celery import shared_task
-except ImportError:
-
-    def shared_task(*_args, **_kwargs):
-        def decorator(func):
-            return func
-
-        return decorator
-
 
 from documents.services.pipeline import PipelineSummary, run_etl
 
 logger = logging.getLogger(__name__)
 
 
-@shared_task(name="documents.sync_nbe_docs_nightly")
-def sync_nbe_docs_nightly() -> dict[str, int | list[str]]:
+def sync_nbe_docs_nightly() -> dict:
     """
-    Celery Beat task: nightly full ETL — harvest → extract → embed.
-
-    Replaces the old harvest-only task. Already-embedded documents are
-    skipped via the source_url + embedded=True check in the pipeline, so
-    re-running is always safe.
+    Full ETL — harvest → extract → embed.
+    Already-embedded documents are skipped (source_url + embedded=True),
+    so re-running is always safe.
     """
-    logger.info("Starting nightly NBE document sync...")
+    logger.info("Starting NBE document sync...")
     summary: PipelineSummary = run_etl()
     result = {
         "pages_visited": summary.pages_visited,
@@ -36,5 +32,5 @@ def sync_nbe_docs_nightly() -> dict[str, int | list[str]]:
         "embed_err": summary.embed_err,
         "errors": summary.errors,
     }
-    logger.info("Nightly sync complete: %s", result)
+    logger.info("Sync complete: %s", result)
     return result

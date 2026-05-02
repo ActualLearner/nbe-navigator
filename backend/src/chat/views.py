@@ -16,11 +16,10 @@ from .serializers import (
 )
 from .services.rag_chain import RagChatBot
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("chat.views")
 
 
-def build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
-    """Convert ChatMessage rows into LangChain message objects."""
+def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
     result = []
     for msg in messages:
         if msg.role == ChatMessage.Role.HUMAN:
@@ -40,15 +39,26 @@ class SessionViewSet(
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
+    """
+    CRUD for ChatSessions.  Every queryset is filtered to request.user so a
+    user can never see, modify, or delete another user's sessions.
+    """
+
     def get_queryset(self):
-        return ChatSession.objects.annotate(message_count=Count("messages")).order_by(
-            "-created_at"
+        return (
+            ChatSession.objects.filter(user=self.request.user)
+            .annotate(message_count=Count("messages"))
+            .order_by("-created_at")
         )
 
     def get_serializer_class(self):
         if self.action == "retrieve":
             return SessionDetailSerializer
         return SessionSerializer
+
+    def perform_create(self, serializer):
+        # Bind the new session to the authenticated user.
+        serializer.save(user=self.request.user)
 
 
 # ── Message ViewSet ───────────────────────────────────────────────────────────
@@ -61,11 +71,19 @@ class MessageViewSet(
 ):
     serializer_class = MessageSerializer
 
-    def get_queryset(self):
+    def _get_session(self) -> ChatSession:
+        """Return the session only if it belongs to request.user."""
         session_id = self.kwargs["session_id"]
-        if not ChatSession.objects.filter(pk=session_id).exists():
+        try:
+            return ChatSession.objects.get(pk=session_id, user=self.request.user)
+        except ChatSession.DoesNotExist:
+            # Return 404 regardless of whether the session exists but belongs
+            # to another user — do not leak existence.
             raise NotFound()
-        return ChatMessage.objects.filter(session_id=session_id)
+
+    def get_queryset(self):
+        session = self._get_session()
+        return ChatMessage.objects.filter(session=session).order_by("created_at")
 
 
 # ── Chat endpoint ─────────────────────────────────────────────────────────────
@@ -74,29 +92,46 @@ class MessageViewSet(
 class ChatEndpoint(AsyncAPIView):
     """
     POST /api/sessions/<session_id>/messages/ask/
+
+    Validates input, enforces user ownership of the session, runs the RAG
+    chain, persists both turns, and returns the AI message.
     """
 
     async def post(self, request, session_id):
+        # ── 1. Validate input ─────────────────────────────────────────────────
         input_serializer = ChatMessageInputSerializer(data=request.data)
         if not input_serializer.is_valid():
             return Response(input_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         content: str = input_serializer.validated_data["content"]
 
+        # ── 2. Fetch session — enforce ownership ──────────────────────────────
         try:
-            session = await ChatSession.objects.aget(pk=session_id)
+            session = await ChatSession.objects.aget(pk=session_id, user=request.user)
         except ChatSession.DoesNotExist:
+            # 404 whether it doesn't exist or belongs to someone else.
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        # ── 3. Build history ──────────────────────────────────────────────────
         history_rows = [msg async for msg in session.messages.order_by("created_at")]
-        history = build_history(history_rows)
+        history = _build_history(history_rows)
+
+        # ── 4. Persist human message ──────────────────────────────────────────
+        # Written before the LLM call so it's in history if the user retries.
+        # If the LLM call fails, the orphaned message is harmless — on retry
+        # the LLM will see "Q: ... A: [nothing]" and answer correctly.
         await session.messages.acreate(role=ChatMessage.Role.HUMAN, content=content)
 
+        # ── 5. Run RAG chain ──────────────────────────────────────────────────
         try:
             bot = await RagChatBot.create()
             answer, session_name = await bot.ask(content, history)
         except Exception:
-            logger.exception("RAG chain failed for session %s", session_id)
+            logger.exception(
+                "RAG chain failed for session %s (user %s)",
+                session_id,
+                request.user.id,
+            )
             return Response(
                 {
                     "detail": "An error occurred while processing your request. Please try again."
@@ -104,6 +139,7 @@ class ChatEndpoint(AsyncAPIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        # ── 6. Persist AI reply ───────────────────────────────────────────────
         ai_message = await session.messages.acreate(
             role=ChatMessage.Role.AI,
             content=answer,

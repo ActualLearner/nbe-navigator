@@ -19,8 +19,6 @@ $RECYCLE.BIN/
 *.iml
 *.suo
 *.user
-*.userossc
-*.sln.docstates
 *.swp
 *.swo
 *~
@@ -36,8 +34,6 @@ yarn-error.log*
 pnpm-debug.log*
 *.pid
 *.pid.lock
-*.seed
-*.stackdump
 
 # ------------------------------
 # Environment / Secrets
@@ -135,53 +131,12 @@ htmlcov/
 pip-wheel-metadata/
 
 # ------------------------------
-# Java / Kotlin / JVM
+# Django / Celery
 # ------------------------------
-.gradle/
-.mvn/
-target/
-*.class
-
-# ------------------------------
-# Go
-# ------------------------------
-bin/
-.coverprofile
-
-# ------------------------------
-# Rust
-# ------------------------------
-target/
-
-# ------------------------------
-# .NET / C#
-# ------------------------------
-[Bb]in/
-[Oo]bj/
-*.rsuser
-
-# ------------------------------
-# C / C++ / CMake
-# ------------------------------
-cmake-build-*/
-CMakeFiles/
-CMakeCache.txt
-compile_commands.json
-Makefile
-makedep*
-libtool
-aclocal.m4
-m4/
-autom4te.cache/
-
-# ------------------------------
-# Swift / Xcode
-# ------------------------------
-.build/
-DerivedData/
-*.xcworkspace/xcuserdata/
-*.xcuserdatad/
-*.xcuserstate
+staticfiles/
+media/
+celerybeat-schedule
+celerybeat.pid
 
 # ------------------------------
 # Terraform / IaC
@@ -190,17 +145,7 @@ DerivedData/
 *.tfstate
 *.tfstate.*
 crash.log
-override.tf
-override.tf.json
-*_override.tf
-*_override.tf.json
 .terraform.lock.hcl
-
-# ------------------------------
-# Serverless / Cloud tooling
-# ------------------------------
-.serverless/
-.aws-sam/
 
 # ------------------------------
 # Containers
@@ -209,11 +154,7 @@ override.tf.json
 docker-data/
 
 # ------------------------------
-# Project-specific (safe defaults)
+# Project-specific
 # ------------------------------
 .cache/
-.cache-loader/
-.sass-cache/
-debug/
-release/\n# Generated data\nbackend/data/extracted/
 backend/data/extracted/

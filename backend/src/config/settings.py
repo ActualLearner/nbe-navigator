@@ -8,16 +8,24 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-
 SECRET_KEY = os.environ["SECRET_KEY"]
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
-
 DATABASES = {"default": dj_database_url.config(env="DATABASE_URL")}
 
+SUPABASE_URL = os.environ["SUPABASE_URL"]
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "users.authentication.SupabaseJWTAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+}
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -29,20 +37,19 @@ INSTALLED_APPS = [
     "drfasyncview",
     "rest_framework",
     "corsheaders",
+    "users",
     "documents",
     "chat",
 ]
-
-# ── Middleware ────────────────────────────────────────────────────────────────
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
-    "django.middleware.common.CommonMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -66,7 +73,6 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
@@ -76,20 +82,14 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
-
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
 
-
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
-
-# ── CORS ──────────────────────────────────────────────────────────────────────
-# Set CORS_ALLOWED_ORIGINS in .env as a comma-separated list of origins.
-# Example: CORS_ALLOWED_ORIGINS=https://app.yourdomain.com,https://yourdomain.com
 
 CORS_ALLOWED_ORIGINS = os.environ.get(
     "CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
@@ -97,22 +97,7 @@ CORS_ALLOWED_ORIGINS = os.environ.get(
 
 CORS_ALLOW_CREDENTIALS = True
 
-# ── Celery ────────────────────────────────────────────────────────────────────
-
-CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
-CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
-CELERY_TIMEZONE = TIME_ZONE
-
-try:
-    from celery.schedules import crontab
-
-    CELERY_BEAT_SCHEDULE = {
-        "sync-nbe-docs-nightly": {
-            "task": "documents.sync_nbe_docs_nightly",
-            "schedule": crontab(minute=0, hour=2),
-        }
-    }
-except ImportError:
-    CELERY_BEAT_SCHEDULE = {}
+# Sync endpoint secret — used by the cron-triggered /api/sync/ endpoint
+SYNC_SECRET = os.environ.get("SYNC_SECRET", "")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

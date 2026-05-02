@@ -1,18 +1,3 @@
-x-backend-base: &backend-base
-  build:
-    context: .
-    dockerfile: Dockerfile
-    target: dev
-  env_file:
-    - .env
-  volumes:
-    - ./src:/app/src
-  depends_on:
-    postgres:
-      condition: service_healthy
-    redis:
-      condition: service_started
-
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -30,29 +15,22 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7-alpine
-    container_name: nbe_redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-
   backend:
-    <<: *backend-base
-    command: ["sh", "-c", "python src/manage.py init_vector_store && python src/manage.py runserver 0.0.0.0:8000"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    env_file:
+      - .env
+    volumes:
+      - ./src:/app/src
+    depends_on:
+      postgres:
+        condition: service_healthy
     container_name: nbe_backend
     ports:
       - "8000:8000"
-
-  celery_worker:
-    <<: *backend-base
-    container_name: nbe_celery_worker
-    command: ["celery", "-A", "config", "worker", "--loglevel=info"]
-
-  celery_beat:
-    <<: *backend-base
-    container_name: nbe_celery_beat
-    command: ["celery", "-A", "config", "beat", "--loglevel=info"]
+    command: ["python", "src/manage.py", "runserver", "0.0.0.0:8000"]
 
 volumes:
   postgres_data:

@@ -1,19 +1,28 @@
 import uuid
+
 from django.db import models
 
 CHAT_MESSAGE_MAX_LENGTH = 4000
 
 
 class ChatSession(models.Model):
-    name = models.CharField(max_length=225, blank=True, null=True)
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="sessions",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    name = models.CharField(max_length=225, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
 
-    def __str__(self):
-        return str(self.id)
+    def __str__(self) -> str:
+        return f"{self.name or 'Unnamed'} ({self.id})"
 
 
 class ChatMessage(models.Model):
@@ -30,5 +39,5 @@ class ChatMessage(models.Model):
     content = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"[{self.role}] {self.content[:60]}"
