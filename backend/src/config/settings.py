@@ -14,9 +14,13 @@ DEBUG = os.environ.get("DEBUG", "False") == "True"
 
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
-DATABASES = {"default": dj_database_url.config(env="DATABASE_URL")}
+DATABASES = {
+    "default": dj_database_url.config(
+        env="DATABASE_URL", default="sqlite:///tmp/build.db"
+    )
+}
 
-SUPABASE_URL = os.environ["SUPABASE_URL"]
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
