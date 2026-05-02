@@ -1,3 +1,5 @@
+import asyncio
+
 from django.core.management.base import BaseCommand
 
 from core.vector_store import init_vector_table
@@ -8,5 +10,5 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         self.stdout.write("Initialising vector store table...")
-        init_vector_table()
+        asyncio.run(init_vector_table())
         self.stdout.write(self.style.SUCCESS("Vector store table ready."))
