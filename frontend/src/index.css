@@ -1,0 +1,114 @@
+:root {
+  --ink: #0e0e0d;
+  --ink-2: #1c1c1a;
+  --ink-3: #2a2a27;
+  --muted: #6b6b63;
+  --muted-2: #9b9b90;
+  --line: rgba(255,255,255,0.07);
+  --line-2: rgba(255,255,255,0.12);
+  --gold: #c9a84c;
+  --gold-dim: #8a6f2e;
+  --gold-glow: rgba(201,168,76,0.15);
+  --cream: #f5f0e8;
+  --cream-dim: #d4cfc4;
+  --surface: #161613;
+  --surface-2: #1e1e1b;
+  --surface-3: #252520;
+  --danger: #e05a4e;
+
+  --serif: 'Instrument Serif', Georgia, serif;
+  --mono: 'DM Mono', 'Fira Mono', monospace;
+  --sans: 'DM Sans', system-ui, sans-serif;
+
+  --radius: 4px;
+  --radius-lg: 10px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 16px; -webkit-font-smoothing: antialiased; }
+
+body {
+  background: var(--ink);
+  color: var(--cream);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--ink-3); border-radius: 2px; }
+
+/* ── Loading screen ── */
+.loading-screen {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+}
+
+.loader {
+  width: 20px; height: 20px;
+  border: 1.5px solid var(--ink-3);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  display: block;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Buttons ── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: var(--radius);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  border: none;
+  text-decoration: none;
+}
+
+.btn-gold {
+  background: var(--gold);
+  color: var(--ink);
+}
+.btn-gold:hover { background: #dbb95a; }
+
+.btn-ghost {
+  background: transparent;
+  color: var(--cream-dim);
+  border: 0.5px solid var(--line-2);
+}
+.btn-ghost:hover { background: var(--surface-2); color: var(--cream); }
+
+.btn-danger {
+  background: transparent;
+  color: var(--danger);
+  border: none;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.btn-danger:hover { background: rgba(224,90,78,0.1); }
+
+/* ── Input ── */
+input, textarea {
+  background: var(--surface-2);
+  border: 0.5px solid var(--line-2);
+  color: var(--cream);
+  font-family: var(--sans);
+  font-size: 14px;
+  border-radius: var(--radius);
+  outline: none;
+  transition: border-color 0.15s;
+}
+input:focus, textarea:focus { border-color: var(--gold-dim); }
+input::placeholder, textarea::placeholder { color: var(--muted); }
