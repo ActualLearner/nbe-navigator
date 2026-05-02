@@ -1,6 +1,7 @@
 import logging
 
 import jwt
+from asgiref.sync import sync_to_async
 from jwt import PyJWKClient
 from django.conf import settings
 from rest_framework import authentication
@@ -54,6 +55,7 @@ def _decode_token(token: str) -> dict | None:
 class SupabaseJWTAuthentication(authentication.BaseAuthentication):
 
     def authenticate(self, request):
+        """Sync path — used by standard DRF ViewSets (SessionViewSet, MessageViewSet)."""
         from users.models import User
 
         token = _extract_token(request)
@@ -66,6 +68,30 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
 
         try:
             user = User.get_or_create_from_claims(claims)
+            return (user, token)
+        except Exception:
+            logger.exception(
+                "Failed to upsert user from JWT claims (sub=%s)",
+                claims.get("sub", "unknown"),
+            )
+            raise AuthenticationFailed(
+                "An error occurred during authentication. Please try again."
+            )
+
+    async def authenticate_async(self, request):
+        """Async path — used by AsyncAPIView (ChatEndpoint)."""
+        from users.models import User
+
+        token = _extract_token(request)
+        if not token:
+            return None
+
+        claims = _decode_token(token)
+        if claims is None:
+            raise AuthenticationFailed("Invalid or expired authentication token.")
+
+        try:
+            user = await sync_to_async(User.get_or_create_from_claims)(claims)
             return (user, token)
         except Exception:
             logger.exception(
