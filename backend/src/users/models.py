@@ -16,16 +16,19 @@ from django.db import models
 
 
 class User(models.Model):
-    # The UUID Supabase puts in the `sub` claim of every JWT.  This is the
-    # permanent, immutable identifier for a Supabase user.
     supabase_id = models.UUIDField(unique=True, db_index=True)
-
-    # Cached from the JWT `email` claim so we can display it in the admin
-    # without calling Supabase.  Not used for auth decisions.
     email = models.EmailField(blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
 
     class Meta:
         verbose_name = "User"
@@ -40,7 +43,7 @@ class User(models.Model):
         """
         Upsert a User from a verified JWT payload.
 
-        Called by SupabaseJWTMiddleware on every authenticated request.
+        Called by SupabaseJWTAuthentication on every authenticated request.
         The `sub` claim is the Supabase user UUID and is the only required
         field — `email` is best-effort.
         """
