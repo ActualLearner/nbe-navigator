@@ -116,7 +116,7 @@ backend/
 ├── docker-compose.yml
 └── .env.example
 docs/
-├── requirements.md                  # Product Requirements Document (PRD)
+├── prd.md                           # Product Requirements Document (PRD)
 ├── architecture.md                  # Architecture overview + diagrams
 ├── ADRS.md                          # Architecture Decision Records
 └── diagrams/
@@ -161,7 +161,7 @@ For architecture diagrams, design decisions, and the full product spec:
 
 - [`docs/architecture.md`](docs/architecture.md) — system architecture with ETL and RAG pipeline diagrams
 - [`docs/ADRS.md`](docs/ADRS.md) — why specific technology choices were made
-- [`docs/requirements.md`](docs/requirements.md) — full product requirements document
+- [`docs/prd.md`](docs/prd.md) — product requirements document
 - [`docs/diagrams/`](docs/diagrams/) — standalone Mermaid diagrams
 
 ---
