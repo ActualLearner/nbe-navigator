@@ -1,5 +1,4 @@
 import re
-from langchain_postgres import PGVectorStore
 from langchain_groq import ChatGroq
 from langchain_core.messages import BaseMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -10,13 +9,13 @@ from langchain_classic.chains import (
 )
 from langchain_classic.chains.combine_documents import create_stuff_documents_chain
 
-from core.vector_store import get_vector_store
+from core.vector_store import VectorAdapter, get_vector_store
 
 
 class RagChatBot:
     """Async RAG service. Always instantiate via `await RagChatBot.create()`."""
 
-    def __init__(self, vector_store: PGVectorStore, llm: ChatGroq):
+    def __init__(self, vector_store: VectorAdapter, llm: ChatGroq):
         self.vector_store = vector_store
         self.retriever = vector_store.as_retriever(search_kwargs={"k": 5})
         self.llm = llm

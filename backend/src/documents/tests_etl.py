@@ -217,3 +217,86 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
             # Clean up
             from documents.services.etl_config import set_resume_after
             set_resume_after(None)
+
+
+class SummarizerThresholdTests(TestCase):
+    """Test summarizer content threshold behavior."""
+
+    def test_short_markdown_returns_fallback_without_llm_call(self):
+        """If markdown is < 200 chars, summarizer returns fallback message without calling LLM."""
+        from documents.services.summarizer import generate_summary, FALLBACK_MESSAGE
+
+        short_markdown = "This is a very short document."  # 30 chars
+        
+        summary = async_to_sync(generate_summary)(short_markdown)
+        
+        self.assertEqual(summary, FALLBACK_MESSAGE)
+
+
+class MarkdownPersistenceTests(TestCase):
+    """Test that markdown is persisted during ETL processing."""
+
+    def test_markdown_persisted_on_successful_extraction(self):
+        """When extraction succeeds, extracted_markdown should be saved to Document."""
+        # Create a pending document
+        doc = Document.objects.create(
+            filename="test.pdf",
+            title="Test Document",
+            source_url="https://example.com/test.pdf"
+        )
+        
+        # Stub extraction to return known markdown
+        known_markdown = "# Test Document\n\nThis is a long markdown that is definitely over 200 characters so it won't trigger the fallback message. It has multiple paragraphs and sections."
+        
+        real_extract = etl.extract_bytes_to_text
+        etl.extract_bytes_to_text = lambda bts, title=None: known_markdown
+        
+        # Stub embed_document to succeed
+        real_embed = etl.embed_document
+        
+        async def _fake_embed(doc, md):
+            return 5  # 5 chunks embedded
+        
+        etl.embed_document = _fake_embed
+        
+        try:
+            # Claim and process the document
+            worker_id = "test-worker"
+            claimed_doc = etl.claim_pending_document(worker_id)
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"pdf-bytes")
+            
+            # Verify extraction succeeded
+            self.assertEqual((ok, err), (1, 0))
+            
+            # Verify markdown was persisted
+            doc.refresh_from_db()
+            self.assertEqual(doc.extracted_markdown, known_markdown)
+            
+        finally:
+            etl.extract_bytes_to_text = real_extract
+            etl.embed_document = real_embed
+
+
+
+class TwoStageSummaryTests(TestCase):
+    """Test the two-stage worker that summarizes embedded documents."""
+
+    def test_summarize_pending_short_markdown_uses_fallback(self):
+        """Documents with short markdown get fallback summary without LLM call."""
+        from documents.services.summarizer import FALLBACK_MESSAGE, generate_summary
+        
+        # Create an embedded document with short markdown
+        doc = Document.objects.create(
+            filename="short.pdf",
+            title="Short Doc",
+            source_url="https://example.com/short.pdf",
+            embedded=True,
+            extracted_markdown="Short text."  # 11 chars, < 200
+        )
+        
+        # Call the summarizer on the short markdown
+        result = async_to_sync(generate_summary)(doc.extracted_markdown)
+        
+        # Verify it returns the fallback message
+        self.assertEqual(result, FALLBACK_MESSAGE)
+

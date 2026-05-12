@@ -13,6 +13,9 @@ class Document(models.Model):
     # Optional processing visibility for ETL workers
     processing_by = models.CharField(max_length=64, null=True, blank=True)
     processing_started_at = models.DateTimeField(null=True, blank=True)
+    # Extracted and summary fields for markdown storage and summaries
+    extracted_markdown = models.TextField(blank=True, null=True)
+    summary = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -44,3 +47,11 @@ class HtmlDocument(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class ETLConfig(models.Model):
+    key = models.CharField(max_length=255, primary_key=True)
+    value = models.JSONField()
+
+    def __str__(self):
+        return f"ETLConfig({self.key})"

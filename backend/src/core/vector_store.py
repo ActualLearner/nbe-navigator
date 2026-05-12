@@ -1,4 +1,5 @@
 import os
+from typing import Protocol, runtime_checkable
 
 from langchain_postgres import PGEngine, PGVectorStore
 from langchain_core.documents import Document as LCDocument
@@ -9,6 +10,13 @@ VECTOR_TABLE = "nbe_directives"
 VECTOR_SIZE = 3072
 
 _pg_engine: PGEngine | None = None
+
+
+@runtime_checkable
+class VectorAdapter(Protocol):
+    async def aadd_documents(self, docs: list[LCDocument]): ...
+
+    def as_retriever(self, **kwargs): ...
 
 
 def get_pg_engine() -> PGEngine:
@@ -84,7 +92,7 @@ class DummyVectorAdapter:
         return _Retriever(self._store)
 
 
-async def get_vector_store():
+async def get_vector_store() -> VectorAdapter:
     """Factory returning either the production adapter or the dummy adapter.
 
     Select via environment variable `VECTOR_ADAPTER=dummy` for tests.

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import dj_database_url
 from dotenv import load_dotenv
+import sys
 
 load_dotenv()
 
@@ -105,3 +106,27 @@ CORS_ALLOW_CREDENTIALS = True
 SYNC_SECRET = os.environ.get("SYNC_SECRET", "")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Configure logging to stdout for 12-factor compatibility
+LOG_LEVEL = "DEBUG" if DEBUG else "INFO"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "default": {
+            "format": "%(asctime)s %(levelname)s %(name)s: %(message)s",
+        }
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "stream": sys.stdout,
+            "formatter": "default",
+        }
+    },
+    "root": {"handlers": ["console"], "level": LOG_LEVEL},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
+    },
+}

@@ -10,9 +10,7 @@ import asyncio
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
 
-from django.db import transaction
 from django.utils import timezone as dj_timezone
 from asgiref.sync import sync_to_async
 
@@ -30,15 +28,9 @@ from documents.services.pdf_harvester import (
 )
 from documents.scraper_config import PDF_HARVEST_SEEDS
 from documents.services.etl_config import get_resume_after, set_resume_after
-
-logger = logging.getLogger(__name__)
-
-
 from documents.services.errors import DailyQuotaError
 
-
-def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+logger = logging.getLogger(__name__)
 
 
 def claim_pending_document(worker_id: str) -> Document | None:
@@ -72,9 +64,9 @@ def claim_pending_document(worker_id: str) -> Document | None:
 
 async def release_claim(doc: Document) -> None:
     """Release a previously claimed document (async-friendly)."""
-    await sync_to_async(
-        lambda: Document.objects.filter(pk=doc.pk).update(processing_by=None, processing_started_at=None)
-    )()
+    await sync_to_async(Document.objects.filter(pk=doc.pk).update)(
+        processing_by=None, processing_started_at=None
+    )
 
 
 def release_claim_sync(doc: Document) -> None:
@@ -84,9 +76,9 @@ def release_claim_sync(doc: Document) -> None:
 
 async def mark_embedded(doc: Document) -> None:
     """Mark a document embedded and clear processing metadata (async-friendly)."""
-    await sync_to_async(
-        lambda: Document.objects.filter(pk=doc.pk).update(embedded=True, processing_by=None, processing_started_at=None)
-    )()
+    await sync_to_async(Document.objects.filter(pk=doc.pk).update)(
+        embedded=True, processing_by=None, processing_started_at=None
+    )
 
 
 def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool = False) -> PdfHarvestSummary:
@@ -152,6 +144,13 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
             total.embed_ok += ok
             total.embed_err += err
 
+    # Stage 2: summarize any newly-embedded documents
+    try:
+        summary_ok, summary_err = asyncio.run(_summarize_pending())
+        logger.info("Summary stage done: %s summaries, %s errors", summary_ok, summary_err)
+    except Exception:
+        logger.exception("Summary stage failed")
+
     return total
 
 
@@ -199,6 +198,15 @@ async def _process_one(document: Document, pdf_bytes: bytes) -> tuple[int, int]:
         logger.exception("Error extracting %s", document.filename)
         await release_claim(document)
         return 0, 1
+
+    # Persist extracted markdown (durable artifact for retry and audit)
+    await sync_to_async(Document.objects.filter(pk=document.pk).update)(
+        extracted_markdown=markdown_text
+    )
+    logger.debug(
+        "Persisted markdown for %s (%d chars)", document.filename, len(markdown_text)
+    )
+
     try:
         n = await embed_document(document, markdown_text)
         logger.info("Embedded %s chunks: %s", n, document.filename)
@@ -218,3 +226,47 @@ async def _process_one(document: Document, pdf_bytes: bytes) -> tuple[int, int]:
         logger.exception("Error embedding %s", document.filename)
         await release_claim(document)
         return 0, 1
+
+
+async def _summarize_pending() -> tuple[int, int]:
+    """Stage 2: Summarize all embedded documents that don't have a summary yet.
+
+    Returns (summaries_created, summary_errors).
+    Non-blocking: failures are logged but don't stop the run.
+    """
+    from documents.services.summarizer import generate_summary
+
+    summaries_created = summary_errors = 0
+
+    # Find all embedded documents needing summaries
+    pending_docs = Document.objects.filter(embedded=True, summary__isnull=True).order_by(
+        "created_at"
+    )
+
+    for doc in pending_docs:
+        if not doc.extracted_markdown:
+            logger.warning(
+                "Document %s is embedded but has no extracted_markdown; skipping summary",
+                doc.source_url,
+            )
+            continue
+
+        try:
+            summary = await generate_summary(doc.extracted_markdown)
+            if summary:
+                await sync_to_async(Document.objects.filter(pk=doc.pk).update)(
+                    summary=summary
+                )
+                logger.info("Generated summary for %s", doc.filename)
+                summaries_created += 1
+            else:
+                logger.warning(
+                    "generate_summary returned None for %s after retries",
+                    doc.filename,
+                )
+                summary_errors += 1
+        except Exception:
+            logger.exception("Error generating summary for %s", doc.filename)
+            summary_errors += 1
+
+    return summaries_created, summary_errors

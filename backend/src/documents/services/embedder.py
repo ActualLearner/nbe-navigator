@@ -5,9 +5,11 @@ import re as _re
 
 from langchain_core.documents import Document as LCDocument
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+import logging
 
-from core.vector_store import get_vector_store
+from core.vector_store import VectorAdapter, get_vector_store
 from documents.models import Document
+from documents.services.errors import DailyQuotaError
 
 CHUNKS_PER_BATCH = 20
 INTER_BATCH_DELAY = 3.0
@@ -18,6 +20,8 @@ _splitter = RecursiveCharacterTextSplitter(
     separators=["\n\n", "\n", " ", ""],
 )
 
+logger = logging.getLogger(__name__)
+
 
 async def _embed_batch(
     batch: list[LCDocument],
@@ -26,21 +30,36 @@ async def _embed_batch(
     max_retries: int = 5,
 ) -> None:
     """Embed one batch with exponential back-off on rate-limit errors."""
-    vector_store = await get_vector_store()
+    vector_store: VectorAdapter = await get_vector_store()
     for attempt in range(1, max_retries + 1):
         try:
             await vector_store.aadd_documents(batch)
             return
         except Exception as exc:
             err_str = str(exc)
+            # Map explicit daily-quota / quota-exceeded signals to a specific
+            # exception so the ETL orchestrator can pause until next day.
+            quota_indicators = [
+                "DAILY_QUOTA",
+                "DAILY QUOTA",
+                "quota exceeded",
+                "QUOTA_EXCEEDED",
+                "RPD",
+                "requests per day",
+            ]
+            if any(k.lower() in err_str.lower() for k in quota_indicators):
+                raise DailyQuotaError(err_str)
             if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
                 if attempt == max_retries:
                     raise
                 match = _re.search(r"retryDelay.*?(\d+)s", err_str)
                 delay = int(match.group(1)) + 10 if match else 90 + 30 * (attempt - 1)
-                print(
-                    f"   Rate limited on {document_name} "
-                    f"(attempt {attempt}/{max_retries}) — waiting {delay}s …"
+                logger.warning(
+                    "Rate limited on %s (attempt %d/%d) — waiting %ds",
+                    document_name,
+                    attempt,
+                    max_retries,
+                    delay,
                 )
                 await asyncio.sleep(delay)
             else:
@@ -74,8 +93,12 @@ async def embed_document(
         await _embed_batch(
             batch, document_name=document.filename, max_retries=max_retries
         )
-        print(
-            f"   [{document.filename}] batch {idx + 1}/{len(batches)} done ({len(batch)} chunks)"
+        logger.info(
+            "[%s] batch %d/%d done (%d chunks)",
+            document.filename,
+            idx + 1,
+            len(batches),
+            len(batch),
         )
         if idx < len(batches) - 1:
             await asyncio.sleep(INTER_BATCH_DELAY)

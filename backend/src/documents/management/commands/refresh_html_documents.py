@@ -2,6 +2,9 @@ from django.core.management.base import BaseCommand, CommandError
 
 from documents.scraper_config import HTML_CONTENT_SEEDS
 from documents.services.html_scraper import build_ad_hoc_html_seed, scrape_html_documents
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
@@ -30,12 +33,14 @@ class Command(BaseCommand):
             seeds = HTML_CONTENT_SEEDS
 
         summary = scrape_html_documents(seeds=seeds)
-        self.stdout.write(self.style.SUCCESS(
-            f"Processed {summary.pages_processed} HTML pages "
-            f"(created={summary.documents_created}, updated={summary.documents_updated})."
-        ))
+        logger.info(
+            "Processed %d HTML pages (created=%d, updated=%d)",
+            summary.pages_processed,
+            summary.documents_created,
+            summary.documents_updated,
+        )
 
         if summary.errors:
             for error in summary.errors:
-                self.stderr.write(self.style.WARNING(error))
+                logger.warning(error)
             raise CommandError(f"Completed with {len(summary.errors)} errors.")
