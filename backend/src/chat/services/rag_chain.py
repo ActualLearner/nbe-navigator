@@ -54,7 +54,7 @@ class RagChatBot:
         )
 
         system_message = (
-            "You are 'Higg AI', a legal copilot for Ethiopian FinTechs. "
+            "You are 'Birr AI', a legal copilot for Ethiopian FinTechs. "
             "Answer ONLY using the context below.\n\nContext: {context}"
         )
 
