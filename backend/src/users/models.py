@@ -1,5 +1,5 @@
 """
-User model for Birr AI.
+User model for NBE Navigator.
 
 What we store here is a lightweight profile record, keyed on the Supabase user
 UUID, which gives us a stable FK target for ChatSession and anything else that
