@@ -288,7 +288,7 @@ Potential search approach:
 
 ## 11. Ingestion and Refresh
 
-Detailed ETL design should live in a future `docs/etl.md`. This section defines the architectural boundary.
+The ETL design is documented in `docs/etl.md` and follows an at-least-once delivery model (see that document for full details). This section defines the architectural boundary.
 
 Ingestion responsibilities:
 
@@ -324,8 +324,9 @@ Options:
 Initial recommendation:
 
 - Use management commands for development.
-- Use a hosted scheduled job or lightweight worker for MVP production.
-- Move to Celery only if ingestion duration, retries, or concurrency become painful.
+- Use a hosted scheduled job or a lightweight worker process for MVP production.
+- Run a single dedicated ETL worker process in production (API key limits): design for one worker and at-least-once semantics; add simple `processing` markers or a small config lock to avoid accidental concurrent runs.
+- Move to Celery or a richer job system only if ingestion duration, retries, or concurrency become painful.
 
 ## 13. Observability and Analytics
 
