@@ -13,7 +13,7 @@ const features = [
   },
   {
     label: 'Conversation memory',
-    desc: 'Ask follow-up questions naturally. Higg AI remembers the thread and builds context across your entire session.',
+    desc: 'Ask follow-up questions naturally. Birr AI remembers the thread and builds context across your entire session.',
   },
 ]
 
@@ -30,7 +30,7 @@ export default function Landing() {
       <nav className="l-nav">
         <div className="l-nav-logo">
           <BrandMark />
-          <span className="l-nav-name">Higg <span>AI</span></span>
+          <span className="l-nav-name">NBE <span>Navigator</span></span>
         </div>
         <div className="l-nav-actions">
           <Link to="/auth" className="btn btn-ghost">Sign in</Link>
@@ -48,7 +48,7 @@ export default function Landing() {
           <em>with source-backed clarity.</em>
         </h1>
         <p className="l-hero-sub">
-          Higg AI reads, indexes, and reasons over National Bank of Ethiopia directives so your
+          Birr AI reads, indexes, and reasons over National Bank of Ethiopia directives so your
           team can ask in plain language and still verify every answer against the source.
         </p>
         <div className="l-hero-cta">
@@ -97,10 +97,10 @@ export default function Landing() {
         </Link>
       </section>
 
-      <footer className="l-footer">
+        <footer className="l-footer">
         <div className="l-footer-logo">
           <BrandMark size="sm" />
-          <span>Higg AI</span>
+          <span>NBE Navigator</span>
         </div>
         <p className="l-footer-note">
           Responses are AI-generated and should not substitute formal legal advice.

@@ -11,7 +11,7 @@ export default function ChatComposer({
         <form className="chat-input-area" onSubmit={onSubmit}>
             <div className="chat-input-shell">
                 <div className="chat-input-meta">
-                    <span className="chat-input-kicker">Ask Higg AI</span>
+                    <span className="chat-input-kicker">Ask Birr AI</span>
                     <span className="chat-input-hint">{draftHint || 'Use Enter to send, Shift+Enter for a new line'}</span>
                 </div>
                 <textarea

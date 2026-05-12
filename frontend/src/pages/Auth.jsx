@@ -47,7 +47,7 @@ export default function Auth() {
       <div className="auth-card">
         <div className="auth-logo">
           <BrandMark />
-          <span className="auth-logo-name">Higg <em>AI</em></span>
+          <span className="auth-logo-name">NBE <em>Navigator</em></span>
         </div>
 
         <h1 className="auth-title">
