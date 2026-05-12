@@ -1,0 +1,224 @@
+import os
+from datetime import datetime, timedelta, timezone as _tz
+
+from asgiref.sync import async_to_sync
+from django.test import TestCase
+
+from documents.models import Document
+from documents.services import etl
+from documents.services.etl_config import get_resume_after
+
+
+class ETLResumeOnDailyQuotaTests(TestCase):
+    def test_resume_set_on_daily_quota_during_embed(self):
+        """If the embedding provider signals daily quota exhaustion, ETL sets resume_after and returns error."""
+        # create a doc
+        doc = Document.objects.create(filename="quota.pdf", title="Quota Test", source_url="https://example/test.pdf")
+
+        # patch get_vector_store to return an adapter whose aadd_documents raises a quota error
+        class _BadAdapter:
+            async def aadd_documents(self, docs):
+                raise Exception("quota exceeded: DAILY_QUOTA")
+
+        # temporarily patch the `get_vector_store` used by the embedder module
+        import documents.services.embedder as embedder_mod
+
+        real_get = embedder_mod.get_vector_store
+
+        async def _fake_get():
+            return _BadAdapter()
+
+        embedder_mod.get_vector_store = _fake_get
+
+        # stub extractor on the ETL module to avoid pdf parsing in tests
+        real_extract = etl.extract_bytes_to_text
+        etl.extract_bytes_to_text = lambda bts, title=None: "# stubbed\ncontent"
+
+        try:
+            # call _process_one which calls embed_document and should map to DailyQuotaError
+            ok, err = async_to_sync(etl._process_one)(doc, b"pdf-bytes")
+            self.assertEqual((ok, err), (0, 1))
+
+            resume = get_resume_after()
+            self.assertIsNotNone(resume)
+            # resume should be set to next UTC midnight (within 24h and > now)
+            now = datetime.now(_tz.utc)
+            self.assertTrue(resume > now)
+            self.assertTrue(resume - now <= timedelta(days=1, seconds=5))
+        finally:
+            # restore
+            embedder_mod.get_vector_store = real_get
+            etl.extract_bytes_to_text = real_extract
+        """On embedding failure (non-quota), claim should be released and document stay pending."""
+        # Create a pending document
+        doc = Document.objects.create(
+            filename="embed_error.pdf",
+            title="Embed Error PDF",
+            source_url="https://example.com/embed_error.pdf"
+        )
+        
+        # Claim it
+        worker_id = "test-worker-1"
+        claimed_doc = etl.claim_pending_document(worker_id)
+        self.assertEqual(claimed_doc.pk, doc.pk)
+        
+        # Stub extraction to succeed but embedding to fail
+        real_extract = etl.extract_bytes_to_text
+        real_embed = etl.embed_document
+        etl.extract_bytes_to_text = lambda bts, title=None: "# Content"
+        
+        async def _stub_embed_fail(document, text):
+            raise Exception("Embedding service error")
+        
+        etl.embed_document = _stub_embed_fail
+        
+        try:
+            # Process with failing embedding
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"pdf-bytes")
+            self.assertEqual((ok, err), (0, 1), "Processing should fail on embedding")
+            
+            # Verify state: claim released, not embedded
+            doc.refresh_from_db()
+            self.assertFalse(doc.embedded, "Document should still be pending (not embedded)")
+            self.assertIsNone(doc.processing_by, "Claim should be released")
+            self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            
+        finally:
+            etl.extract_bytes_to_text = real_extract
+            etl.embed_document = real_embed
+
+
+class DocumentLifecycleHappyPathTests(TestCase):
+    """Tracer bullet test: verify document state transitions through the happy path."""
+
+    def test_claim_embed_mark_embedded_state_transitions(self):
+        """Document should transition: unclaimed → claimed → embedded with fields cleared."""
+        # Create a pending document
+        doc = Document.objects.create(
+            filename="test.pdf",
+            title="Test Doc",
+            source_url="https://example.com/test.pdf"
+        )
+        
+        # Verify initial state: not embedded, no processing metadata
+        doc.refresh_from_db()
+        self.assertFalse(doc.embedded)
+        self.assertIsNone(doc.processing_by)
+        self.assertIsNone(doc.processing_started_at)
+        
+        # Step 1: Claim the document
+        worker_id = "test-worker-1"
+        claimed_doc = etl.claim_pending_document(worker_id)
+        self.assertIsNotNone(claimed_doc)
+        self.assertEqual(claimed_doc.pk, doc.pk)
+        
+        # Verify claimed state: still not embedded, but has processing metadata
+        claimed_doc.refresh_from_db()
+        self.assertFalse(claimed_doc.embedded)
+        self.assertEqual(claimed_doc.processing_by, worker_id)
+        self.assertIsNotNone(claimed_doc.processing_started_at)
+        claimed_started_at = claimed_doc.processing_started_at
+        
+        # Step 2: Stub extraction and embedding to simulate successful processing
+        real_extract = etl.extract_bytes_to_text
+        real_embed = etl.embed_document
+        etl.extract_bytes_to_text = lambda bts, title=None: "# Test\nContent"
+        
+        async def _stub_embed(document, text):
+            # Simulate successful embedding (chunks created, no errors)
+            return 5  # 5 chunks
+        
+        etl.embed_document = _stub_embed
+        
+        try:
+            # Step 3: Process the document (claim already happened, now extract+embed+mark)
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"stub-pdf-bytes")
+            self.assertEqual((ok, err), (1, 0), "Processing should succeed")
+            
+            # Step 4: Verify final state: embedded, processing metadata cleared
+            doc.refresh_from_db()
+            self.assertTrue(doc.embedded, "Document should be marked embedded")
+            self.assertIsNone(doc.processing_by, "Processing claim should be cleared")
+            self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            
+        finally:
+            # Restore
+            etl.extract_bytes_to_text = real_extract
+            etl.embed_document = real_embed
+
+
+class DocumentLifecycleErrorRecoveryTests(TestCase):
+    """Test error handling: verify documents are released (not embedded) on failures."""
+
+    def test_extraction_error_releases_claim_keeps_pending(self):
+        """On extraction failure, claim should be released and document stay pending (retry-able)."""
+        # Create a pending document
+        doc = Document.objects.create(
+            filename="bad.pdf",
+            title="Bad PDF",
+            source_url="https://example.com/bad.pdf"
+        )
+        
+        # Claim it
+        worker_id = "test-worker-1"
+        claimed_doc = etl.claim_pending_document(worker_id)
+        self.assertEqual(claimed_doc.pk, doc.pk)
+        
+        # Stub extraction to fail
+        real_extract = etl.extract_bytes_to_text
+        etl.extract_bytes_to_text = lambda bts, title=None: (_ for _ in ()).throw(
+            Exception("PDF parsing failed")
+        )
+        
+        try:
+            # Process with failing extraction
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"bad-pdf-bytes")
+            self.assertEqual((ok, err), (0, 1), "Processing should fail")
+            
+            # Verify state: claim released, not embedded
+            doc.refresh_from_db()
+            self.assertFalse(doc.embedded, "Document should still be pending (not embedded)")
+            self.assertIsNone(doc.processing_by, "Claim should be released")
+            self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            
+        finally:
+            etl.extract_bytes_to_text = real_extract
+
+    def test_embedding_error_releases_claim_keeps_pending(self):
+        """On embedding failure (non-quota), claim should be released and document stay pending."""
+        # Create a pending document
+        doc = Document.objects.create(
+            filename="embed_error.pdf",
+            title="Embed Error PDF",
+            source_url="https://example.com/embed_error.pdf"
+        )
+        
+        # Claim it
+        worker_id = "test-worker-1"
+        claimed_doc = etl.claim_pending_document(worker_id)
+        self.assertEqual(claimed_doc.pk, doc.pk)
+        
+        # Stub extraction to succeed but embedding to fail
+        real_extract = etl.extract_bytes_to_text
+        real_embed = etl.embed_document
+        etl.extract_bytes_to_text = lambda bts, title=None: "# Content"
+        
+        async def _stub_embed_fail(document, text):
+            raise Exception("Embedding service error")
+        
+        etl.embed_document = _stub_embed_fail
+        
+        try:
+            # Process with failing embedding
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"pdf-bytes")
+            self.assertEqual((ok, err), (0, 1), "Processing should fail on embedding")
+            
+            # Verify state: claim released, not embedded
+            doc.refresh_from_db()
+            self.assertFalse(doc.embedded, "Document should still be pending (not embedded)")
+            self.assertIsNone(doc.processing_by, "Claim should be released")
+            self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            
+        finally:
+            etl.extract_bytes_to_text = real_extract
+            etl.embed_document = real_embed
