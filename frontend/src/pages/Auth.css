@@ -8,6 +8,16 @@
   position: relative;
 }
 
+.auth-page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 14%, rgba(208, 179, 109, 0.10), transparent 20%),
+    radial-gradient(circle at 82% 18%, rgba(102, 134, 156, 0.13), transparent 22%);
+}
+
 .auth-back {
   position: absolute;
   top: 24px;
@@ -25,10 +35,11 @@
 .auth-card {
   width: 100%;
   max-width: 380px;
-  background: var(--surface);
-  border: 0.5px solid var(--line-2);
-  border-radius: var(--radius-lg);
+  background: rgba(16, 24, 32, 0.82);
+  border: 1px solid var(--line-2);
+  border-radius: 22px;
   padding: 36px 32px;
+  backdrop-filter: blur(18px);
 }
 
 .auth-logo {

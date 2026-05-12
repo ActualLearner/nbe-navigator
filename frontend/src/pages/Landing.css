@@ -2,6 +2,18 @@
   min-height: 100vh;
   background: var(--ink);
   overflow-x: hidden;
+  position: relative;
+}
+
+.landing::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 14%, rgba(208, 179, 109, 0.10), transparent 18%),
+    radial-gradient(circle at 85% 20%, rgba(102, 134, 156, 0.14), transparent 22%),
+    radial-gradient(circle at 50% 82%, rgba(208, 179, 109, 0.06), transparent 24%);
 }
 
 /* ── Nav ── */
@@ -14,8 +26,8 @@
   position: sticky;
   top: 0;
   z-index: 100;
-  background: rgba(14,14,13,0.92);
-  backdrop-filter: blur(12px);
+  background: rgba(11, 17, 21, 0.86);
+  backdrop-filter: blur(16px);
 }
 
 .l-nav-logo {
@@ -29,7 +41,7 @@
   width: 30px; height: 30px;
   background: var(--gold);
   color: var(--ink);
-  border-radius: 3px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -56,9 +68,9 @@
 
 /* ── Hero ── */
 .l-hero {
-  max-width: 820px;
+  max-width: 920px;
   margin: 0 auto;
-  padding: 100px 48px 80px;
+  padding: 104px 48px 84px;
   text-align: center;
 }
 
@@ -79,7 +91,7 @@
   color: var(--gold);
   border: 0.5px solid var(--gold-dim);
   padding: 2px 8px;
-  border-radius: 2px;
+  border-radius: 999px;
   font-size: 10px;
   font-family: var(--mono);
   letter-spacing: 0.1em;
@@ -88,7 +100,7 @@
 
 .l-hero-title {
   font-family: var(--serif);
-  font-size: clamp(40px, 6vw, 66px);
+  font-size: clamp(44px, 6vw, 72px);
   font-weight: 400;
   line-height: 1.1;
   color: var(--cream);
@@ -100,10 +112,10 @@
 }
 
 .l-hero-sub {
-  font-size: 17px;
+  font-size: 16px;
   color: var(--muted-2);
   line-height: 1.7;
-  max-width: 560px;
+  max-width: 640px;
   margin: 0 auto 36px;
   font-weight: 300;
 }
@@ -140,7 +152,7 @@
 .l-examples-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 .l-example-chip {
@@ -148,17 +160,17 @@
   align-items: flex-start;
   gap: 10px;
   padding: 10px 14px;
-  background: var(--surface);
-  border: 0.5px solid var(--line);
-  border-radius: var(--radius);
+  background: rgba(16, 24, 32, 0.86);
+  border: 1px solid var(--line);
+  border-radius: 14px;
   font-size: 13px;
   color: var(--muted-2);
   line-height: 1.5;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color 0.18s cubic-bezier(0.4, 0.0, 0.2, 1), color 0.18s cubic-bezier(0.4, 0.0, 0.2, 1), transform 0.18s cubic-bezier(0.4, 0.0, 0.2, 1);
   cursor: default;
 }
 .l-example-chip svg { flex-shrink: 0; margin-top: 3px; }
-.l-example-chip:hover { border-color: var(--line-2); color: var(--cream-dim); }
+.l-example-chip:hover { border-color: rgba(208, 179, 109, 0.2); color: var(--cream-dim); transform: translateY(-1px); }
 
 /* ── Rule ── */
 .l-rule {
@@ -186,7 +198,7 @@
 
 /* ── Features ── */
 .l-features {
-  max-width: 900px;
+  max-width: 980px;
   margin: 0 auto;
   padding: 64px 48px 80px;
   display: flex;
@@ -234,7 +246,8 @@
   text-align: center;
   padding: 80px 48px;
   border-top: 0.5px solid var(--line);
-  background: var(--surface);
+  background: rgba(16, 24, 32, 0.74);
+  backdrop-filter: blur(14px);
 }
 
 .l-cta-strip-title {
@@ -276,6 +289,13 @@
   max-width: 460px;
   text-align: right;
   line-height: 1.6;
+}
+
+.l-shell-card {
+  background: rgba(16, 24, 32, 0.52);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  backdrop-filter: blur(18px);
 }
 
 /* ── Responsive ── */

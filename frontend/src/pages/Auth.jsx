@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import BrandMark from '../components/brand/BrandMark'
 import './Auth.css'
 
 export default function Auth() {
@@ -45,7 +46,7 @@ export default function Auth() {
 
       <div className="auth-card">
         <div className="auth-logo">
-          <span className="l-nav-mark">H</span>
+          <BrandMark />
           <span className="auth-logo-name">Higg <em>AI</em></span>
         </div>
 

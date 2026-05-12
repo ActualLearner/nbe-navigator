@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import BrandMark from '../components/brand/BrandMark'
 import './Landing.css'
 
 const features = [
@@ -26,10 +27,9 @@ const examples = [
 export default function Landing() {
   return (
     <div className="landing">
-      {/* ── Nav ── */}
       <nav className="l-nav">
         <div className="l-nav-logo">
-          <span className="l-nav-mark">H</span>
+          <BrandMark />
           <span className="l-nav-name">Higg <span>AI</span></span>
         </div>
         <div className="l-nav-actions">
@@ -38,7 +38,6 @@ export default function Landing() {
         </div>
       </nav>
 
-      {/* ── Hero ── */}
       <section className="l-hero">
         <div className="l-hero-eyebrow">
           <span className="l-badge">Beta</span>
@@ -46,11 +45,11 @@ export default function Landing() {
         </div>
         <h1 className="l-hero-title">
           Navigate NBE regulations<br />
-          <em>without the guesswork.</em>
+          <em>with source-backed clarity.</em>
         </h1>
         <p className="l-hero-sub">
-          Higg AI reads, indexes, and reasons over every National Bank of Ethiopia directive
-          so your team doesn't have to. Ask in plain language, get answers grounded in source law.
+          Higg AI reads, indexes, and reasons over National Bank of Ethiopia directives so your
+          team can ask in plain language and still verify every answer against the source.
         </p>
         <div className="l-hero-cta">
           <Link to="/auth?signup=1" className="btn btn-gold l-cta-main">
@@ -60,7 +59,6 @@ export default function Landing() {
           <Link to="/auth" className="btn btn-ghost">Sign in</Link>
         </div>
 
-        {/* ── Example queries ── */}
         <div className="l-examples">
           <p className="l-examples-label">Try asking</p>
           <div className="l-examples-list">
@@ -74,12 +72,10 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── Divider line ── */}
       <div className="l-rule">
-        <span>What's inside</span>
+        <span>What’s inside</span>
       </div>
 
-      {/* ── Features ── */}
       <section className="l-features">
         {features.map((f, i) => (
           <div key={i} className="l-feature">
@@ -92,7 +88,6 @@ export default function Landing() {
         ))}
       </section>
 
-      {/* ── CTA strip ── */}
       <section className="l-cta-strip">
         <h2 className="l-cta-strip-title">
           Your compliance team<br /><em>just got a new member.</em>
@@ -102,10 +97,9 @@ export default function Landing() {
         </Link>
       </section>
 
-      {/* ── Footer ── */}
       <footer className="l-footer">
         <div className="l-footer-logo">
-          <span className="l-nav-mark sm">H</span>
+          <BrandMark size="sm" />
           <span>Higg AI</span>
         </div>
         <p className="l-footer-note">

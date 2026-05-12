@@ -1,20 +1,21 @@
 :root {
-  --ink: #0e0e0d;
-  --ink-2: #1c1c1a;
-  --ink-3: #2a2a27;
-  --muted: #6b6b63;
-  --muted-2: #9b9b90;
-  --line: rgba(255,255,255,0.07);
-  --line-2: rgba(255,255,255,0.12);
-  --gold: #c9a84c;
-  --gold-dim: #8a6f2e;
-  --gold-glow: rgba(201,168,76,0.15);
-  --cream: #f5f0e8;
-  --cream-dim: #d4cfc4;
-  --surface: #161613;
-  --surface-2: #1e1e1b;
-  --surface-3: #252520;
-  --danger: #e05a4e;
+  --ink: #0b1115;
+  --ink-2: #11191f;
+  --ink-3: #18232a;
+  --muted: #6e7c87;
+  --muted-2: #97a6b0;
+  --line: rgba(154, 180, 197, 0.10);
+  --line-2: rgba(154, 180, 197, 0.16);
+  --gold: #d0b36d;
+  --gold-dim: #907247;
+  --gold-glow: rgba(208, 179, 109, 0.14);
+  --cream: #e9eef1;
+  --cream-dim: #c4d0d8;
+  --surface: #101820;
+  --surface-2: #15212a;
+  --surface-3: #1a2732;
+  --danger: #df6c63;
+  --success: #8ec4a5;
 
   --serif: 'Instrument Serif', Georgia, serif;
   --mono: 'DM Mono', 'Fira Mono', monospace;
@@ -34,6 +35,9 @@ body {
   font-family: var(--sans);
   font-size: 15px;
   line-height: 1.6;
+  background-image:
+    radial-gradient(circle at top left, rgba(208, 179, 109, 0.08), transparent 32%),
+    radial-gradient(circle at 80% 10%, rgba(91, 128, 153, 0.12), transparent 26%);
 }
 
 /* ── Scrollbar ── */
@@ -72,23 +76,26 @@ body {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform 0.18s cubic-bezier(0.4, 0.0, 0.2, 1), background 0.18s cubic-bezier(0.4, 0.0, 0.2, 1), border-color 0.18s cubic-bezier(0.4, 0.0, 0.2, 1);
   border: none;
   text-decoration: none;
 }
+
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(0); }
 
 .btn-gold {
   background: var(--gold);
   color: var(--ink);
 }
-.btn-gold:hover { background: #dbb95a; }
+.btn-gold:hover { background: #dbc082; }
 
 .btn-ghost {
   background: transparent;
   color: var(--cream-dim);
   border: 0.5px solid var(--line-2);
 }
-.btn-ghost:hover { background: var(--surface-2); color: var(--cream); }
+.btn-ghost:hover { background: var(--surface-2); color: var(--cream); border-color: rgba(208, 179, 109, 0.24); }
 
 .btn-danger {
   background: transparent;
@@ -108,7 +115,29 @@ input, textarea {
   font-size: 14px;
   border-radius: var(--radius);
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.18s cubic-bezier(0.4, 0.0, 0.2, 1), background 0.18s cubic-bezier(0.4, 0.0, 0.2, 1);
 }
-input:focus, textarea:focus { border-color: var(--gold-dim); }
+input:focus, textarea:focus { border-color: var(--gold); background: var(--surface-3); }
 input::placeholder, textarea::placeholder { color: var(--muted); }
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, rgba(208, 179, 109, 0.95), rgba(176, 144, 74, 0.88));
+  color: var(--ink);
+  border: 1px solid rgba(255, 244, 213, 0.08);
+  border-radius: 10px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+}
+
+.brand-mark-md { width: 30px; height: 30px; font-size: 17px; }
+.brand-mark-lg { width: 52px; height: 52px; font-size: 28px; }
+
+.app-shell {
+  position: relative;
+}
