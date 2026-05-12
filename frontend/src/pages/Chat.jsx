@@ -69,8 +69,8 @@ export default function Chat() {
       }
     }
 
-    window.addEventListener('higg:edit-message', onEditMessage)
-    return () => window.removeEventListener('higg:edit-message', onEditMessage)
+    window.addEventListener('birr:edit-message', onEditMessage)
+    return () => window.removeEventListener('birr:edit-message', onEditMessage)
   }, [])
 
   async function createSession() {
@@ -156,9 +156,9 @@ export default function Chat() {
       {/* ── Sidebar ── */}
       <aside className="chat-sidebar">
         <div className="sidebar-header">
-          <div className="l-nav-logo">
+            <div className="l-nav-logo">
             <BrandMark />
-            <span className="l-nav-name">Higg <span>AI</span></span>
+            <span className="l-nav-name">NBE <span>Navigator</span></span>
           </div>
           <button className="sidebar-toggle-btn" onClick={() => setSidebarOpen(false)} title="Close sidebar">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M11 3L6 8l5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -222,7 +222,7 @@ export default function Chat() {
             </button>
           )}
           <span className="chat-topbar-title">
-            {activeSession ? sessionName(activeSession) : 'Higg AI'}
+            {activeSession ? sessionName(activeSession) : 'Birr AI'}
           </span>
         </div>
 
