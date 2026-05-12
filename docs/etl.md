@@ -30,14 +30,25 @@ Store Markdown + mark row as `pending` (or leave `embedded=False`)
         ▼
 [Worker picks pending docs — single worker]
         │
-        ├── Generate doc-level summary (retryable)
-        ├── Chunk + measure tokens
+        ├── Chunk Markdown + measure tokens
         ├── Batch embed → upsert to vector DB
         └── Mark `embedded=True`
+        │
+        ▼
+[Worker Stage 2: Summarize newly-embedded docs]
+        │
+        └── For each doc with `embedded=True` and `summary IS NULL`:
+            ├── If `len(extracted_markdown) < 200`: set summary = "Not enough content to generate summary"
+            ├── Else: call LLM with retries (3–5 attempts, exponential backoff)
+            │   ├── If success: set summary = result (stripped, non-empty)
+            │   ├── If failure after retries: leave summary = NULL (log error, non-blocking)
+            │   └── If LLM response is empty/too-short: leave summary = NULL
+            └── Move to next doc
 
 Document state and idempotency
 - Use `Document.source_url` as unique key (already unique).
-- Keep `embedded` boolean to indicate success. On finished embedding, set `embedded=True` and update timestamps.
+- Keep `embedded` boolean to indicate successful indexing. On finished embedding, set `embedded=True` and update timestamps.
+- `summary` field: NULL = pending or failed, non-NULL = generated (including the "not enough content" fallback message).
 - Add an optional `processing` marker if you want to make in-progress visibility explicit. Example small migration:
 
 ```py

@@ -66,7 +66,19 @@ Decision: Store a short summary on the document metadata record.
 
 Reason: Short summaries improve document index/detail usability. Longer summaries should be generated on demand in chat.
 
-Summary generation should be a separate retryable step after a document is processed. A failed summary should not prevent the document from appearing in the index.
+Timing: Summary generation runs in the same scheduled worker process as document embedding, in a second stage after all documents have been marked embedded (Stage 1: embed pending docs; Stage 2: summarize newly-embedded docs). This amortizes worker startup and avoids idle waiting between stages.
+
+Fields: 
+- `extracted_markdown = models.TextField(blank=True, null=True)` — extracted text from PDF, may be minimal or missing
+- `summary = models.TextField(blank=True, null=True)` — generated summary, always NULL or meaningful (never empty string)
+
+Content threshold: If `extracted_markdown` is less than 200 characters, set `summary = "Not enough content to generate summary"` without calling the LLM. This saves API calls for documents with minimal extractable text.
+
+Empty-string prevention: The summarizer service never writes empty strings to `summary`. If the LLM response is too short, empty, or unhelpful, `summary` remains NULL. This ensures the frontend can distinguish "not yet attempted" (NULL) from "attempted but empty" (which never happens).
+
+Query pattern: Use `Document.objects.filter(summary__isnull=True)` to find documents pending summary generation.
+
+Retries: Summary generation retries are small in scope (3–5 attempts per document, exponential backoff). Failures are logged but non-blocking; a document is indexed if extraction and embedding succeed even if summary generation fails. This ensures users can search and find content while summaries are being retried asynchronously across worker runs.
 
 ## 9. Question Routing
 

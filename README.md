@@ -139,7 +139,7 @@ docs/
 
 ### 🔜 Phase 2 — Automated ETL / Document Sync
 
-Scheduled Celery crawler that scrapes the NBE directives page nightly, diffs against the existing `Document` table, and ingests only new PDFs. Includes a `manage.py sync_nbe_docs` command for on-demand syncs. See [`docs/architecture.md`](docs/architecture.md#phase-2-etl).
+Scheduled Django worker/hosted job that scrapes the NBE directives page nightly, diffs against the existing `Document` table, and ingests only new PDFs. The sync path now runs in a single worker process with idempotent retries, and `manage.py sync_nbe_docs` remains available for on-demand syncs. See [`docs/architecture.md`](docs/architecture.md#11-ingestion-and-refresh) and [`docs/etl.md`](docs/etl.md).
 
 ### 🔜 Phase 3 — Frontend
 
