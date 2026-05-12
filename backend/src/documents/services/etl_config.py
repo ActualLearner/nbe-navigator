@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone as dt_timezone
 from typing import Any
-
-from django.utils import timezone
 
 from documents.models import ETLConfig
 
@@ -17,6 +15,9 @@ def get_config(key: str) -> Any | None:
 
 
 def set_config(key: str, value: Any) -> None:
+    if value is None:
+        ETLConfig.objects.filter(pk=key).delete()
+        return
     ETLConfig.objects.update_or_create(pk=key, defaults={"value": value})
 
 
@@ -29,12 +30,15 @@ def get_resume_after() -> datetime | None:
         return None
     # stored as ISO string
     try:
-        return datetime.fromisoformat(ts).astimezone(timezone.utc)
+        return datetime.fromisoformat(ts).astimezone(dt_timezone.utc)
     except Exception:
         return None
 
 
-def set_resume_after(dt: datetime) -> None:
+def set_resume_after(dt: datetime | None) -> None:
+    if dt is None:
+        set_config("resume_after", None)
+        return
     # store as ISO with timezone info
-    iso = dt.astimezone(timezone.utc).isoformat()
+    iso = dt.astimezone(dt_timezone.utc).isoformat()
     set_config("resume_after", {"ts": iso})

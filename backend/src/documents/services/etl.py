@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from django.db import transaction
 from django.utils import timezone as dj_timezone
+from asgiref.sync import sync_to_async
 
 from documents.models import Document
 from documents.services.embedder import embed_document
@@ -33,8 +34,7 @@ from documents.services.etl_config import get_resume_after, set_resume_after
 logger = logging.getLogger(__name__)
 
 
-class DailyQuotaError(RuntimeError):
-    """Raised when the embedding provider signals a daily quota exhaustion."""
+from documents.services.errors import DailyQuotaError
 
 
 def _now_utc() -> datetime:
@@ -46,6 +46,10 @@ def claim_pending_document(worker_id: str) -> Document | None:
 
     Returns the claimed `Document` or None if none available.
     """
+    resume_after = get_resume_after()
+    if resume_after and dj_timezone.now() < resume_after:
+        return None
+
     # Simple optimistic claim: find candidate, then attempt conditional update.
     candidate = (
         Document.objects.filter(embedded=False)
@@ -66,12 +70,23 @@ def claim_pending_document(worker_id: str) -> Document | None:
     return None
 
 
-def release_claim(doc: Document) -> None:
+async def release_claim(doc: Document) -> None:
+    """Release a previously claimed document (async-friendly)."""
+    await sync_to_async(
+        lambda: Document.objects.filter(pk=doc.pk).update(processing_by=None, processing_started_at=None)
+    )()
+
+
+def release_claim_sync(doc: Document) -> None:
+    """Synchronous release helper for callers that run in sync context."""
     Document.objects.filter(pk=doc.pk).update(processing_by=None, processing_started_at=None)
 
 
-def mark_embedded(doc: Document) -> None:
-    Document.objects.filter(pk=doc.pk).update(embedded=True, processing_by=None, processing_started_at=None)
+async def mark_embedded(doc: Document) -> None:
+    """Mark a document embedded and clear processing metadata (async-friendly)."""
+    await sync_to_async(
+        lambda: Document.objects.filter(pk=doc.pk).update(embedded=True, processing_by=None, processing_started_at=None)
+    )()
 
 
 def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool = False) -> PdfHarvestSummary:
@@ -159,11 +174,11 @@ def reembed_pending(skip_embed: bool = False) -> tuple[int, int]:
             pdf_bytes = download_pdf_bytes(doc.source_url, session=build_requests_session())
         except Exception:
             logger.warning("Download failed for %s", doc.source_url, exc_info=True)
-            release_claim(doc)
+            release_claim_sync(doc)
             continue
 
         if skip_embed:
-            release_claim(doc)
+            release_claim_sync(doc)
             continue
 
         ok, err = asyncio.run(_process_one(doc, pdf_bytes))
@@ -182,23 +197,24 @@ async def _process_one(document: Document, pdf_bytes: bytes) -> tuple[int, int]:
         markdown_text = extract_bytes_to_text(pdf_bytes, title=title)
     except Exception:
         logger.exception("Error extracting %s", document.filename)
-        release_claim(document)
+        await release_claim(document)
         return 0, 1
-
     try:
         n = await embed_document(document, markdown_text)
         logger.info("Embedded %s chunks: %s", n, document.filename)
-        mark_embedded(document)
+        await mark_embedded(document)
         return 1, 0
     except DailyQuotaError:
         # set resume_after to next UTC midnight and release claim
         tomorrow = (dj_timezone.now() + dj_timezone.timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        set_resume_after(tomorrow)
-        release_claim(document)
+        # set resume_after using sync DB helper via thread to avoid
+        # SynchronousOnlyOperation inside async context
+        await sync_to_async(set_resume_after)(tomorrow)
+        await release_claim(document)
         return 0, 1
     except Exception:
         logger.exception("Error embedding %s", document.filename)
-        release_claim(document)
+        await release_claim(document)
         return 0, 1

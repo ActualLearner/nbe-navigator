@@ -49,43 +49,6 @@ class ETLResumeOnDailyQuotaTests(TestCase):
             # restore
             embedder_mod.get_vector_store = real_get
             etl.extract_bytes_to_text = real_extract
-        """On embedding failure (non-quota), claim should be released and document stay pending."""
-        # Create a pending document
-        doc = Document.objects.create(
-            filename="embed_error.pdf",
-            title="Embed Error PDF",
-            source_url="https://example.com/embed_error.pdf"
-        )
-        
-        # Claim it
-        worker_id = "test-worker-1"
-        claimed_doc = etl.claim_pending_document(worker_id)
-        self.assertEqual(claimed_doc.pk, doc.pk)
-        
-        # Stub extraction to succeed but embedding to fail
-        real_extract = etl.extract_bytes_to_text
-        real_embed = etl.embed_document
-        etl.extract_bytes_to_text = lambda bts, title=None: "# Content"
-        
-        async def _stub_embed_fail(document, text):
-            raise Exception("Embedding service error")
-        
-        etl.embed_document = _stub_embed_fail
-        
-        try:
-            # Process with failing embedding
-            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"pdf-bytes")
-            self.assertEqual((ok, err), (0, 1), "Processing should fail on embedding")
-            
-            # Verify state: claim released, not embedded
-            doc.refresh_from_db()
-            self.assertFalse(doc.embedded, "Document should still be pending (not embedded)")
-            self.assertIsNone(doc.processing_by, "Claim should be released")
-            self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
-            
-        finally:
-            etl.extract_bytes_to_text = real_extract
-            etl.embed_document = real_embed
 
 
 class DocumentLifecycleHappyPathTests(TestCase):
@@ -222,3 +185,35 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
         finally:
             etl.extract_bytes_to_text = real_extract
             etl.embed_document = real_embed
+
+    def test_claim_respects_resume_after_pause(self):
+        """When resume_after is set, claim_pending_document should return None (paused)."""
+        from documents.services.etl_config import set_resume_after
+        from django.utils import timezone as dj_timezone
+        
+        # Create a pending document
+        doc = Document.objects.create(
+            filename="pause_test.pdf",
+            title="Pause Test",
+            source_url="https://example.com/pause_test.pdf"
+        )
+        
+        # Set resume_after to tomorrow (paused now)
+        tomorrow = dj_timezone.now() + timedelta(days=1)
+        set_resume_after(tomorrow)
+        
+        try:
+            # Attempt to claim should fail (ETL paused)
+            worker_id = "test-worker-1"
+            claimed_doc = etl.claim_pending_document(worker_id)
+            self.assertIsNone(claimed_doc, "Should not claim when paused")
+            
+            # Verify document remains unclaimed and pending
+            doc.refresh_from_db()
+            self.assertIsNone(doc.processing_by, "Document should not be claimed")
+            self.assertFalse(doc.embedded, "Document should remain pending")
+            
+        finally:
+            # Clean up
+            from documents.services.etl_config import set_resume_after
+            set_resume_after(None)
