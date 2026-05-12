@@ -13,7 +13,7 @@
 
 > **AI-powered regulatory copilot for Ethiopian FinTech — built on a 100% free AI stack.**
 
-NBE Navigator is a RAG (Retrieval-Augmented Generation) chatbot API that lets you ask plain-English questions about [National Bank of Ethiopia](https://www.nbe.gov.et/) directives. Instead of digging through dense PDF documents, founders, compliance officers, and engineers can query the system like a knowledgeable colleague.
+NBE Navigator is a RAG (Retrieval-Augmented Generation) chatbot platform that lets you ask plain-English questions about [National Bank of Ethiopia](https://www.nbe.gov.et/) directives. The conversational assistant exposed by the project is called Birr AI. Instead of digging through dense PDF documents, founders, compliance officers, and engineers can query the system like a knowledgeable colleague.
 
 ```
 POST /api/chat/
