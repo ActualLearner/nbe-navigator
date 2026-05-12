@@ -82,13 +82,39 @@ class RagChatBot:
         question_answer_chain = create_stuff_documents_chain(self.llm, qa_prompt)
         return create_retrieval_chain(history_aware_retriever, question_answer_chain)
 
+    @staticmethod
+    def _collect_source_urls(context: object) -> list[str]:
+        """Extract unique source URLs from retrieved documents in order."""
+        if not context:
+            return []
+
+        urls: list[str] = []
+        seen: set[str] = set()
+
+        for item in context if isinstance(context, list) else []:
+            metadata = getattr(item, "metadata", None)
+            if metadata is None and isinstance(item, dict):
+                metadata = item.get("metadata")
+            if not isinstance(metadata, dict):
+                continue
+
+            source_url = metadata.get("source_url")
+            if not source_url or source_url in seen:
+                continue
+
+            seen.add(source_url)
+            urls.append(source_url)
+
+        return urls
+
     async def ask(
         self, question: str, history: list[BaseMessage]
-    ) -> tuple[str, str | None]:
+    ) -> tuple[str, str | None, list[str]]:
         chain = self._build_chain(is_new_session=len(history) == 0)
         response = await chain.ainvoke({"input": question, "chat_history": history})
 
         answer: str = response["answer"]
+        source_urls = self._collect_source_urls(response.get("context"))
         session_name: str | None = None
 
         if len(history) == 0:
@@ -99,4 +125,4 @@ class RagChatBot:
                     r"\s*<n>.*?</n>", "", answer, flags=re.IGNORECASE
                 ).strip()
 
-        return answer, session_name
+        return answer, session_name, source_urls

@@ -125,7 +125,7 @@ class ChatEndpoint(AsyncAPIView):
         # ── 5. Run RAG chain ──────────────────────────────────────────────────
         try:
             bot = await RagChatBot.create()
-            answer, session_name = await bot.ask(content, history)
+            answer, session_name, source_urls = await bot.ask(content, history)
         except Exception:
             logger.exception(
                 "RAG chain failed for session %s (user %s)",
@@ -149,6 +149,7 @@ class ChatEndpoint(AsyncAPIView):
             session.name = session_name
             await session.asave(update_fields=["name"])
 
-        return Response(
-            MessageSerializer(ai_message).data, status=status.HTTP_201_CREATED
-        )
+        response_data = MessageSerializer(ai_message).data
+        response_data["source_urls"] = source_urls
+
+        return Response(response_data, status=status.HTTP_201_CREATED)
