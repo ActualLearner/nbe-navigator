@@ -1,45 +1,12 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
+import BrandMark from '../components/brand/BrandMark'
+import MessageBubble from '../components/chat/MessageBubble'
+import TypingIndicator from '../components/chat/TypingIndicator'
+import ChatComposer from '../components/chat/ChatComposer'
 import './Chat.css'
-
-function formatDate(iso) {
-  const d = new Date(iso)
-  const now = new Date()
-  const diff = now - d
-  if (diff < 86400000) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  if (diff < 604800000) return d.toLocaleDateString([], { weekday: 'short' })
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-}
-
-function MessageBubble({ msg }) {
-  const isHuman = msg.role === 'human'
-  return (
-    <div className={`msg ${isHuman ? 'msg-human' : 'msg-ai'}`}>
-      {!isHuman && (
-        <div className="msg-avatar">H</div>
-      )}
-      <div className="msg-body">
-        <div className="msg-content">{msg.content}</div>
-        <div className="msg-time">{formatDate(msg.created_at)}</div>
-      </div>
-    </div>
-  )
-}
-
-function TypingIndicator() {
-  return (
-    <div className="msg msg-ai">
-      <div className="msg-avatar">H</div>
-      <div className="msg-body">
-        <div className="msg-typing">
-          <span /><span /><span />
-        </div>
-      </div>
-    </div>
-  )
-}
 
 export default function Chat() {
   const { sessionId } = useParams()
@@ -55,6 +22,7 @@ export default function Chat() {
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [error, setError] = useState('')
+  const [draftHint, setDraftHint] = useState('')
 
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
@@ -91,6 +59,19 @@ export default function Chat() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, sending])
+
+  useEffect(() => {
+    function onEditMessage(event) {
+      if (typeof event.detail === 'string') {
+        setInput(event.detail)
+        setDraftHint('Reusing an earlier answer as a prompt')
+        inputRef.current?.focus()
+      }
+    }
+
+    window.addEventListener('higg:edit-message', onEditMessage)
+    return () => window.removeEventListener('higg:edit-message', onEditMessage)
+  }, [])
 
   async function createSession() {
     try {
@@ -153,6 +134,20 @@ export default function Chat() {
     if (e.key === 'Enter' && !e.shiftKey) sendMessage(e)
   }
 
+  async function copyMessage(content) {
+    try {
+      await navigator.clipboard.writeText(content)
+    } catch {
+      // ignore clipboard failures
+    }
+  }
+
+  function editMessage(content) {
+    setInput(content)
+    setDraftHint('Reusing an earlier answer as a prompt')
+    inputRef.current?.focus()
+  }
+
   const sessionName = (s) => s.name || 'New conversation'
 
   return (
@@ -162,7 +157,7 @@ export default function Chat() {
       <aside className="chat-sidebar">
         <div className="sidebar-header">
           <div className="l-nav-logo">
-            <span className="l-nav-mark">H</span>
+            <BrandMark />
             <span className="l-nav-name">Higg <span>AI</span></span>
           </div>
           <button className="sidebar-toggle-btn" onClick={() => setSidebarOpen(false)} title="Close sidebar">
@@ -235,7 +230,7 @@ export default function Chat() {
         <div className="chat-messages">
           {!sessionId ? (
             <div className="chat-empty">
-              <div className="chat-empty-mark">H</div>
+              <BrandMark size="lg" />
               <h2 className="chat-empty-title">How can I help?</h2>
               <p className="chat-empty-sub">
                 Ask me anything about NBE directives, licensing rules,<br />
@@ -249,7 +244,14 @@ export default function Chat() {
             <div className="chat-loading"><span className="loader" /></div>
           ) : (
             <>
-              {messages.map(msg => <MessageBubble key={msg.id} msg={msg} />)}
+              {messages.map(msg => (
+                <MessageBubble
+                  key={msg.id}
+                  msg={msg}
+                  onCopy={() => copyMessage(msg.content)}
+                  onEdit={() => editMessage(msg.content)}
+                />
+              ))}
               {sending && <TypingIndicator />}
               <div ref={bottomRef} />
             </>
@@ -266,29 +268,15 @@ export default function Chat() {
 
         {/* Input */}
         {sessionId && (
-          <form className="chat-input-area" onSubmit={sendMessage}>
-            <textarea
-              ref={inputRef}
-              className="chat-input"
-              rows={1}
-              placeholder="Ask about NBE regulations…"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              disabled={sending}
-            />
-            <button
-              type="submit"
-              className="chat-send-btn"
-              disabled={sending || !input.trim()}
-              title="Send (Enter)"
-            >
-              {sending
-                ? <span className="loader" />
-                : <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8h12M8 3l7 5-7 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              }
-            </button>
-          </form>
+          <ChatComposer
+            input={input}
+            setInput={setInput}
+            inputRef={inputRef}
+            sending={sending}
+            draftHint={draftHint}
+            onSubmit={sendMessage}
+            onKeyDown={handleKeyDown}
+          />
         )}
       </main>
     </div>
