@@ -10,6 +10,9 @@ class Document(models.Model):
     upload_year = models.PositiveSmallIntegerField(null=True, blank=True)
     upload_month = models.PositiveSmallIntegerField(null=True, blank=True)
     embedded = models.BooleanField(default=False)
+    # Optional processing visibility for ETL workers
+    processing_by = models.CharField(max_length=64, null=True, blank=True)
+    processing_started_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
