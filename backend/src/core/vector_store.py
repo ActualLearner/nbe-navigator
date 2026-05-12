@@ -1,6 +1,7 @@
 import os
 
 from langchain_postgres import PGEngine, PGVectorStore
+from langchain_core.documents import Document as LCDocument
 
 from .embeddings import get_embeddings
 
@@ -24,12 +25,86 @@ def get_pg_engine() -> PGEngine:
     return _pg_engine
 
 
-async def get_vector_store() -> PGVectorStore:
-    return await PGVectorStore.create(
+class ProductionVectorAdapter:
+    """Adapter that wraps a real `PGVectorStore` instance.
+
+    Provides a small seam so callers can program against a stable Interface
+    while the Implementation delegates to the concrete LangChain store.
+    """
+
+    def __init__(self, store: PGVectorStore):
+        self._store = store
+
+    async def aadd_documents(self, docs: list[LCDocument]):
+        return await self._store.aadd_documents(docs)
+
+    def as_retriever(self, **kwargs):
+        return self._store.as_retriever(**kwargs)
+
+
+class DummyVectorAdapter:
+    """In-memory adapter for tests.
+
+    Stores documents grouped by `source` metadata key and supports
+    idempotent upserts by replacing previous entries for a source.
+    """
+
+    def __init__(self):
+        # source_url -> list of documents
+        self._store: dict[str, list[dict]] = {}
+
+    async def aadd_documents(self, docs: list[LCDocument]):
+        if not docs:
+            return
+        # Expect metadata['source'] to be present on each doc
+        source = docs[0].metadata.get("source") if hasattr(docs[0], "metadata") else None
+        if not source:
+            # fallback: use generic key
+            source = "unknown"
+        # replace existing documents for this source (idempotent upsert)
+        self._store[source] = [
+            {"text": getattr(d, "page_content", None) or getattr(d, "content", None), "metadata": getattr(d, "metadata", {})}
+            for d in docs
+        ]
+
+    def as_retriever(self, **kwargs):
+        # Minimal retriever for tests: returns texts that match a substring
+        class _Retriever:
+            def __init__(self, store):
+                self._store = store
+
+            def get_relevant_documents(self, query: str):
+                out = []
+                for docs in self._store.values():
+                    for d in docs:
+                        if query.lower() in (d["text"] or "").lower():
+                            out.append(d)
+                return out
+
+        return _Retriever(self._store)
+
+
+async def get_vector_store():
+    """Factory returning either the production adapter or the dummy adapter.
+
+    Select via environment variable `VECTOR_ADAPTER=dummy` for tests.
+    """
+    adapter = os.environ.get("VECTOR_ADAPTER")
+    if adapter == "dummy":
+        # reuse a singleton dummy adapter for test visibility
+        global _dummy_adapter
+        try:
+            _dummy_adapter
+        except NameError:
+            _dummy_adapter = DummyVectorAdapter()
+        return _dummy_adapter
+
+    store = await PGVectorStore.create(
         engine=get_pg_engine(),
         embedding_service=get_embeddings(),
         table_name=VECTOR_TABLE,
     )
+    return ProductionVectorAdapter(store)
 
 
 # ── Table initialisation ──────────────────────────────────────────────────────
