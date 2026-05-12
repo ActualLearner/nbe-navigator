@@ -1,5 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import Sidebar from '../components/Sidebar'
@@ -7,45 +6,19 @@ import MessageList from '../components/MessageList'
 import Composer from '../components/Composer'
 import WelcomeScreen from '../components/WelcomeScreen'
 
-const demoSessions = [
-  {
-    id: 'demo-1',
-    name: 'NBE directives starter',
-    messages: [
-      {
-        id: 'demo-1-ai',
-        role: 'ai',
-        content: 'Start here: ask about capital requirements, licensing steps, or FX rules. This preview uses the new layout but keeps the app open without auth.',
-        created_at: new Date().toISOString(),
-      },
-    ],
-  },
-]
-
 export default function ChatPage() {
-  const { sessionId } = useParams()
   const { user, signOut } = useAuth()
-  const isGuest = !user
   const [sessions, setSessions] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [messages, setMessages] = useState([])
-  const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [sending, setSending] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sessionsLoading, setSessionsLoading] = useState(true)
-  const [draftHint, setDraftHint] = useState('')
   const bottomRef = useRef(null)
 
   // Load sessions
   useEffect(() => {
-    if (isGuest) {
-      setSessions(demoSessions)
-      setActiveId(sessionId && demoSessions.some(session => session.id === sessionId) ? sessionId : demoSessions[0].id)
-      setSessionsLoading(false)
-      return
-    }
-
     async function load() {
       try {
         const data = await api.sessions.list()
@@ -54,21 +27,10 @@ export default function ChatPage() {
       finally { setSessionsLoading(false) }
     }
     load()
-  }, [isGuest, sessionId])
-
-  useEffect(() => {
-    if (!sessionId) return
-    setActiveId(sessionId)
-  }, [sessionId])
+  }, [])
 
   // Load messages when session changes
   useEffect(() => {
-    if (isGuest) {
-      const session = sessions.find(s => s.id === activeId)
-      setMessages(session?.messages || [])
-      return
-    }
-
     if (!activeId) { setMessages([]); return }
     setLoading(true)
     api.sessions.get(activeId)
@@ -77,7 +39,7 @@ export default function ChatPage() {
       })
       .catch(console.error)
       .finally(() => setLoading(false))
-  }, [activeId, sessions, isGuest])
+  }, [activeId])
 
   // Auto scroll
   useEffect(() => {
@@ -85,16 +47,6 @@ export default function ChatPage() {
   }, [messages, sending])
 
   async function newSession() {
-    if (isGuest) {
-      const id = `demo-${Date.now()}`
-      const session = { id, name: 'New demo conversation', messages: [] }
-      setSessions(prev => [session, ...prev])
-      setActiveId(id)
-      setMessages([])
-      setDraftHint('Preview mode: this conversation stays local to your browser.')
-      return
-    }
-
     try {
       const session = await api.sessions.create()
       setSessions(prev => [session, ...prev])
@@ -104,15 +56,6 @@ export default function ChatPage() {
   }
 
   async function deleteSession(id) {
-    if (isGuest) {
-      setSessions(prev => prev.filter(s => s.id !== id))
-      if (activeId === id) {
-        setActiveId(null)
-        setMessages([])
-      }
-      return
-    }
-
     try {
       await api.sessions.delete(id)
       setSessions(prev => prev.filter(s => s.id !== id))
@@ -125,45 +68,6 @@ export default function ChatPage() {
 
   async function sendMessage(content) {
     if (!content.trim() || sending) return
-
-    setDraftHint('')
-
-    if (isGuest) {
-      let sessionIdLocal = activeId
-      if (!sessionIdLocal) {
-        sessionIdLocal = `demo-${Date.now()}`
-        setSessions(prev => [{ id: sessionIdLocal, name: 'New demo conversation', messages: [] }, ...prev])
-        setActiveId(sessionIdLocal)
-      }
-
-      const userMsg = {
-        id: `tmp-${Date.now()}`,
-        role: 'human',
-        content: content.trim(),
-        created_at: new Date().toISOString(),
-      }
-      const nextMessages = [...messages, userMsg]
-      setMessages(nextMessages)
-      setSending(true)
-
-      await new Promise(resolve => window.setTimeout(resolve, 500))
-
-      const aiMsg = {
-        id: `demo-ai-${Date.now()}`,
-        role: 'ai',
-        content: buildDemoReply(content.trim()),
-        created_at: new Date().toISOString(),
-        source_urls: ['https://nbe.gov.et/'],
-      }
-      const updatedMessages = [...nextMessages, aiMsg]
-      setMessages(updatedMessages)
-      setSessions(prev => prev.map(session => session.id === sessionIdLocal
-        ? { ...session, name: session.name === 'New demo conversation' ? content.trim().slice(0, 44) : session.name, messages: updatedMessages }
-        : session
-      ))
-      setSending(false)
-      return
-    }
 
     let sessionId = activeId
     if (!sessionId) {
@@ -201,11 +105,6 @@ export default function ChatPage() {
     } finally {
       setSending(false)
     }
-  }
-
-  function handleEditPrompt(prompt) {
-    setInput(prompt)
-    setDraftHint('Reusing an earlier answer as a prompt.')
   }
 
   return (
@@ -274,7 +173,7 @@ export default function ChatPage() {
               background: 'var(--green)',
               boxShadow: '0 0 0 2px var(--green-soft)',
             }} />
-            <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{isGuest ? 'Guest preview' : 'Birr AI'}</span>
+            <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Birr AI</span>
           </div>
         </header>
 
@@ -288,7 +187,7 @@ export default function ChatPage() {
               overflowY: 'auto',
               padding: '24px 0',
             }}>
-              <MessageList messages={messages} loading={loading} sending={sending} onEditPrompt={handleEditPrompt} />
+              <MessageList messages={messages} loading={loading} sending={sending} />
               <div ref={bottomRef} style={{ height: 1 }} />
             </div>
           )}
@@ -299,7 +198,7 @@ export default function ChatPage() {
             borderTop: messages.length > 0 || activeId ? '1px solid var(--border-subtle)' : 'none',
             background: 'var(--bg-base)',
           }}>
-            <Composer value={input} onChange={setInput} onSend={sendMessage} sending={sending} draftHint={draftHint} />
+            <Composer onSend={sendMessage} sending={sending} />
           </div>
         </div>
       </main>
@@ -325,19 +224,8 @@ const iconBtnStyle = {
 function SidebarIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-      <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.3"/>
-      <line x1="5" y1="2" x2="5" y2="14" stroke="currentColor" strokeWidth="1.3"/>
+      <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.3" />
+      <line x1="5" y1="2" x2="5" y2="14" stroke="currentColor" strokeWidth="1.3" />
     </svg>
   )
-}
-
-function buildDemoReply(content) {
-  return [
-    `You asked: ${content}`,
-    '',
-    'Here is the preview response in the new frontend theme:',
-    '- The layout remains public and browsable.',
-    '- Edit prompt works from each assistant message.',
-    '- Source links and copy actions stay available.',
-  ].join('\n')
 }

@@ -1,6 +1,6 @@
-import MessageActions from './chat/MessageActions'
+import { useState } from 'react'
 
-export default function MessageList({ messages, loading, sending, onEditPrompt }) {
+export default function MessageList({ messages, loading, sending }) {
   if (loading) return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: '0 24px', maxWidth: 760, margin: '0 auto', width: '100%' }}>
       {[...Array(3)].map((_, i) => (
@@ -29,15 +29,22 @@ export default function MessageList({ messages, loading, sending, onEditPrompt }
       width: '100%',
     }}>
       {messages.map((msg, idx) => (
-        <Message key={msg.id} msg={msg} isLast={idx === messages.length - 1} onEditPrompt={onEditPrompt} />
+        <Message key={msg.id} msg={msg} isLast={idx === messages.length - 1} />
       ))}
       {sending && <ThinkingIndicator />}
     </div>
   )
 }
 
-function Message({ msg, onEditPrompt }) {
+function Message({ msg }) {
   const isHuman = msg.role === 'human'
+  const [copied, setCopied] = useState(false)
+
+  function copy() {
+    navigator.clipboard.writeText(msg.content)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
 
   return (
     <div style={{
@@ -54,8 +61,8 @@ function Message({ msg, onEditPrompt }) {
           flexShrink: 0, marginRight: 10, marginTop: 4,
         }}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="2" strokeLinejoin="round"/>
-            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
       )}
@@ -104,7 +111,7 @@ function Message({ msg, onEditPrompt }) {
                 onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.borderColor = 'var(--border-subtle)' }}
               >
                 <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-                  <path d="M9 7.5v2A1.5 1.5 0 017.5 11h-5A1.5 1.5 0 011 9.5v-5A1.5 1.5 0 012.5 3h2M7 1h4v4M5.5 6.5L11 1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
+                  <path d="M9 7.5v2A1.5 1.5 0 017.5 11h-5A1.5 1.5 0 011 9.5v-5A1.5 1.5 0 012.5 3h2M7 1h4v4M5.5 6.5L11 1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 Source {i + 1}
               </a>
@@ -112,7 +119,30 @@ function Message({ msg, onEditPrompt }) {
           </div>
         )}
 
-        {!isHuman && <MessageActions content={msg.content} onEdit={() => onEditPrompt?.(msg.content)} />}
+        {/* Copy action for AI */}
+        {!isHuman && (
+          <button onClick={copy} style={{
+            display: 'flex', alignItems: 'center', gap: 4,
+            padding: '3px 8px',
+            borderRadius: 'var(--radius-sm)',
+            border: 'none',
+            background: 'transparent',
+            color: 'var(--text-disabled)',
+            fontSize: 12,
+            cursor: 'pointer',
+            fontFamily: 'inherit',
+            transition: 'color 0.15s',
+          }}
+            onMouseEnter={e => e.currentTarget.style.color = 'var(--text-tertiary)'}
+            onMouseLeave={e => e.currentTarget.style.color = 'var(--text-disabled)'}
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+              <rect x="4" y="1" width="7" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+              <path d="M8 9v1.5A1.5 1.5 0 016.5 12h-5A1.5 1.5 0 010 10.5v-7A1.5 1.5 0 011.5 2H3" stroke="currentColor" strokeWidth="1.2" />
+            </svg>
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -217,7 +247,7 @@ function ThinkingIndicator() {
         flexShrink: 0,
       }}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="2" strokeLinejoin="round"/>
+          <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="2" strokeLinejoin="round" />
         </svg>
       </div>
       <div style={{

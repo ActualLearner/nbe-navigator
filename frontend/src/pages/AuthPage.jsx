@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
-import BrandMark from '../components/brand/BrandMark'
 
 export default function AuthPage() {
   const [mode, setMode] = useState('signin')
@@ -15,7 +14,7 @@ export default function AuthPage() {
   const { user } = useAuth()
 
   useEffect(() => {
-    if (user) navigate('/', { replace: true })
+    if (user) navigate('/chat', { replace: true })
   }, [user, navigate])
 
   async function handleSubmit(e) {
@@ -49,17 +48,31 @@ export default function AuthPage() {
       padding: '24px',
     }}>
       <div style={{ width: '100%', maxWidth: 380 }}>
-        <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'inherit', marginBottom: 28 }}>
-          <BrandMark size="md" />
-          <div>
-            <h1 style={{ fontSize: 20, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-              NBE Navigator
-            </h1>
-            <p style={{ fontSize: 13, color: 'var(--text-tertiary)', marginTop: 4 }}>
-              Ethiopian financial regulation, simplified
-            </p>
+        {/* Logo */}
+        <div style={{ textAlign: 'center', marginBottom: 40 }}>
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: 48,
+            height: 48,
+            borderRadius: 14,
+            background: 'var(--accent-soft)',
+            border: '1px solid var(--accent-border)',
+            marginBottom: 16,
+          }}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.5" strokeLinejoin="round" />
+              <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </div>
-        </Link>
+          <h1 style={{ fontSize: 20, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+            NBE Navigator
+          </h1>
+          <p style={{ fontSize: 13, color: 'var(--text-tertiary)', marginTop: 4 }}>
+            Ethiopian financial regulation, simplified
+          </p>
+        </div>
 
         {/* Card */}
         <div style={{

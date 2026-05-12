@@ -1,6 +1,7 @@
-import { useRef, useEffect } from 'react'
+import { useState, useRef, useEffect } from 'react'
 
-export default function Composer({ value, onChange, onSend, sending, draftHint }) {
+export default function Composer({ onSend, sending }) {
+  const [value, setValue] = useState('')
   const textareaRef = useRef(null)
 
   // Auto resize
@@ -23,7 +24,7 @@ export default function Composer({ value, onChange, onSend, sending, draftHint }
     const trimmed = value.trim()
     if (!trimmed || sending) return
     onSend(trimmed)
-    onChange('')
+    setValue('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }
 
@@ -45,13 +46,13 @@ export default function Composer({ value, onChange, onSend, sending, draftHint }
         padding: '8px 8px 8px 16px',
         transition: 'border-color 0.2s var(--ease-smooth)',
       }}
-      onFocusCapture={e => e.currentTarget.style.borderColor = 'var(--border-strong)'}
-      onBlurCapture={e => e.currentTarget.style.borderColor = 'var(--border-default)'}
+        onFocusCapture={e => e.currentTarget.style.borderColor = 'var(--border-strong)'}
+        onBlurCapture={e => e.currentTarget.style.borderColor = 'var(--border-default)'}
       >
         <textarea
           ref={textareaRef}
           value={value}
-          onChange={e => onChange(e.target.value)}
+          onChange={e => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Ask about NBE directives, regulations, compliance requirements…"
           rows={1}
@@ -102,19 +103,14 @@ export default function Composer({ value, onChange, onSend, sending, draftHint }
             }} />
           ) : (
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <path d="M8 13V3M3 8l5-5 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+              <path d="M8 13V3M3 8l5-5 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
         </button>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center', marginTop: 8 }}>
-        {draftHint ? (
-          <p style={{ textAlign: 'center', fontSize: 11, color: 'var(--accent-text)' }}>{draftHint}</p>
-        ) : null}
-        <p style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-disabled)' }}>
-          Birr AI · Powered by NBE Navigator · Press Enter to send, Shift+Enter for new line
-        </p>
-      </div>
+      <p style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-disabled)', marginTop: 8 }}>
+        Birr AI · Powered by NBE Navigator · Press Enter to send, Shift+Enter for new line
+      </p>
       <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
     </div>
   )

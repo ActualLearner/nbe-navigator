@@ -31,8 +31,8 @@ export default function WelcomeScreen({ onSend }) {
           marginBottom: 20,
         }}>
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.6" strokeLinejoin="round"/>
-            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.6" strokeLinejoin="round" />
+            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
         <h1 style={{

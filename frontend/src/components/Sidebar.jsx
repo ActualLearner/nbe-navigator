@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import BrandMark from './brand/BrandMark'
 
 export default function Sidebar({ open, sessions, activeId, loading, onSelect, onNew, onDelete, onToggle, user, onSignOut }) {
   const [hoveredId, setHoveredId] = useState(null)
@@ -39,14 +38,27 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
         borderBottom: '1px solid var(--border-subtle)',
         flexShrink: 0,
       }}>
-        <BrandMark size="sm" />
+        {/* Logo mark */}
+        <div style={{
+          width: 28, height: 28,
+          borderRadius: 8,
+          background: 'var(--accent-soft)',
+          border: '1px solid var(--accent-border)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          flexShrink: 0,
+        }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.8" strokeLinejoin="round" />
+            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
         <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.01em', flex: 1 }}>
           NBE Navigator
         </span>
         <button onClick={onToggle} style={iconBtn} title="Close sidebar">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-            <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.3"/>
-            <line x1="5" y1="2" x2="5" y2="14" stroke="currentColor" strokeWidth="1.3"/>
+            <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.3" />
+            <line x1="5" y1="2" x2="5" y2="14" stroke="currentColor" strokeWidth="1.3" />
           </svg>
         </button>
       </div>
@@ -73,7 +85,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
           onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)' }}
         >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path d="M7 1v12M1 7h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+            <path d="M7 1v12M1 7h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
           New conversation
         </button>
@@ -121,7 +133,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
                 }}
               >
                 <svg width="13" height="13" viewBox="0 0 14 14" fill="none" style={{ flexShrink: 0, color: activeId === s.id ? 'var(--accent-text)' : 'var(--text-disabled)' }}>
-                  <path d="M7 1C3.7 1 1 3.4 1 6.5c0 1.3.5 2.5 1.3 3.4L1.5 13l3.2-1.3C5.6 12.5 6.3 12.5 7 12.5c3.3 0 6-2.4 6-5.5S10.3 1 7 1z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
+                  <path d="M7 1C3.7 1 1 3.4 1 6.5c0 1.3.5 2.5 1.3 3.4L1.5 13l3.2-1.3C5.6 12.5 6.3 12.5 7 12.5c3.3 0 6-2.4 6-5.5S10.3 1 7 1z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
                 </svg>
                 <span style={{
                   flex: 1,
@@ -151,7 +163,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
                     }}
                   >
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <path d="M1.5 3h9M4.5 3V2h3v1M5 5.5v3M7 5.5v3M2 3l.7 7.1a1 1 0 001 .9h4.6a1 1 0 001-.9L10 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
+                      <path d="M1.5 3h9M4.5 3V2h3v1M5 5.5v3M7 5.5v3M2 3l.7 7.1a1 1 0 001 .9h4.6a1 1 0 001-.9L10 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </button>
                 )}
@@ -181,19 +193,19 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
             fontSize: 12, fontWeight: 600, color: 'var(--accent-text)',
             flexShrink: 0,
           }}>
-            {user?.email?.[0]?.toUpperCase() || 'G'}
+            {user?.email?.[0]?.toUpperCase() || 'U'}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ fontSize: 12, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
-              {user?.email?.split('@')[0] || 'Guest preview'}
+              {user?.email?.split('@')[0] || 'User'}
             </p>
             <p style={{ fontSize: 11, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {user?.email || 'No auth required for browsing'}
+              {user?.email}
             </p>
           </div>
           <button onClick={onSignOut} style={iconBtn} title="Sign out">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path d="M5 12H2.5A1.5 1.5 0 011 10.5v-7A1.5 1.5 0 012.5 2H5M9 10l4-3-4-3M13 7H5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
+              <path d="M5 12H2.5A1.5 1.5 0 011 10.5v-7A1.5 1.5 0 012.5 2H5M9 10l4-3-4-3M13 7H5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
         </div>
