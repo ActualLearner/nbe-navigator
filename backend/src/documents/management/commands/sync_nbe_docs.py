@@ -21,6 +21,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
+
+from documents.services.etl_config import get_resume_after
 
 from documents.models import Document
 from documents.services.embedder import embed_document
@@ -58,10 +61,25 @@ class Command(BaseCommand):
         skip_harvest = options["skip_harvest"]
         skip_embed = options["skip_embed"]
 
+        # Delegate orchestration to the deep ETL module
+        from documents.services import etl
+
         if skip_harvest:
-            self._reembed_pending(skip_embed)
+            embed_ok, embed_err = etl.reembed_pending(skip_embed)
+            logger.info("Re-embed done: %s embedded, %s errors", embed_ok, embed_err)
         else:
-            self._harvest_and_process(skip_embed)
+            summary = etl.run_harvest_and_process(skip_embed=skip_embed)
+            logger.info(
+                "Done: %s pages visited, %s links found, %s new, %s already embedded, %s embedded this run, %s embed errors",
+                summary.pages_visited,
+                summary.pdf_links_found,
+                summary.documents_created,
+                summary.duplicates_skipped,
+                summary.embed_ok,
+                summary.embed_err,
+            )
+            for err in summary.errors:
+                logger.warning("%s", err)
 
     # ── Harvest path ──────────────────────────────────────────────────────────
 
