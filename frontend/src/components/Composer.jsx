@@ -1,16 +1,18 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useLayoutEffect } from 'react'
 
 export default function Composer({ onSend, sending }) {
   const [value, setValue] = useState('')
   const textareaRef = useRef(null)
 
-  // Auto resize
-  useEffect(() => {
+  // Auto-resize: run after every render so it's pixel-perfect from the start
+  useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
-    el.style.height = 'auto'
-    const maxH = window.innerHeight * 0.4
+    // Reset then measure so shrinking works too
+    el.style.height = '0px'
+    const maxH = Math.floor(window.innerHeight * 0.38)
     el.style.height = Math.min(el.scrollHeight, maxH) + 'px'
+    el.style.overflowY = el.scrollHeight > maxH ? 'auto' : 'hidden'
   }, [value])
 
   function handleKeyDown(e) {
@@ -25,27 +27,23 @@ export default function Composer({ onSend, sending }) {
     if (!trimmed || sending) return
     onSend(trimmed)
     setValue('')
-    if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }
 
   const canSend = value.trim().length > 0 && !sending
 
   return (
-    <div style={{
-      maxWidth: 760,
-      margin: '0 auto',
-      width: '100%',
-    }}>
-      <div style={{
-        display: 'flex',
-        alignItems: 'flex-end',
-        gap: 8,
-        background: 'var(--bg-surface)',
-        border: '1px solid var(--border-default)',
-        borderRadius: 'var(--radius-xl)',
-        padding: '8px 8px 8px 16px',
-        transition: 'border-color 0.2s var(--ease-smooth)',
-      }}
+    <div style={{ maxWidth: 760, margin: '0 auto', width: '100%' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-end',
+          gap: 8,
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-default)',
+          borderRadius: 'var(--radius-lg)',
+          padding: '12px 12px 12px 16px',
+          transition: 'border-color 0.2s var(--ease-smooth)',
+        }}
         onFocusCapture={e => e.currentTarget.style.borderColor = 'var(--border-strong)'}
         onBlurCapture={e => e.currentTarget.style.borderColor = 'var(--border-default)'}
       >
@@ -54,7 +52,7 @@ export default function Composer({ onSend, sending }) {
           value={value}
           onChange={e => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask about NBE directives, regulations, compliance requirements…"
+          placeholder="Ask about NBE directives, regulations, compliance…"
           rows={1}
           style={{
             flex: 1,
@@ -64,12 +62,15 @@ export default function Composer({ onSend, sending }) {
             background: 'transparent',
             color: 'var(--text-primary)',
             fontSize: 14,
-            lineHeight: 1.6,
+            lineHeight: '22px',
             fontFamily: 'inherit',
-            minHeight: 24,
-            maxHeight: '40vh',
-            overflowY: 'auto',
-            padding: '2px 0',
+            // Fixed single-line height: lineHeight=22px + no extra padding
+            minHeight: '22px',
+            height: '22px',
+            padding: 0,
+            margin: 0,
+            display: 'block',
+            verticalAlign: 'top',
           }}
           disabled={sending}
         />
@@ -77,39 +78,40 @@ export default function Composer({ onSend, sending }) {
           onClick={submit}
           disabled={!canSend}
           style={{
-            width: 36,
-            height: 36,
+            width: 32, height: 32,
             borderRadius: 'var(--radius-md)',
-            border: 'none',
+            border: '1px solid transparent',
             background: canSend ? 'var(--accent-soft)' : 'var(--bg-active)',
             color: canSend ? 'var(--accent-text)' : 'var(--text-disabled)',
             cursor: canSend ? 'pointer' : 'not-allowed',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            transition: 'all 0.15s var(--ease-smooth)',
+            transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), transform 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth)',
             flexShrink: 0,
             transform: 'scale(1)',
           }}
-          onMouseDown={e => { if (canSend) e.currentTarget.style.transform = 'scale(0.93)' }}
+          aria-label="Send message"
+          onMouseDown={e => { if (canSend) e.currentTarget.style.transform = 'scale(0.92)' }}
           onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
           onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
         >
           {sending ? (
             <div style={{
-              width: 14, height: 14,
+              width: 13, height: 13,
               border: '2px solid var(--text-disabled)',
               borderTopColor: 'var(--accent-text)',
               borderRadius: '50%',
               animation: 'spin 0.7s linear infinite',
             }} />
           ) : (
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <path d="M8 13V3M3 8l5-5 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+              <path d="M8 13V3M3 8l5-5 5 5" stroke="currentColor" strokeWidth="1.6"
+                strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
         </button>
       </div>
       <p style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-disabled)', marginTop: 8 }}>
-        Birr AI · Powered by NBE Navigator · Press Enter to send, Shift+Enter for new line
+        Birr AI · Enter to send · Shift+Enter for new line
       </p>
       <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
     </div>

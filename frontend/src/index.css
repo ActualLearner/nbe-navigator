@@ -7,11 +7,11 @@
 }
 
 :root {
-  --bg-base: hsl(220, 8%, 6%);
-  --bg-surface: hsl(220, 8%, 9%);
-  --bg-elevated: hsl(220, 8%, 12%);
-  --bg-hover: hsl(220, 8%, 15%);
-  --bg-active: hsl(220, 8%, 18%);
+  --bg-base: hsl(220, 9%, 7%);
+  --bg-surface: hsl(220, 9%, 10%);
+  --bg-elevated: hsl(220, 8%, 13%);
+  --bg-hover: hsl(220, 8%, 16%);
+  --bg-active: hsl(220, 8%, 19%);
 
   --border-subtle: hsl(220, 8%, 16%);
   --border-default: hsl(220, 8%, 20%);
@@ -23,20 +23,20 @@
   --text-disabled: hsl(220, 5%, 30%);
 
   --accent-hue: 38;
-  --accent: hsl(38, 55%, 55%);
-  --accent-soft: hsl(38, 40%, 15%);
-  --accent-border: hsl(38, 40%, 25%);
-  --accent-text: hsl(38, 60%, 70%);
+  --accent: hsl(39, 45%, 58%);
+  --accent-soft: hsl(39, 28%, 16%);
+  --accent-border: hsl(39, 30%, 30%);
+  --accent-text: hsl(40, 42%, 74%);
 
   --green: hsl(152, 35%, 45%);
   --green-soft: hsl(152, 25%, 12%);
   --red: hsl(0, 45%, 55%);
   --red-soft: hsl(0, 35%, 12%);
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-full: 9999px;
 
   --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
@@ -76,4 +76,22 @@ body {
 *::-webkit-scrollbar-thumb {
   background: var(--border-default);
   border-radius: var(--radius-full);
+}
+
+button, a, textarea, input {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+@media (max-width: 680px) {
+  .welcome-prompts {
+    grid-template-columns: 1fr !important;
+  }
 }

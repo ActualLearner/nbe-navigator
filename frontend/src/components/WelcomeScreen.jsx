@@ -1,8 +1,11 @@
+import { Banknote, Building2, FileText, ScrollText } from 'lucide-react'
+import BrandMark from './brand/BrandMark'
+
 const PROMPTS = [
-  { icon: '📋', text: 'What are the capital requirements for a payment institution?' },
-  { icon: '💱', text: 'What FX limits apply to fintech companies in Ethiopia?' },
-  { icon: '🏦', text: 'How do I obtain a mobile money operator license from NBE?' },
-  { icon: '📑', text: 'What are the key compliance obligations for microfinance institutions?' },
+  { icon: FileText, text: 'What are the capital requirements for a payment institution?' },
+  { icon: Banknote, text: 'What FX limits apply to fintech companies in Ethiopia?' },
+  { icon: Building2, text: 'How do I obtain a mobile money operator license from NBE?' },
+  { icon: ScrollText, text: 'What are the key compliance obligations for microfinance institutions?' },
 ]
 
 export default function WelcomeScreen({ onSend }) {
@@ -14,26 +17,16 @@ export default function WelcomeScreen({ onSend }) {
       alignItems: 'center',
       justifyContent: 'center',
       padding: '40px 24px',
-      gap: 40,
+      gap: 32,
       overflowY: 'auto',
     }}>
       {/* Hero */}
       <div style={{ textAlign: 'center', maxWidth: 480 }}>
         <div style={{
           display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: 60,
-          height: 60,
-          borderRadius: 18,
-          background: 'var(--accent-soft)',
-          border: '1px solid var(--accent-border)',
           marginBottom: 20,
         }}>
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.6" strokeLinejoin="round" />
-            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <BrandMark size="lg" />
         </div>
         <h1 style={{
           fontSize: 24,
@@ -58,29 +51,31 @@ export default function WelcomeScreen({ onSend }) {
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(2, 1fr)',
-        gap: 10,
+        gap: 8,
         width: '100%',
         maxWidth: 640,
-      }}>
-        {PROMPTS.map((p, i) => (
+      }} className="welcome-prompts">
+        {PROMPTS.map((p, i) => {
+          const Icon = p.icon
+          return (
           <button
             key={i}
             onClick={() => onSend(p.text)}
             style={{
               display: 'flex',
               alignItems: 'flex-start',
-              gap: 10,
+              gap: 12,
               padding: '14px 16px',
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-lg)',
+              borderRadius: 'var(--radius-md)',
               cursor: 'pointer',
               textAlign: 'left',
               fontFamily: 'inherit',
               color: 'var(--text-secondary)',
               fontSize: 13,
               lineHeight: 1.5,
-              transition: 'all 0.15s var(--ease-smooth)',
+              transition: 'background 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), transform 0.16s var(--ease-smooth)',
               transform: 'scale(1)',
             }}
             onMouseEnter={e => {
@@ -96,10 +91,23 @@ export default function WelcomeScreen({ onSend }) {
             onMouseDown={e => e.currentTarget.style.transform = 'scale(0.98)'}
             onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
           >
-            <span style={{ fontSize: 16, flexShrink: 0, marginTop: 1 }}>{p.icon}</span>
+            <span style={{
+              width: 28,
+              height: 28,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--accent-text)',
+              flexShrink: 0,
+            }}>
+              <Icon size={15} strokeWidth={1.8} />
+            </span>
             <span>{p.text}</span>
           </button>
-        ))}
+        )})}
       </div>
 
       {/* Badges */}
