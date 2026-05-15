@@ -1,1 +1,19 @@
-{"background_color":"#0f1011","display":"standalone","icons":[{"sizes":"192x192","src":"/brand/android-chrome-192x192.png","type":"image/png"},{"sizes":"512x512","src":"/brand/android-chrome-512x512.png","type":"image/png"}],"name":"NBE Navigator","short_name":"Navigator","theme_color":"#0f1011"}
+{
+  "background_color": "#0f1011",
+  "display": "standalone",
+  "icons": [
+    {
+      "sizes": "192x192",
+      "src": "/brand/android-chrome-192x192.png",
+      "type": "image/png"
+    },
+    {
+      "sizes": "512x512",
+      "src": "/brand/android-chrome-512x512.png",
+      "type": "image/png"
+    }
+  ],
+  "name": "NBE Navigator",
+  "short_name": "Navigator",
+  "theme_color": "#0f1011"
+}
