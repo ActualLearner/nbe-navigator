@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useRef, useLayoutEffect } from 'react'
 
 export default function Composer({ onSend, sending }) {
   const [value, setValue] = useState('')
@@ -40,8 +40,8 @@ export default function Composer({ onSend, sending }) {
           gap: 8,
           background: 'var(--bg-surface)',
           border: '1px solid var(--border-default)',
-          borderRadius: 'var(--radius-xl)',
-          padding: '10px 10px 10px 16px',
+          borderRadius: 'var(--radius-lg)',
+          padding: '12px 12px 12px 16px',
           transition: 'border-color 0.2s var(--ease-smooth)',
         }}
         onFocusCapture={e => e.currentTarget.style.borderColor = 'var(--border-strong)'}
@@ -78,17 +78,18 @@ export default function Composer({ onSend, sending }) {
           onClick={submit}
           disabled={!canSend}
           style={{
-            width: 34, height: 34,
-            borderRadius: 10,
-            border: 'none',
+            width: 32, height: 32,
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid transparent',
             background: canSend ? 'var(--accent-soft)' : 'var(--bg-active)',
             color: canSend ? 'var(--accent-text)' : 'var(--text-disabled)',
             cursor: canSend ? 'pointer' : 'not-allowed',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            transition: 'all 0.15s var(--ease-smooth)',
+            transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), transform 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth)',
             flexShrink: 0,
             transform: 'scale(1)',
           }}
+          aria-label="Send message"
           onMouseDown={e => { if (canSend) e.currentTarget.style.transform = 'scale(0.92)' }}
           onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
           onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}

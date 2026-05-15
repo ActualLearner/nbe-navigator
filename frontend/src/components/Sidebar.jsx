@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import BrandMark from './brand/BrandMark'
 
 export default function Sidebar({ open, sessions, activeId, loading, onSelect, onNew, onDelete, onRename, onToggle, user, onSignOut, isMobile }) {
   const [menuId, setMenuId] = useState(null)
@@ -48,7 +49,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
       onClick={onToggle}
       style={{
         position: 'fixed', inset: 0,
-        background: 'rgba(0,0,0,0.5)',
+        background: 'hsl(220, 10%, 4%, 0.56)',
         zIndex: 39,
         backdropFilter: 'blur(2px)',
       }}
@@ -79,17 +80,11 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
           borderBottom: '1px solid var(--border-subtle)',
           flexShrink: 0,
         }}>
-          <div style={{
-            width: 28, height: 28, borderRadius: 8,
-            background: 'var(--accent-soft)', border: '1px solid var(--accent-border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-          }}>
-            <ShieldCheck />
-          </div>
+          <BrandMark size="sm" />
           <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.01em', flex: 1 }}>
             NBE Navigator
           </span>
-          <Btn onClick={onToggle} title="Close sidebar"><SidebarIcon /></Btn>
+          <Btn onClick={onToggle} title="Close sidebar" ariaLabel="Close sidebar"><SidebarIcon /></Btn>
         </div>
 
         {/* New chat */}
@@ -99,7 +94,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
             style={{
               width: '100%',
               display: 'flex', alignItems: 'center', gap: 8,
-              padding: '8px 10px',
+              padding: '8px 12px',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--border-default)',
               background: 'transparent',
@@ -144,14 +139,14 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
               {sessions.map(s => (
                 <div
                   key={s.id}
-                  onClick={() => { onSelect(s.id); if (isMobile) onToggle() }}
+                  onClick={() => onSelect(s.id)}
                   style={{
-                    display: 'flex', alignItems: 'center', gap: 6,
-                    padding: '7px 8px',
+                    display: 'flex', alignItems: 'center', gap: 8,
+                    padding: '8px',
                     borderRadius: 'var(--radius-md)',
                     background: activeId === s.id ? 'var(--bg-active)' : 'transparent',
                     cursor: 'pointer',
-                    transition: 'background 0.12s var(--ease-smooth)',
+                    transition: 'background 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth)',
                     border: activeId === s.id ? '1px solid var(--border-default)' : '1px solid transparent',
                     position: 'relative',
                   }}
@@ -181,7 +176,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
                         background: 'var(--bg-base)',
                         color: 'var(--text-primary)',
                         fontSize: 13, fontFamily: 'inherit',
-                        borderRadius: 4, padding: '1px 4px',
+                        borderRadius: 'var(--radius-sm)', padding: '2px 4px',
                       }}
                     />
                   ) : (
@@ -198,13 +193,13 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
                   <button
                     onClick={e => openMenu(e, s.id)}
                     style={{
-                      flexShrink: 0, width: 22, height: 22,
-                      borderRadius: 6, border: 'none',
+                      flexShrink: 0, width: 24, height: 24,
+                      borderRadius: 'var(--radius-sm)', border: '1px solid transparent',
                       background: menuId === s.id ? 'var(--bg-active)' : 'transparent',
                       color: 'var(--text-tertiary)',
                       cursor: 'pointer',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      transition: 'all 0.15s',
+                      transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), opacity 0.16s var(--ease-smooth)',
                       opacity: 0,
                     }}
                     className="session-menu-btn"
@@ -241,7 +236,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
                 {user?.email}
               </p>
             </div>
-            <Btn onClick={onSignOut} title="Sign out"><SignOutIcon /></Btn>
+            <Btn onClick={onSignOut} title="Sign out" ariaLabel="Sign out"><SignOutIcon /></Btn>
           </div>
         </div>
 
@@ -267,7 +262,6 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
             borderRadius: 'var(--radius-md)',
             padding: 4,
             minWidth: 148,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
           }}
         >
           {[
@@ -290,14 +284,14 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
                 width: '100%',
                 display: 'flex', alignItems: 'center', gap: 8,
                 padding: '7px 10px',
-                borderRadius: 6,
+                borderRadius: 'var(--radius-sm)',
                 border: 'none',
                 background: 'transparent',
                 color: item.danger ? 'hsl(0,55%,62%)' : 'var(--text-secondary)',
                 fontSize: 13, fontWeight: 500,
                 cursor: 'pointer', fontFamily: 'inherit',
                 textAlign: 'left',
-                transition: 'background 0.12s',
+                transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth)',
               }}
               onMouseEnter={e => e.currentTarget.style.background = item.danger ? 'var(--red-soft)' : 'var(--bg-hover)'}
               onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -315,27 +309,29 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
 // ─── tiny icon components ────────────────────────────────────────────────────
 const iconStyle = { display: 'flex', alignItems: 'center', justifyContent: 'center' }
 
-function Btn({ onClick, title, children }) {
+function Btn({ onClick, title, ariaLabel, children }) {
   return (
-    <button onClick={onClick} title={title} style={{
+    <button onClick={onClick} title={title} aria-label={ariaLabel || title} style={{
       width: 28, height: 28, borderRadius: 'var(--radius-sm)',
-      border: 'none', background: 'transparent', color: 'var(--text-tertiary)',
+      border: '1px solid transparent', background: 'transparent', color: 'var(--text-tertiary)',
       cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      transition: 'background 0.12s, color 0.12s', flexShrink: 0,
+      transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth)',
+      flexShrink: 0,
     }}
-      onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-      onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-tertiary)' }}
+      onMouseEnter={e => {
+        e.currentTarget.style.background = 'var(--bg-hover)'
+        e.currentTarget.style.borderColor = 'var(--border-subtle)'
+        e.currentTarget.style.color = 'var(--text-secondary)'
+      }}
+      onMouseLeave={e => {
+        e.currentTarget.style.background = 'transparent'
+        e.currentTarget.style.borderColor = 'transparent'
+        e.currentTarget.style.color = 'var(--text-tertiary)'
+      }}
     >
       {children}
     </button>
   )
-}
-
-function ShieldCheck() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-    <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.8" strokeLinejoin="round" />
-    <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
 }
 function SidebarIcon() {
   return <svg width="15" height="15" viewBox="0 0 16 16" fill="none">

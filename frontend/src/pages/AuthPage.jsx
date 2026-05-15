@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
+import BrandMark from '../components/brand/BrandMark'
 
 const MODES = { signin: 'signin', signup: 'signup', forgot: 'forgot' }
 
@@ -63,20 +64,14 @@ export default function AuthPage() {
         <Link to="/" style={{ textDecoration: 'none' }}>
           <div style={{ textAlign: 'center', marginBottom: 36 }}>
             <div style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              width: 48, height: 48, borderRadius: 14,
-              background: 'var(--accent-soft)', border: '1px solid var(--accent-border)',
-              marginBottom: 14, transition: 'border-color 0.15s',
+              display: 'inline-flex',
+              marginBottom: 16,
+              transition: 'transform 0.18s var(--ease-smooth)',
             }}
-              onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-text)'}
-              onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--accent-border)'}
+              onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
+              onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z"
-                  stroke="var(--accent-text)" strokeWidth="1.5" strokeLinejoin="round" />
-                <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.5"
-                  strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+              <BrandMark size="lg" />
             </div>
             <h1 style={{ fontSize: 19, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
               NBE Navigator
@@ -90,7 +85,7 @@ export default function AuthPage() {
         <div style={{
           background: 'var(--bg-surface)',
           border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-xl)', padding: 28,
+          borderRadius: 'var(--radius-lg)', padding: 28,
         }}>
           {/* Tab switcher — only for signin/signup */}
           {mode !== MODES.forgot && (

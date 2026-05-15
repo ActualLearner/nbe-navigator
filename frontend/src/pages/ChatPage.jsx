@@ -155,22 +155,35 @@ export default function ChatPage() {
           flexShrink: 0, background: 'var(--bg-base)',
           zIndex: 10,
         }}>
-          <button
-            onClick={() => setSidebarOpen(v => !v)}
-            style={{
-              width: 32, height: 32, borderRadius: 'var(--radius-md)',
-              border: 'none', background: 'transparent', color: 'var(--text-tertiary)',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background 0.15s, color 0.15s', flexShrink: 0,
-            }}
-            onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-tertiary)' }}
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.3" />
-              <line x1="5" y1="2" x2="5" y2="14" stroke="currentColor" strokeWidth="1.3" />
-            </svg>
-          </button>
+          {!sidebarOpen && (
+            <button
+              onClick={() => setSidebarOpen(true)}
+              title="Open sidebar"
+              aria-label="Open sidebar"
+              style={{
+                width: 32, height: 32, borderRadius: 'var(--radius-md)',
+                border: '1px solid transparent', background: 'transparent', color: 'var(--text-tertiary)',
+                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), border-color 0.16s var(--ease-smooth)',
+                flexShrink: 0,
+              }}
+              onMouseEnter={e => {
+                e.currentTarget.style.background = 'var(--bg-hover)'
+                e.currentTarget.style.borderColor = 'var(--border-subtle)'
+                e.currentTarget.style.color = 'var(--text-secondary)'
+              }}
+              onMouseLeave={e => {
+                e.currentTarget.style.background = 'transparent'
+                e.currentTarget.style.borderColor = 'transparent'
+                e.currentTarget.style.color = 'var(--text-tertiary)'
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.4" />
+                <line x1="5" y1="2" x2="5" y2="14" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </button>
+          )}
 
           <div style={{ flex: 1, minWidth: 0 }}>
             {activeSession && (

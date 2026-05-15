@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
+import BrandMark from './brand/BrandMark'
 
-export default function MessageList({ messages, loading, sending, onDeleteMessage, onDeleteAiMessage }) {
+export default function MessageList({ messages, loading, sending, onDeleteMessage }) {
   if (loading) return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: '0 16px', maxWidth: 760, margin: '0 auto', width: '100%' }}>
       {[...Array(3)].map((_, i) => (
@@ -61,7 +62,7 @@ function Message({ msg, onDelete }) {
       style={{
         display: 'flex',
         justifyContent: isHuman ? 'flex-end' : 'flex-start',
-        padding: '3px 0',
+        padding: '4px 0',
         position: 'relative',
       }}
       onMouseEnter={() => setShowActions(true)}
@@ -69,29 +70,21 @@ function Message({ msg, onDelete }) {
     >
       {!isHuman && (
         <div style={{
-          width: 28, height: 28, borderRadius: 8,
-          background: 'var(--accent-soft)', border: '1px solid var(--accent-border)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          flexShrink: 0, marginRight: 10, marginTop: 6,
+          flexShrink: 0, marginRight: 12, marginTop: 8,
         }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z"
-              stroke="var(--accent-text)" strokeWidth="2" strokeLinejoin="round" />
-            <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="2"
-              strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <BrandMark size="sm" />
         </div>
       )}
 
       <div style={{
         maxWidth: isHuman ? '78%' : '88%',
-        display: 'flex', flexDirection: 'column', gap: 6,
+        display: 'flex', flexDirection: 'column', gap: 8,
         alignItems: isHuman ? 'flex-end' : 'flex-start',
       }}>
         {/* Bubble */}
         <div style={{
           padding: isHuman ? '10px 14px' : '12px 16px',
-          borderRadius: isHuman ? '14px 14px 4px 14px' : '4px 14px 14px 14px',
+          borderRadius: isHuman ? '12px 12px 4px 12px' : '4px 12px 12px 12px',
           background: isHuman ? 'var(--bg-elevated)' : 'var(--bg-surface)',
           border: '1px solid var(--border-subtle)',
           color: msg.error ? 'hsl(0,55%,65%)' : 'var(--text-primary)',
@@ -116,7 +109,7 @@ function Message({ msg, onDelete }) {
               ? <CheckIcon />
               : <CopyIcon />
             }
-            <span style={{ fontSize: 11, marginLeft: 3 }}>{copied ? 'Copied' : 'Copy'}</span>
+            <span style={{ fontSize: 11, marginLeft: 4 }}>{copied ? 'Copied' : 'Copy'}</span>
           </ActionBtn>
 
           {/* Sources pill (AI only) */}
@@ -128,7 +121,7 @@ function Message({ msg, onDelete }) {
                 title="View sources"
               >
                 <SourceIcon />
-                <span style={{ fontSize: 11, marginLeft: 3 }}>{urls.length} source{urls.length > 1 ? 's' : ''}</span>
+                <span style={{ fontSize: 11, marginLeft: 4 }}>{urls.length} source{urls.length > 1 ? 's' : ''}</span>
               </ActionBtn>
 
               {/* Sources panel */}
@@ -142,11 +135,10 @@ function Message({ msg, onDelete }) {
                     maxHeight: 'calc(100dvh - 80px)',
                     background: 'var(--bg-elevated)',
                     border: '1px solid var(--border-default)',
-                    borderRadius: 'var(--radius-lg)',
+                    borderRadius: 'var(--radius-md)',
                     overflow: 'hidden',
                     display: 'flex', flexDirection: 'column',
                     zIndex: 50,
-                    boxShadow: '0 12px 40px rgba(0,0,0,0.4)',
                     animation: 'slideIn 0.18s var(--ease-out)',
                   }}
                 >
@@ -181,9 +173,9 @@ function Message({ msg, onDelete }) {
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{
-                            display: 'flex', alignItems: 'flex-start', gap: 10,
-                            padding: '10px',
-                            borderRadius: 'var(--radius-md)',
+                            display: 'flex', alignItems: 'flex-start', gap: 12,
+                            padding: '12px',
+                            borderRadius: 'var(--radius-sm)',
                             textDecoration: 'none',
                             transition: 'background 0.12s',
                           }}
@@ -191,7 +183,7 @@ function Message({ msg, onDelete }) {
                           onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                         >
                           <div style={{
-                            width: 28, height: 28, borderRadius: 6, flexShrink: 0,
+                            width: 28, height: 28, borderRadius: 'var(--radius-sm)', flexShrink: 0,
                             background: 'var(--accent-soft)', border: '1px solid var(--accent-border)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             fontSize: 12, fontWeight: 700, color: 'var(--accent-text)',
@@ -202,7 +194,7 @@ function Message({ msg, onDelete }) {
                             <p style={{
                               fontSize: 12, fontWeight: 500, color: 'var(--text-primary)',
                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                              marginBottom: 2,
+                              marginBottom: 4,
                             }}>{host}</p>
                             <p style={{
                               fontSize: 11, color: 'var(--text-tertiary)',
@@ -244,11 +236,11 @@ function ActionBtn({ onClick, children, title, active, danger }) {
       style={{
         display: 'flex', alignItems: 'center',
         padding: '4px 8px',
-        borderRadius: 6, border: 'none',
+        borderRadius: 'var(--radius-sm)', border: '1px solid transparent',
         background: active ? 'var(--accent-soft)' : 'transparent',
         color: danger ? 'var(--text-disabled)' : active ? 'var(--accent-text)' : 'var(--text-disabled)',
         cursor: 'pointer', fontFamily: 'inherit',
-        transition: 'all 0.12s',
+        transition: 'background 0.16s var(--ease-smooth), color 0.16s var(--ease-smooth), transform 0.16s var(--ease-smooth)',
       }}
       onMouseEnter={e => {
         e.currentTarget.style.background = danger ? 'var(--red-soft)' : 'var(--bg-hover)'
@@ -323,7 +315,7 @@ function renderInline(text) {
     if (part.startsWith('`') && part.endsWith('`'))
       return <code key={i} style={{
         fontFamily: 'ui-monospace, monospace', fontSize: '0.9em',
-        padding: '1px 5px', borderRadius: 4,
+        padding: '2px 4px', borderRadius: 4,
         background: 'var(--bg-active)', color: 'var(--accent-text)',
       }}>{part.slice(1, -1)}</code>
     return part
@@ -332,22 +324,15 @@ function renderInline(text) {
 
 function ThinkingIndicator() {
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '6px 0' }}>
-      <div style={{
-        width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-        background: 'var(--accent-soft)', border: '1px solid var(--accent-border)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}>
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z"
-            stroke="var(--accent-text)" strokeWidth="2" strokeLinejoin="round" />
-        </svg>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '8px 0' }}>
+      <div style={{ flexShrink: 0 }}>
+        <BrandMark size="sm" />
       </div>
       <div style={{
         padding: '12px 16px',
-        borderRadius: '4px 14px 14px 14px',
+        borderRadius: '4px 12px 12px 12px',
         background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)',
-        display: 'flex', gap: 5, alignItems: 'center',
+        display: 'flex', gap: 4, alignItems: 'center',
       }}>
         {[0, 1, 2].map(i => (
           <div key={i} style={{
