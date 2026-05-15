@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useEffect, useState } from 'react'
+import BrandMark from '../components/brand/BrandMark'
 
 const FEATURES = [
   {
@@ -95,17 +96,7 @@ export default function LandingPage() {
         borderBottom: '1px solid var(--border-subtle)',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1 }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: 10,
-            background: 'var(--accent-soft)',
-            border: '1px solid var(--accent-border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path d="M12 2L4 6v6c0 5.5 3.5 10.7 8 12 4.5-1.3 8-6.5 8-12V6L12 2z" stroke="var(--accent-text)" strokeWidth="1.8" strokeLinejoin="round" />
-              <path d="M9 12l2 2 4-4" stroke="var(--accent-text)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </div>
+          <BrandMark size="md" />
           <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.01em' }}>NBE Navigator</span>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
