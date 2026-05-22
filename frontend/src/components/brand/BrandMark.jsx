@@ -15,8 +15,6 @@ export default function BrandMark({ size = 'md' }) {
         height: box,
         borderRadius: radius,
         padding: inset,
-        background: 'linear-gradient(180deg, hsl(42, 40%, 84%), hsl(38, 36%, 70%))',
-        border: '1px solid hsl(38, 28%, 52%)',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -25,7 +23,7 @@ export default function BrandMark({ size = 'md' }) {
       }}
     >
       <img
-        src="/brand/android-chrome-192x192.png"
+        src="/brand/N_logo_1.png"
         alt=""
         width={icon}
         height={icon}
@@ -34,7 +32,6 @@ export default function BrandMark({ size = 'md' }) {
           width: icon,
           height: icon,
           objectFit: 'contain',
-          filter: 'contrast(1.35) saturate(0.85)',
         }}
       />
     </span>

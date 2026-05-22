@@ -1,5 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#dcc07d"/>
-  <path d="M13 15h9l20 31V15h9v34h-9L22 18v31h-9V15z" fill="#11120f"/>
-  <path d="M28 15h9l14 22v12h-2L28 17v32h-9V15h9z" fill="#11120f" opacity=".92"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <rect width="200" height="200" fill="#1a1a1a"/>
+  <g transform="translate(50, 50) scale(0.75)">
+    <!-- N shape from logo -->
+    <path d="M 30 20 L 110 110 M 30 20 L 30 110 M 110 20 L 110 110" stroke="#D97E4A" stroke-width="16" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>
