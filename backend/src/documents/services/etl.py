@@ -33,6 +33,10 @@ from documents.services.errors import DailyQuotaError
 logger = logging.getLogger(__name__)
 
 
+def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
+    Document.objects.filter(pk=document.pk).update(extracted_markdown=markdown_text)
+
+
 def claim_pending_document(worker_id: str) -> Document | None:
     """Atomically claim a pending document for processing.
 
@@ -129,15 +133,30 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
             if created:
                 total.documents_created += 1
 
-            if skip_embed:
-                continue
-
             try:
                 time.sleep(INTER_REQUEST_DELAY)
                 pdf_bytes = download_pdf_bytes(pdf.source_url, session=session)
             except Exception as exc:
                 logger.warning("Download failed for %s", pdf.source_url, exc_info=True)
                 total.errors.append(f"{pdf.source_url}: download failed: {exc}")
+                continue
+
+            if skip_embed:
+                try:
+                    markdown_text = extract_bytes_to_text(
+                        pdf_bytes, title=document.title or document.filename
+                    )
+                except Exception:
+                    logger.exception("Error extracting %s", document.filename)
+                    total.errors.append(f"{pdf.source_url}: extraction failed")
+                    continue
+
+                persist_extracted_markdown(document, markdown_text)
+                logger.debug(
+                    "Persisted markdown for %s (%d chars)",
+                    document.filename,
+                    len(markdown_text),
+                )
                 continue
 
             ok, err = asyncio.run(_process_one(document, pdf_bytes))
@@ -200,9 +219,7 @@ async def _process_one(document: Document, pdf_bytes: bytes) -> tuple[int, int]:
         return 0, 1
 
     # Persist extracted markdown (durable artifact for retry and audit)
-    await sync_to_async(Document.objects.filter(pk=document.pk).update)(
-        extracted_markdown=markdown_text
-    )
+    await sync_to_async(persist_extracted_markdown)(document, markdown_text)
     logger.debug(
         "Persisted markdown for %s (%d chars)", document.filename, len(markdown_text)
     )
@@ -238,9 +255,11 @@ async def _summarize_pending() -> tuple[int, int]:
 
     summaries_created = summary_errors = 0
 
-    # Find all embedded documents needing summaries
-    pending_docs = Document.objects.filter(embedded=True, summary__isnull=True).order_by(
-        "created_at"
+    # Find all embedded documents needing summaries.
+    pending_docs = await sync_to_async(list)(
+        Document.objects.filter(embedded=True, summary__isnull=True).order_by(
+            "created_at"
+        )
     )
 
     for doc in pending_docs:
