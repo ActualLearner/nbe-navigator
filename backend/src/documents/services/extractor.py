@@ -2,8 +2,8 @@
 Extract NBE PDFs into cleaned markdown text.
 
 Two entry points:
-  extract_pdf_to_text(pdf_path: Path) -> str   — from a file on disk (CLI use)
-  extract_bytes_to_text(pdf_bytes: bytes) -> str — from in-memory bytes (ETL pipeline)
+    extract_pdf_to_text(pdf_path: Path) -> str   — from a file on disk (ETL use)
+    extract_bytes_to_text(pdf_bytes: bytes) -> str — from in-memory bytes (compatibility)
 
 Why pdfplumber:
   Ethiopian directive PDFs often contain complex layouts and tables.
@@ -13,10 +13,10 @@ Why pdfplumber:
 
 from __future__ import annotations
 
-import io
 import re
 from pathlib import Path
-from typing import Iterable
+
+import io
 
 import pdfplumber
 
@@ -110,10 +110,11 @@ def _extract_pdf(pdf: pdfplumber.PDF, title: str) -> str:
     return "\n\n".join(page_blocks).strip() + "\n"
 
 
-def extract_pdf_to_text(pdf_path: Path) -> str:
+def extract_pdf_to_text(pdf_path: Path | str, title: str | None = None) -> str:
     """Extract a PDF file from disk and return markdown as a string."""
-    with pdfplumber.open(pdf_path) as pdf:
-        return _extract_pdf(pdf, pdf_path.stem)
+    path = Path(pdf_path)
+    with pdfplumber.open(path) as pdf:
+        return _extract_pdf(pdf, title or path.stem)
 
 
 def extract_bytes_to_text(pdf_bytes: bytes, title: str = "document") -> str:

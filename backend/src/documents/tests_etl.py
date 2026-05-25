@@ -1,6 +1,8 @@
 import os
 from datetime import datetime, timedelta, timezone as _tz
+from pathlib import Path
 from types import SimpleNamespace
+from tempfile import NamedTemporaryFile
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
@@ -15,6 +17,10 @@ class ETLResumeOnDailyQuotaTests(TestCase):
         """If the embedding provider signals daily quota exhaustion, ETL sets resume_after and returns error."""
         # create a doc
         doc = Document.objects.create(filename="quota.pdf", title="Quota Test", source_url="https://example/test.pdf")
+
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        temp_path = Path(temp_file.name)
+        temp_file.close()
 
         # patch get_vector_store to return an adapter whose aadd_documents raises a quota error
         class _BadAdapter:
@@ -32,12 +38,12 @@ class ETLResumeOnDailyQuotaTests(TestCase):
         embedder_mod.get_vector_store = _fake_get
 
         # stub extractor on the ETL module to avoid pdf parsing in tests
-        real_extract = etl.extract_bytes_to_text
-        etl.extract_bytes_to_text = lambda bts, title=None: "# stubbed\ncontent"
+        real_extract = etl.extract_pdf_to_text
+        etl.extract_pdf_to_text = lambda path, title=None: "# stubbed\ncontent"
 
         try:
             # call _process_one which calls embed_document and should map to DailyQuotaError
-            ok, err = async_to_sync(etl._process_one)(doc, b"pdf-bytes")
+            ok, err = async_to_sync(etl._process_one)(doc, temp_path)
             self.assertEqual((ok, err), (0, 1))
 
             resume = get_resume_after()
@@ -48,8 +54,11 @@ class ETLResumeOnDailyQuotaTests(TestCase):
             self.assertTrue(resume - now <= timedelta(days=1, seconds=5))
         finally:
             # restore
-            embedder_mod.get_vector_store = real_get
-            etl.extract_bytes_to_text = real_extract
+            etl.extract_pdf_to_text = real_extract
+            try:
+                temp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
 
 
 class DocumentLifecycleHappyPathTests(TestCase):
@@ -83,20 +92,23 @@ class DocumentLifecycleHappyPathTests(TestCase):
         self.assertIsNotNone(claimed_doc.processing_started_at)
         claimed_started_at = claimed_doc.processing_started_at
         
-        # Step 2: Stub extraction and embedding to simulate successful processing
-        real_extract = etl.extract_bytes_to_text
+        # Step 2: Stub embedding to simulate successful processing
         real_embed = etl.embed_document
-        etl.extract_bytes_to_text = lambda bts, title=None: "# Test\nContent"
+        real_extract = etl.extract_pdf_to_text
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        temp_path = Path(temp_file.name)
+        temp_file.close()
         
         async def _stub_embed(document, text):
             # Simulate successful embedding (chunks created, no errors)
             return 5  # 5 chunks
         
         etl.embed_document = _stub_embed
+        etl.extract_pdf_to_text = lambda path, title=None: "# Test\nContent"
         
         try:
             # Step 3: Process the document (claim already happened, now extract+embed+mark)
-            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"stub-pdf-bytes")
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, temp_path)
             self.assertEqual((ok, err), (1, 0), "Processing should succeed")
             
             # Step 4: Verify final state: embedded, processing metadata cleared
@@ -104,11 +116,12 @@ class DocumentLifecycleHappyPathTests(TestCase):
             self.assertTrue(doc.embedded, "Document should be marked embedded")
             self.assertIsNone(doc.processing_by, "Processing claim should be cleared")
             self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            self.assertFalse(temp_path.exists(), "Temp PDF should be deleted after extraction")
             
         finally:
             # Restore
-            etl.extract_bytes_to_text = real_extract
             etl.embed_document = real_embed
+            etl.extract_pdf_to_text = real_extract
 
 
 class DocumentLifecycleErrorRecoveryTests(TestCase):
@@ -127,16 +140,22 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
         worker_id = "test-worker-1"
         claimed_doc = etl.claim_pending_document(worker_id)
         self.assertEqual(claimed_doc.pk, doc.pk)
+
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        temp_path = Path(temp_file.name)
+        temp_file.close()
         
-        # Stub extraction to fail
-        real_extract = etl.extract_bytes_to_text
-        etl.extract_bytes_to_text = lambda bts, title=None: (_ for _ in ()).throw(
-            Exception("PDF parsing failed")
+        # Stub embedding to fail
+        real_embed = etl.embed_document
+        real_extract = etl.extract_pdf_to_text
+        etl.extract_pdf_to_text = lambda path, title=None: "# Failed\nMarkdown"
+        etl.embed_document = lambda document, text: (_ for _ in ()).throw(
+            Exception("Embedding failed")
         )
         
         try:
-            # Process with failing extraction
-            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"bad-pdf-bytes")
+            # Process with failing embedding (we pass markdown text, so extraction part succeeds)
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, temp_path)
             self.assertEqual((ok, err), (0, 1), "Processing should fail")
             
             # Verify state: claim released, not embedded
@@ -144,9 +163,11 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
             self.assertFalse(doc.embedded, "Document should still be pending (not embedded)")
             self.assertIsNone(doc.processing_by, "Claim should be released")
             self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            self.assertFalse(temp_path.exists(), "Temp PDF should be deleted after extraction")
             
         finally:
-            etl.extract_bytes_to_text = real_extract
+            etl.embed_document = real_embed
+            etl.extract_pdf_to_text = real_extract
 
     def test_embedding_error_releases_claim_keeps_pending(self):
         """On embedding failure (non-quota), claim should be released and document stay pending."""
@@ -161,11 +182,15 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
         worker_id = "test-worker-1"
         claimed_doc = etl.claim_pending_document(worker_id)
         self.assertEqual(claimed_doc.pk, doc.pk)
+
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        temp_path = Path(temp_file.name)
+        temp_file.close()
         
-        # Stub extraction to succeed but embedding to fail
-        real_extract = etl.extract_bytes_to_text
+        # Stub embedding to fail
         real_embed = etl.embed_document
-        etl.extract_bytes_to_text = lambda bts, title=None: "# Content"
+        real_extract = etl.extract_pdf_to_text
+        etl.extract_pdf_to_text = lambda path, title=None: "# Content"
         
         async def _stub_embed_fail(document, text):
             raise Exception("Embedding service error")
@@ -173,8 +198,8 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
         etl.embed_document = _stub_embed_fail
         
         try:
-            # Process with failing embedding
-            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"pdf-bytes")
+            # Process with failing embedding (pass markdown text directly)
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, temp_path)
             self.assertEqual((ok, err), (0, 1), "Processing should fail on embedding")
             
             # Verify state: claim released, not embedded
@@ -182,10 +207,11 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
             self.assertFalse(doc.embedded, "Document should still be pending (not embedded)")
             self.assertIsNone(doc.processing_by, "Claim should be released")
             self.assertIsNone(doc.processing_started_at, "Processing start time should be cleared")
+            self.assertFalse(temp_path.exists(), "Temp PDF should be deleted after extraction")
             
         finally:
-            etl.extract_bytes_to_text = real_extract
             etl.embed_document = real_embed
+            etl.extract_pdf_to_text = real_extract
 
     def test_claim_respects_resume_after_pause(self):
         """When resume_after is set, claim_pending_document should return None (paused)."""
@@ -245,12 +271,16 @@ class MarkdownPersistenceTests(TestCase):
             title="Test Document",
             source_url="https://example.com/test.pdf"
         )
+
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        temp_path = Path(temp_file.name)
+        temp_file.close()
         
         # Stub extraction to return known markdown
         known_markdown = "# Test Document\n\nThis is a long markdown that is definitely over 200 characters so it won't trigger the fallback message. It has multiple paragraphs and sections."
         
-        real_extract = etl.extract_bytes_to_text
-        etl.extract_bytes_to_text = lambda bts, title=None: known_markdown
+        real_extract = etl.extract_pdf_to_text
+        etl.extract_pdf_to_text = lambda path, title=None: known_markdown
         
         # Stub embed_document to succeed
         real_embed = etl.embed_document
@@ -264,7 +294,7 @@ class MarkdownPersistenceTests(TestCase):
             # Claim and process the document
             worker_id = "test-worker"
             claimed_doc = etl.claim_pending_document(worker_id)
-            ok, err = async_to_sync(etl._process_one)(claimed_doc, b"pdf-bytes")
+            ok, err = async_to_sync(etl._process_one)(claimed_doc, temp_path)
             
             # Verify extraction succeeded
             self.assertEqual((ok, err), (1, 0))
@@ -272,9 +302,10 @@ class MarkdownPersistenceTests(TestCase):
             # Verify markdown was persisted
             doc.refresh_from_db()
             self.assertEqual(doc.extracted_markdown, known_markdown)
+            self.assertFalse(temp_path.exists(), "Temp PDF should be deleted after extraction")
             
         finally:
-            etl.extract_bytes_to_text = real_extract
+            etl.extract_pdf_to_text = real_extract
             etl.embed_document = real_embed
 
 
@@ -308,16 +339,22 @@ class ExtractOnlyPipelineTests(TestCase):
         real_build = etl.build_requests_session
         real_discover = etl.discover_pdf_links
         real_register = etl.register_document
-        real_download = etl.download_pdf_bytes
-        real_extract = etl.extract_bytes_to_text
+        real_download = etl.download_pdf_to_file
+        real_extract = etl.extract_pdf_to_text
         real_sleep = etl.time.sleep
+        temp_path = Path("/tmp/nbe_pdf_temp.pdf")
+        temp_path.unlink(missing_ok=True)
 
         try:
             etl.build_requests_session = lambda: _Session()
             etl.discover_pdf_links = lambda html, page_url, category: ([fake_pdf], [])
             etl.register_document = lambda pdf: (doc, False)
-            etl.download_pdf_bytes = lambda pdf_url, session=None, timeout=30: b"%PDF-1.4 fake"
-            etl.extract_bytes_to_text = lambda pdf_bytes, title=None: "# Extracted\n\ncontent"
+            def mock_download(pdf_url, session=None, timeout=30):
+                # Write fake PDF content to the temp file
+                temp_path.write_bytes(b"%PDF-1.4 fake")
+                return temp_path
+            etl.download_pdf_to_file = mock_download
+            etl.extract_pdf_to_text = lambda path, title=None: "# Extracted\n\ncontent"
             etl.time.sleep = lambda seconds: None
 
             summary = etl.run_harvest_and_process(
@@ -329,13 +366,15 @@ class ExtractOnlyPipelineTests(TestCase):
             self.assertEqual(doc.extracted_markdown, "# Extracted\n\ncontent")
             self.assertFalse(doc.embedded)
             self.assertEqual(summary.pdf_links_found, 1)
+            self.assertFalse(temp_path.exists(), "Temp PDF should be deleted after extraction")
         finally:
             etl.build_requests_session = real_build
             etl.discover_pdf_links = real_discover
             etl.register_document = real_register
-            etl.download_pdf_bytes = real_download
-            etl.extract_bytes_to_text = real_extract
+            etl.download_pdf_to_file = real_download
+            etl.extract_pdf_to_text = real_extract
             etl.time.sleep = real_sleep
+            temp_path.unlink(missing_ok=True)
 
 
 

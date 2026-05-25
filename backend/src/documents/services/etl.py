@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from pathlib import Path
 import time
 import uuid
 
@@ -16,12 +17,12 @@ from asgiref.sync import sync_to_async
 
 from documents.models import Document
 from documents.services.embedder import embed_document
-from documents.services.extractor import extract_bytes_to_text
+from documents.services.extractor import extract_pdf_to_text
 from documents.services.pdf_harvester import (
     PdfHarvestSummary,
     build_requests_session,
     discover_pdf_links,
-    download_pdf_bytes,
+    download_pdf_to_file,
     pdf_from_detail_page,
     register_document,
     INTER_REQUEST_DELAY,
@@ -31,6 +32,23 @@ from documents.services.etl_config import get_resume_after, set_resume_after
 from documents.services.errors import DailyQuotaError
 
 logger = logging.getLogger(__name__)
+
+
+def _delete_temp_pdf(pdf_path: Path) -> None:
+    try:
+        pdf_path.unlink()
+    except FileNotFoundError:
+        return
+    except Exception:
+        logger.warning("Failed to delete temp PDF %s", pdf_path, exc_info=True)
+
+
+def _extract_markdown_from_temp_pdf(document: Document, pdf_path: Path) -> str:
+    title = document.title or document.filename
+    try:
+        return extract_pdf_to_text(pdf_path, title=title)
+    finally:
+        _delete_temp_pdf(pdf_path)
 
 
 def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
@@ -135,7 +153,7 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
 
             try:
                 time.sleep(INTER_REQUEST_DELAY)
-                pdf_bytes = download_pdf_bytes(pdf.source_url, session=session)
+                pdf_path = download_pdf_to_file(pdf.source_url, session=session)
             except Exception as exc:
                 logger.warning("Download failed for %s", pdf.source_url, exc_info=True)
                 total.errors.append(f"{pdf.source_url}: download failed: {exc}")
@@ -143,9 +161,7 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
 
             if skip_embed:
                 try:
-                    markdown_text = extract_bytes_to_text(
-                        pdf_bytes, title=document.title or document.filename
-                    )
+                    markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
                 except Exception:
                     logger.exception("Error extracting %s", document.filename)
                     total.errors.append(f"{pdf.source_url}: extraction failed")
@@ -159,7 +175,7 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
                 )
                 continue
 
-            ok, err = asyncio.run(_process_one(document, pdf_bytes))
+            ok, err = asyncio.run(_process_one(document, pdf_path))
             total.embed_ok += ok
             total.embed_err += err
 
@@ -189,17 +205,18 @@ def reembed_pending(skip_embed: bool = False) -> tuple[int, int]:
         logger.info("Processing claimed document %s", doc.source_url)
         try:
             time.sleep(INTER_REQUEST_DELAY)
-            pdf_bytes = download_pdf_bytes(doc.source_url, session=build_requests_session())
+            pdf_path = download_pdf_to_file(doc.source_url, session=build_requests_session())
         except Exception:
             logger.warning("Download failed for %s", doc.source_url, exc_info=True)
             release_claim_sync(doc)
             continue
 
         if skip_embed:
+            _delete_temp_pdf(pdf_path)
             release_claim_sync(doc)
             continue
 
-        ok, err = asyncio.run(_process_one(doc, pdf_bytes))
+        ok, err = asyncio.run(_process_one(doc, pdf_path))
         if ok:
             embed_ok += ok
         if err:
@@ -208,11 +225,10 @@ def reembed_pending(skip_embed: bool = False) -> tuple[int, int]:
     return embed_ok, embed_err
 
 
-async def _process_one(document: Document, pdf_bytes: bytes) -> tuple[int, int]:
+async def _process_one(document: Document, pdf_path: Path) -> tuple[int, int]:
     """Extract + embed a single document. Returns (ok, err)."""
-    title = document.title or document.filename
     try:
-        markdown_text = extract_bytes_to_text(pdf_bytes, title=title)
+        markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
     except Exception:
         logger.exception("Error extracting %s", document.filename)
         await release_claim(document)
