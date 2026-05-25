@@ -3,6 +3,7 @@ from typing import Protocol, runtime_checkable
 
 from langchain_postgres import PGEngine, PGVectorStore
 from langchain_core.documents import Document as LCDocument
+from sqlalchemy import text
 
 from .embeddings import get_embeddings
 
@@ -120,6 +121,19 @@ async def get_vector_store() -> VectorAdapter:
 
 async def init_vector_table() -> None:
     engine = get_pg_engine()
+    async with engine._pool.connect() as conn:
+        result = await conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = :table_name
+                """
+            ),
+            {"table_name": VECTOR_TABLE},
+        )
+        if result.scalar_one_or_none() is not None:
+            return
     engine.init_vectorstore_table(
         VECTOR_TABLE, vector_size=VECTOR_SIZE, overwrite_existing=False
     )
