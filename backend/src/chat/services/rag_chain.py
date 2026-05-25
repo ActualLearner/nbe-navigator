@@ -1,4 +1,5 @@
 import re
+from collections.abc import AsyncIterator
 from langchain_groq import ChatGroq
 from langchain_core.messages import BaseMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -126,3 +127,40 @@ class RagChatBot:
                 ).strip()
 
         return answer, session_name, source_urls
+
+    async def stream_answer(
+        self, question: str, history: list[BaseMessage]
+    ) -> AsyncIterator[dict[str, object]]:
+        chain = self._build_chain(is_new_session=len(history) == 0)
+        answer_parts: list[str] = []
+        context = None
+
+        async for chunk in chain.astream({"input": question, "chat_history": history}):
+            if "context" in chunk:
+                context = chunk["context"]
+
+            token = chunk.get("answer")
+            if not token:
+                continue
+
+            answer_parts.append(token)
+            yield {"token": token}
+
+        answer = "".join(answer_parts)
+        source_urls = self._collect_source_urls(context)
+        session_name: str | None = None
+
+        if len(history) == 0:
+            match = re.search(r"<n>(.*?)</n>", answer, re.IGNORECASE)
+            if match:
+                session_name = match.group(1).strip()
+                answer = re.sub(
+                    r"\s*<n>.*?</n>", "", answer, flags=re.IGNORECASE
+                ).strip()
+
+        yield {
+            "done": True,
+            "answer": answer,
+            "session_name": session_name,
+            "source_urls": source_urls,
+        }

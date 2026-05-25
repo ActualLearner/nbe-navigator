@@ -1,6 +1,9 @@
+import json
 import logging
 
 from django.db.models import Count
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import StreamingHttpResponse
 from adrf.views import APIView as AsyncAPIView
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
@@ -17,6 +20,10 @@ from .serializers import (
 from .services.rag_chain import RagChatBot
 
 logger = logging.getLogger("chat.views")
+
+
+def _sse_data(payload: dict) -> str:
+    return f"data: {json.dumps(payload, cls=DjangoJSONEncoder)}\n\n"
 
 
 def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
@@ -36,6 +43,7 @@ class SessionViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
     mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
@@ -101,7 +109,13 @@ class ChatEndpoint(AsyncAPIView):
         # ── 1. Validate input ─────────────────────────────────────────────────
         input_serializer = ChatMessageInputSerializer(data=request.data)
         if not input_serializer.is_valid():
-            return Response(input_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {
+                    "detail": input_serializer.errors,
+                    "user_message": "Please check your message and try again.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         content: str = input_serializer.validated_data["content"]
 
@@ -110,7 +124,13 @@ class ChatEndpoint(AsyncAPIView):
             session = await ChatSession.objects.aget(pk=session_id, user=request.user)
         except ChatSession.DoesNotExist:
             # 404 whether it doesn't exist or belongs to someone else.
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {
+                    "detail": "Not found.",
+                    "user_message": "We could not find that chat session.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
         # ── 3. Build history ──────────────────────────────────────────────────
         history_rows = [msg async for msg in session.messages.order_by("created_at")]
@@ -125,31 +145,64 @@ class ChatEndpoint(AsyncAPIView):
         # ── 5. Run RAG chain ──────────────────────────────────────────────────
         try:
             bot = await RagChatBot.create()
-            answer, session_name, source_urls = await bot.ask(content, history)
         except Exception:
             logger.exception(
-                "RAG chain failed for session %s (user %s)",
+                "RAG bot setup failed for session %s (user %s)",
                 session_id,
                 request.user.id,
             )
             return Response(
                 {
-                    "detail": "An error occurred while processing your request. Please try again."
+                    "detail": "RAG bot setup failed.",
+                    "user_message": "The assistant is not available right now. Please try again.",
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        # ── 6. Persist AI reply ───────────────────────────────────────────────
-        ai_message = await session.messages.acreate(
-            role=ChatMessage.Role.AI,
-            content=answer,
+        async def event_stream():
+            try:
+                async for event in bot.stream_answer(content, history):
+                    if not event.get("done"):
+                        yield _sse_data(event)
+                        continue
+
+                    answer = str(event["answer"])
+                    session_name = event.get("session_name")
+                    source_urls = event.get("source_urls", [])
+
+                    ai_message = await session.messages.acreate(
+                        role=ChatMessage.Role.AI,
+                        content=answer,
+                    )
+
+                    if session_name:
+                        session.name = str(session_name)
+                        await session.asave(update_fields=["name"])
+
+                    response_data = MessageSerializer(ai_message).data
+                    response_data["source_urls"] = source_urls
+                    response_data["session_name"] = session_name
+                    response_data["done"] = True
+                    response_data["content"] = answer
+
+                    yield _sse_data(response_data)
+            except Exception:
+                logger.exception(
+                    "RAG chain failed for session %s (user %s)",
+                    session_id,
+                    request.user.id,
+                )
+                payload = {
+                    "error": "RAG chain failed.",
+                    "user_message": "The assistant had trouble answering. Please try again.",
+                }
+                yield _sse_data(payload)
+
+        response = StreamingHttpResponse(
+            event_stream(),
+            content_type="text/event-stream",
+            status=status.HTTP_201_CREATED,
         )
-
-        if session_name:
-            session.name = session_name
-            await session.asave(update_fields=["name"])
-
-        response_data = MessageSerializer(ai_message).data
-        response_data["source_urls"] = source_urls
-
-        return Response(response_data, status=status.HTTP_201_CREATED)
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response

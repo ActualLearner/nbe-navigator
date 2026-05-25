@@ -57,10 +57,13 @@ NBE directives are dense, constantly evolving, and notoriously hard to search. A
 
 ```bash
 git clone https://github.com/your-username/nbe-navigator.git
-cd nbe-navigator/backend
+cd nbe-navigator
 
-cp .env.example .env
-# Edit .env — add your GROQ_API_KEY and GOOGLE_API_KEY at minimum
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+
+# Edit backend/.env — add SECRET_KEY, SUPABASE_URL, GROQ_API_KEY, and GOOGLE_API_KEY.
+# Edit frontend/.env — add your Supabase public URL and anon key.
 ```
 
 ### 2. Start the stack
@@ -69,7 +72,10 @@ cp .env.example .env
 docker compose up --build
 ```
 
-PostgreSQL (with pgvector) and the Django API start together. Migrations run automatically on first boot.
+The root Compose stack starts PostgreSQL with pgvector, the Django API, and the React/Vite frontend together. Migrations run automatically on first backend boot.
+
+- Frontend: `http://localhost:3000`
+- Backend API: `http://localhost:8000`
 
 ### 3. Ingest documents
 
@@ -113,8 +119,13 @@ backend/
 │   ├── pdfs/                        # Raw NBE directive PDFs go here
 │   └── extracted/                   # Auto-generated Markdown files
 ├── Dockerfile
-├── docker-compose.yml
 └── .env.example
+frontend/
+├── src/                             # React app
+├── Dockerfile                       # Production static frontend image
+└── .env.example
+docker-compose.yml                   # Local full-stack dev
+docker-compose.prod.yml              # Production-style backend + frontend
 docs/
 ├── prd.md                           # Product Requirements Document (PRD)
 ├── architecture.md                  # Architecture overview + diagrams

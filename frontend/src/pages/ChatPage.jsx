@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import Sidebar from '../components/Sidebar'
@@ -18,61 +19,78 @@ function useIsMobile() {
 
 export default function ChatPage() {
   const { user, signOut } = useAuth()
+  const { sessionId: routeSessionId } = useParams()
+  const navigate = useNavigate()
   const isMobile = useIsMobile()
   const [sessions, setSessions] = useState([])
-  const [activeId, setActiveId] = useState(null)
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
+  const [sessionsLoading, setSessionsLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile)
   const bottomRef = useRef(null)
+  const skipNextLoadRef = useRef(null)
+  const activeId = routeSessionId || null
 
   // sync sidebar with mobile breakpoint
   useEffect(() => { setSidebarOpen(!isMobile) }, [isMobile])
 
   // load sessions
   useEffect(() => {
+    setSessionsLoading(true)
     api.sessions.list()
       .then(data => setSessions(Array.isArray(data) ? data : (data.results || [])))
       .catch(console.error)
+      .finally(() => setSessionsLoading(false))
   }, [])
 
   // load messages on session switch
   useEffect(() => {
     if (!activeId) { setMessages([]); return }
+    if (skipNextLoadRef.current === activeId) {
+      skipNextLoadRef.current = null
+      return
+    }
     setLoading(true)
     api.sessions.get(activeId)
       .then(data => setMessages(data.messages || []))
-      .catch(console.error)
+      .catch(e => {
+        console.error(e)
+        navigate('/chat', { replace: true })
+      })
       .finally(() => setLoading(false))
-  }, [activeId])
+  }, [activeId, navigate])
 
   // scroll to bottom
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, sending])
 
-  async function newSession() {
-    try {
-      const s = await api.sessions.create()
-      setSessions(prev => [s, ...prev])
-      setActiveId(s.id)
-      setMessages([])
-      if (isMobile) setSidebarOpen(false)
-    } catch (e) { console.error(e) }
+  function newSession() {
+    navigate('/chat')
+    setMessages([])
+    if (isMobile) setSidebarOpen(false)
   }
 
   async function deleteSession(id) {
     try {
       await api.sessions.delete(id)
       setSessions(prev => prev.filter(s => s.id !== id))
-      if (activeId === id) { setActiveId(null); setMessages([]) }
+      if (activeId === id) {
+        navigate('/chat', { replace: true })
+        setMessages([])
+      }
     } catch (e) { console.error(e) }
   }
 
   async function renameSession(id, name) {
-    // Optimistic update; backend may not support PATCH — update local only
     setSessions(prev => prev.map(s => s.id === id ? { ...s, name } : s))
+    try {
+      const updated = await api.sessions.update(id, { name })
+      setSessions(prev => prev.map(s => s.id === id ? { ...s, ...updated } : s))
+    } catch (e) {
+      console.error(e)
+    }
   }
 
   async function deleteMessage(msg) {
@@ -90,8 +108,9 @@ export default function ChatPage() {
       try {
         const s = await api.sessions.create()
         setSessions(prev => [s, ...prev])
-        setActiveId(s.id)
         sessionId = s.id
+        skipNextLoadRef.current = s.id
+        navigate(`/chat/${s.id}`, { replace: true })
         if (isMobile) setSidebarOpen(false)
       } catch (e) { console.error(e); return }
     }
@@ -105,19 +124,40 @@ export default function ChatPage() {
     setMessages(prev => [...prev, userMsg])
     setSending(true)
 
+    const streamingId = `stream-${Date.now()}`
+    setMessages(prev => [...prev, {
+      id: streamingId,
+      role: 'ai',
+      content: '',
+      created_at: new Date().toISOString(),
+      streaming: true,
+    }])
+
     try {
-      const aiMsg = await api.messages.ask(sessionId, content.trim())
-      setMessages(prev => [...prev, aiMsg])
-      const updated = await api.sessions.get(sessionId)
-      setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, name: updated.name } : s))
+      const aiMsg = await api.messages.ask(sessionId, content.trim(), token => {
+        setMessages(prev => prev.map(m =>
+          m.id === streamingId ? { ...m, content: m.content + token } : m
+        ))
+      })
+
+      setMessages(prev => prev.map(m =>
+        m.id === streamingId ? { ...aiMsg, streaming: false } : m
+      ))
+
+      if (aiMsg.session_name) {
+        setSessions(prev => prev.map(s =>
+          s.id === sessionId ? { ...s, name: aiMsg.session_name } : s
+        ))
+      }
     } catch (e) {
-      setMessages(prev => [...prev, {
+      console.error(e)
+      setMessages(prev => prev.filter(m => m.id !== streamingId).concat({
         id: `err-${Date.now()}`,
         role: 'ai',
-        content: 'Something went wrong. Please try again.',
+        content: e.message || 'We could not send your message. Please try again.',
         error: true,
         created_at: new Date().toISOString(),
-      }])
+      }))
     } finally {
       setSending(false)
     }
@@ -131,8 +171,8 @@ export default function ChatPage() {
         open={sidebarOpen}
         sessions={sessions}
         activeId={activeId}
-        loading={false}
-        onSelect={id => { setActiveId(id); if (isMobile) setSidebarOpen(false) }}
+        loading={sessionsLoading}
+        onSelect={id => { navigate(`/chat/${id}`); if (isMobile) setSidebarOpen(false) }}
         onNew={newSession}
         onDelete={deleteSession}
         onRename={renameSession}

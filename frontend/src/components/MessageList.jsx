@@ -28,7 +28,7 @@ export default function MessageList({ messages, loading, sending, onDeleteMessag
           onDelete={() => onDeleteMessage && onDeleteMessage(msg)}
         />
       ))}
-      {sending && <ThinkingIndicator />}
+      {sending && !messages.some(msg => msg.streaming) && <ThinkingIndicator />}
     </div>
   )
 }
@@ -92,17 +92,19 @@ function Message({ msg, onDelete }) {
         }}>
           {isHuman
             ? <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{msg.content}</p>
-            : <AiContent content={msg.content} />
+            : msg.streaming && !msg.content
+              ? <TypingDots />
+              : <AiContent content={msg.content} />
           }
         </div>
 
         {/* Action row */}
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: 4,
-          opacity: showActions ? 1 : 0,
-          transition: 'opacity 0.15s var(--ease-smooth)',
-          flexDirection: isHuman ? 'row-reverse' : 'row',
-        }}>
+        {!msg.streaming && <div style={{
+            display: 'flex', alignItems: 'center', gap: 4,
+            opacity: showActions ? 1 : 0,
+            transition: 'opacity 0.15s var(--ease-smooth)',
+            flexDirection: isHuman ? 'row-reverse' : 'row',
+          }}>
           {/* Copy */}
           <ActionBtn onClick={copy} title="Copy">
             {copied
@@ -215,7 +217,7 @@ function Message({ msg, onDelete }) {
           <ActionBtn onClick={onDelete} title="Delete message" danger>
             <TrashIcon />
           </ActionBtn>
-        </div>
+        </div>}
       </div>
 
       <style>{`
@@ -342,6 +344,24 @@ function ThinkingIndicator() {
           }} />
         ))}
       </div>
+      <style>{`@keyframes bounce{0%,80%,100%{transform:translateY(0);opacity:0.4}40%{transform:translateY(-5px);opacity:1}}`}</style>
+    </div>
+  )
+}
+
+function TypingDots() {
+  return (
+    <div style={{
+      display: 'flex', gap: 4, alignItems: 'center',
+      height: 23, minWidth: 34,
+    }}>
+      {[0, 1, 2].map(i => (
+        <div key={i} style={{
+          width: 6, height: 6, borderRadius: '50%',
+          background: 'var(--text-tertiary)',
+          animation: `bounce 1.2s ease-in-out ${i * 0.2}s infinite`,
+        }} />
+      ))}
       <style>{`@keyframes bounce{0%,80%,100%{transform:translateY(0);opacity:0.4}40%{transform:translateY(-5px);opacity:1}}`}</style>
     </div>
   )
