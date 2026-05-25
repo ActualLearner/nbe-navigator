@@ -237,11 +237,35 @@ export default function ChatPage() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            <div style={{
-              width: 7, height: 7, borderRadius: '50%',
-              background: 'var(--green)', boxShadow: '0 0 0 2px var(--green-soft)',
-            }} />
-            <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Birr AI</span>
+            <button
+              onClick={() => navigate('/documents')}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6,
+                padding: '6px 10px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                fontSize: 12,
+                fontWeight: 500,
+                transition: 'all 0.15s var(--ease-smooth)',
+              }}
+              onMouseEnter={e => {
+                e.currentTarget.style.background = 'var(--bg-hover)'
+                e.currentTarget.style.color = 'var(--text-primary)'
+              }}
+              onMouseLeave={e => {
+                e.currentTarget.style.background = 'var(--bg-surface)'
+                e.currentTarget.style.color = 'var(--text-secondary)'
+              }}
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+                <path d="M3 2h7l3 3v9H3V2z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                <path d="M10 2v3h3" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+              </svg>
+              Documents
+            </button>
           </div>
         </header>
 

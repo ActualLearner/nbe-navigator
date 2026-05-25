@@ -146,5 +146,6 @@ urlpatterns = [
     path("api/sync/", trigger_sync),
     path("api/sync/extract/", trigger_extract),
     path("api/sync/reembed/", trigger_reembed),
+    path("api/", include("documents.urls")),
     path("api/", include("chat.urls")),
 ]

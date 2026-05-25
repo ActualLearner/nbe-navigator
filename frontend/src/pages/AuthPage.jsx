@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
-import BrandMark from '../components/brand/BrandMark'
+import BrandLockup from '../components/brand/BrandLockup'
 
 const MODES = { signin: 'signin', signup: 'signup', forgot: 'forgot' }
 
@@ -64,19 +64,7 @@ export default function AuthPage() {
         {/* Logo — links back to landing */}
         <Link to="/" style={{ textDecoration: 'none' }}>
           <div style={{ textAlign: 'center', marginBottom: 36 }}>
-            <div style={{
-              display: 'inline-flex',
-              marginBottom: 16,
-              transition: 'transform 0.18s var(--ease-smooth)',
-            }}
-              onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
-              onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
-            >
-              <BrandMark size="lg" />
-            </div>
-            <h1 style={{ fontSize: 19, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-              NBE Navigator
-            </h1>
+            <BrandLockup size="lg" to={null} align="center" style={{ marginBottom: 16 }} />
             <p style={{ fontSize: 13, color: 'var(--text-tertiary)', marginTop: 3 }}>
               {titles[mode].sub}
             </p>

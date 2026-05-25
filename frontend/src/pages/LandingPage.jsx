@@ -1,7 +1,7 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useEffect, useState } from 'react'
-import BrandMark from '../components/brand/BrandMark'
+import BrandLockup from '../components/brand/BrandLockup'
 
 const FEATURES = [
   {
@@ -55,10 +55,6 @@ export default function LandingPage() {
   const [typedText, setTypedText] = useState('')
   const [isTyping, setIsTyping] = useState(false)
 
-  useEffect(() => {
-    if (!loading && user) navigate('/chat', { replace: true })
-  }, [user, loading, navigate])
-
   // Typewriter effect for active Q
   useEffect(() => {
     const answer = EXAMPLE_QA[activeQ].a
@@ -95,11 +91,27 @@ export default function LandingPage() {
         backdropFilter: 'blur(12px)',
         borderBottom: '1px solid var(--border-subtle)',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1 }}>
-          <BrandMark size="md" />
-          <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.01em' }}>NBE Navigator</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <BrandLockup size="md" to="/" style={{ flex: 1 }} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            onClick={() => navigate('/documents')}
+            style={{
+              padding: '8px 12px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-subtle)',
+              background: 'transparent',
+              color: 'var(--text-secondary)',
+              fontSize: 13,
+              fontWeight: 500,
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+              transition: 'all 0.16s var(--ease-smooth)',
+            }}
+            onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-primary)' }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)' }}
+          >
+            Browse documents
+          </button>
           <NavBtn onClick={() => navigate('/auth')}>Sign in</NavBtn>
           <PrimaryBtn onClick={() => navigate('/auth')}>Get started</PrimaryBtn>
         </div>
@@ -166,6 +178,23 @@ export default function LandingPage() {
             onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
           >
             Start asking — it's free
+          </button>
+          <button
+            onClick={() => navigate('/documents')}
+            style={{
+              padding: '12px 24px',
+              borderRadius: 'var(--radius-lg)',
+              border: '1px solid var(--border-default)',
+              background: 'transparent',
+              color: 'var(--text-secondary)',
+              fontSize: 15, fontWeight: 500,
+              cursor: 'pointer', fontFamily: 'inherit',
+              transition: 'all 0.2s var(--ease-smooth)',
+            }}
+            onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-primary)' }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)' }}
+          >
+            Browse documents
           </button>
           <a
             href="https://www.nbe.gov.et"
