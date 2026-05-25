@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 30
 INTER_REQUEST_DELAY = 1.5
+PDF_TEMP_PATH = Path("/tmp/nbe_pdf_temp.pdf")
 UPLOAD_PATH_RE = re.compile(r"/uploads/(?P<year>\d{4})/(?P<month>\d{2})/")
 
 # NBE website sometimes uses /files/<slug>/ detail pages
@@ -144,16 +145,30 @@ def pdf_from_detail_page(
     return None
 
 
-def download_pdf_bytes(
+def download_pdf_to_file(
     pdf_url: str,
     *,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
-) -> bytes:
+) -> Path:
     http = session or build_requests_session()
-    response = http.get(pdf_url, timeout=timeout)
-    response.raise_for_status()
-    return response.content
+    PDF_TEMP_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        with http.get(pdf_url, timeout=timeout, stream=True) as response:
+            response.raise_for_status()
+            with PDF_TEMP_PATH.open("wb") as handle:
+                for chunk in response.iter_content(chunk_size=1024 * 64):
+                    if chunk:
+                        handle.write(chunk)
+    except Exception:
+        try:
+            PDF_TEMP_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+    return PDF_TEMP_PATH
 
 
 def register_document(pdf: DiscoveredPdf) -> tuple[Document, bool]:
@@ -198,17 +213,17 @@ def harvest_pdf_seed(
     *,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
-) -> tuple[PdfHarvestSummary, list[tuple[Document, bytes]]]:
+) -> tuple[PdfHarvestSummary, list[tuple[Document, Path]]]:
     """
     Scrape one seed page, register Document records, and download bytes only
     for documents that have not yet been embedded.
 
-    Returns a summary and a list of (Document, pdf_bytes) pairs ready for
+    Returns a summary and a list of (Document, pdf_path) pairs ready for
     the extract → embed pipeline.
     """
     http = session or build_requests_session()
     summary = PdfHarvestSummary()
-    pending: list[tuple[Document, bytes]] = []
+    pending: list[tuple[Document, Path]] = []
 
     response = http.get(seed.url, timeout=timeout)
     response.raise_for_status()
@@ -240,7 +255,7 @@ def harvest_pdf_seed(
 
         try:
             time.sleep(INTER_REQUEST_DELAY)
-            pdf_bytes = download_pdf_bytes(
+            pdf_path = download_pdf_to_file(
                 pdf.source_url, session=http, timeout=timeout
             )
         except requests.RequestException as exc:
@@ -248,7 +263,7 @@ def harvest_pdf_seed(
             summary.errors.append(f"{pdf.source_url}: {exc}")
             continue
 
-        pending.append((document, pdf_bytes))
+        pending.append((document, pdf_path))
         if created:
             summary.documents_created += 1
 
@@ -260,16 +275,16 @@ def harvest_configured_pdf_documents(
     seeds: tuple[PdfSeed, ...] = PDF_HARVEST_SEEDS,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
-) -> tuple[PdfHarvestSummary, list[tuple[Document, bytes]]]:
+) -> tuple[PdfHarvestSummary, list[tuple[Document, Path]]]:
     """
     Harvest all configured seeds.
 
-    Returns an aggregated summary and the full list of (Document, pdf_bytes)
+    Returns an aggregated summary and the full list of (Document, pdf_path)
     pairs that need to be extracted and embedded.
     """
     http = session or build_requests_session()
     total_summary = PdfHarvestSummary()
-    all_pending: list[tuple[Document, bytes]] = []
+    all_pending: list[tuple[Document, Path]] = []
 
     for seed in seeds:
         try:
