@@ -3,6 +3,7 @@ import { useAuth } from './hooks/useAuth'
 import AuthPage from './pages/AuthPage'
 import ChatPage from './pages/ChatPage'
 import LandingPage from './pages/LandingPage'
+import DocumentsPage from './pages/DocumentsPage'
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth()
@@ -38,6 +39,11 @@ export default function App() {
         <Route path="/chat/:sessionId" element={
           <PrivateRoute>
             <ChatPage />
+          </PrivateRoute>
+        } />
+        <Route path="/documents" element={
+          <PrivateRoute>
+            <DocumentsPage />
           </PrivateRoute>
         } />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
-import BrandMark from './brand/BrandMark'
+import { useNavigate } from 'react-router-dom'
+import BrandLockup from './brand/BrandLockup'
 
 export default function Sidebar({ open, sessions, activeId, loading, onSelect, onNew, onDelete, onRename, onToggle, user, onSignOut, isMobile }) {
+  const navigate = useNavigate()
   const [menuId, setMenuId] = useState(null)
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 })
   const [renaming, setRenaming] = useState(null)
@@ -80,10 +82,7 @@ export default function Sidebar({ open, sessions, activeId, loading, onSelect, o
           borderBottom: '1px solid var(--border-subtle)',
           flexShrink: 0,
         }}>
-          <BrandMark size="sm" />
-          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.01em', flex: 1 }}>
-            NBE Navigator
-          </span>
+          <BrandLockup size="sm" to="/" style={{ flex: 1 }} />
           <Btn onClick={onToggle} title="Close sidebar" ariaLabel="Close sidebar"><SidebarIcon /></Btn>
         </div>
 
