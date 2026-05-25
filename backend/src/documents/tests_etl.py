@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone as _tz
+from types import SimpleNamespace
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
@@ -275,6 +276,66 @@ class MarkdownPersistenceTests(TestCase):
         finally:
             etl.extract_bytes_to_text = real_extract
             etl.embed_document = real_embed
+
+
+class ExtractOnlyPipelineTests(TestCase):
+    def test_skip_embed_persists_markdown_without_embedding(self):
+        doc = Document.objects.create(
+            filename="seed.pdf",
+            title="Seed Doc",
+            source_url="https://example.com/doc.pdf",
+        )
+
+        fake_pdf = SimpleNamespace(
+            source_url="https://example.com/doc.pdf",
+            title="Seed Doc",
+            category="Proclamation",
+            source_page="https://example.com/seed",
+            upload_year=None,
+            upload_month=None,
+        )
+
+        class _Response:
+            text = "<html></html>"
+
+            def raise_for_status(self):
+                return None
+
+        class _Session:
+            def get(self, url, timeout=30):
+                return _Response()
+
+        real_build = etl.build_requests_session
+        real_discover = etl.discover_pdf_links
+        real_register = etl.register_document
+        real_download = etl.download_pdf_bytes
+        real_extract = etl.extract_bytes_to_text
+        real_sleep = etl.time.sleep
+
+        try:
+            etl.build_requests_session = lambda: _Session()
+            etl.discover_pdf_links = lambda html, page_url, category: ([fake_pdf], [])
+            etl.register_document = lambda pdf: (doc, False)
+            etl.download_pdf_bytes = lambda pdf_url, session=None, timeout=30: b"%PDF-1.4 fake"
+            etl.extract_bytes_to_text = lambda pdf_bytes, title=None: "# Extracted\n\ncontent"
+            etl.time.sleep = lambda seconds: None
+
+            summary = etl.run_harvest_and_process(
+                seeds=(SimpleNamespace(category="Proclamation", url="https://example.com/seed"),),
+                skip_embed=True,
+            )
+
+            doc.refresh_from_db()
+            self.assertEqual(doc.extracted_markdown, "# Extracted\n\ncontent")
+            self.assertFalse(doc.embedded)
+            self.assertEqual(summary.pdf_links_found, 1)
+        finally:
+            etl.build_requests_session = real_build
+            etl.discover_pdf_links = real_discover
+            etl.register_document = real_register
+            etl.download_pdf_bytes = real_download
+            etl.extract_bytes_to_text = real_extract
+            etl.time.sleep = real_sleep
 
 
 
