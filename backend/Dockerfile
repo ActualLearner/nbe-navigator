@@ -25,7 +25,7 @@ ENTRYPOINT ["./entrypoint.sh"]
 FROM base AS dev
 
 EXPOSE 8000
-CMD ["python", "src/manage.py", "runserver", "0.0.0.0:8000"]
+CMD ["uvicorn", "config.asgi:application", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 FROM base AS prod
 

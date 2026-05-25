@@ -35,6 +35,11 @@ export default function App() {
             <ChatPage />
           </PrivateRoute>
         } />
+        <Route path="/chat/:sessionId" element={
+          <PrivateRoute>
+            <ChatPage />
+          </PrivateRoute>
+        } />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

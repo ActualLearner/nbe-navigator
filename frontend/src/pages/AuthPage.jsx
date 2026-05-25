@@ -41,7 +41,8 @@ export default function AuthPage() {
         setSuccess('Account created! Check your email to confirm before signing in.')
       }
     } catch (err) {
-      setError(err.message)
+      console.error(err)
+      setError('We could not complete that request. Please try again.')
     } finally {
       setLoading(false)
     }
