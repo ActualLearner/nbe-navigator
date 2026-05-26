@@ -169,6 +169,32 @@ class DocumentLifecycleErrorRecoveryTests(TestCase):
         finally:
             set_resume_after(None)
 
+    def test_claim_is_exclusive_prevents_concurrent_processing(self):
+        """Observable behavior: Once claimed, another worker cannot claim the same document."""
+        doc = Document.objects.create(
+            filename="exclusive.pdf",
+            title="Exclusive Claim Test",
+            source_url="https://example.com/exclusive.pdf"
+        )
+        
+        # First worker claims
+        claimed_by_worker_1 = etl.claim_pending_document("worker-1")
+        self.assertIsNotNone(claimed_by_worker_1, "First worker should claim document")
+        self.assertEqual(claimed_by_worker_1.pk, doc.pk)
+        
+        # Second worker tries to claim same document
+        claimed_by_worker_2 = etl.claim_pending_document("worker-2")
+        self.assertIsNone(claimed_by_worker_2, "Second worker should not claim already-claimed document")
+        
+        # Verify no new documents exist to claim
+        third_doc = Document.objects.create(
+            filename="third.pdf",
+            title="Third Doc",
+            source_url="https://example.com/third.pdf"
+        )
+        claimed_by_worker_2_again = etl.claim_pending_document("worker-2")
+        self.assertEqual(claimed_by_worker_2_again.pk, third_doc.pk, "Worker should claim next unclaimed document")
+
 
 class SummarizerThresholdTests(TestCase):
     """Test summarizer content threshold behavior."""
@@ -182,6 +208,41 @@ class SummarizerThresholdTests(TestCase):
         summary = async_to_sync(generate_summary)(short_markdown)
         
         self.assertEqual(summary, FALLBACK_MESSAGE)
+
+    def test_long_markdown_is_summarized_by_llm(self):
+        """Observable behavior: Documents > 200 chars trigger actual summarization, not fallback."""
+        from documents.services.summarizer import generate_summary, FALLBACK_MESSAGE
+
+        long_markdown = "# Long Document\n\n" + "This is meaningful content. " * 20  # Well over 200 chars
+        self.assertGreater(len(long_markdown), 200, "Test setup: markdown must be > 200 chars")
+        
+        # Stub the LLM call to avoid network dependency while verifying it's called
+        import documents.services.summarizer as summarizer_mod
+        real_client = summarizer_mod.client
+        
+        call_count = {"llm_called": False}
+        
+        class _FakeClient:
+            def messages(self):
+                return self
+            
+            def create(self, model=None, messages=None, **kwargs):
+                call_count["llm_called"] = True
+                class _Response:
+                    content = [type('obj', (object,), {'text': 'Summarized content'})()]
+                return _Response()
+        
+        summarizer_mod.client = _FakeClient()
+        
+        try:
+            summary = async_to_sync(generate_summary)(long_markdown)
+            
+            # Should have called LLM and returned non-fallback summary
+            self.assertTrue(call_count["llm_called"], "LLM should be called for long content")
+            self.assertNotEqual(summary, FALLBACK_MESSAGE, "Should return LLM summary, not fallback")
+            
+        finally:
+            summarizer_mod.client = real_client
 
 
 class MarkdownPersistenceTests(TestCase):
@@ -254,6 +315,68 @@ class ExtractOnlyPipelineTests(TestCase):
             self.assertFalse(doc.embedded)
             
         finally:
+            etl.extract_pdf_to_text = real_extract
+
+
+class SequentialProcessingTests(TestCase):
+    """Test: State management across multiple documents processed sequentially."""
+
+    def test_multiple_documents_processed_independently_without_state_leakage(self):
+        """Observable behavior: Processing one document doesn't affect processing of the next."""
+        # Create multiple documents
+        docs = [
+            Document.objects.create(
+                filename=f"doc{i}.pdf",
+                title=f"Document {i}",
+                source_url=f"https://example.com/doc{i}.pdf"
+            )
+            for i in range(3)
+        ]
+        
+        # Verify all start unembedded
+        for doc in docs:
+            self.assertFalse(doc.embedded)
+        
+        real_embed = etl.embed_document
+        real_extract = etl.extract_pdf_to_text
+        
+        # Stub extraction to return different content per document
+        def stub_extract(path, title=None):
+            for i, doc in enumerate(docs):
+                if doc.filename in str(path):
+                    return f"# Document {i}\n\nContent for document {i}"
+            return "# Default\n\nDefault content"
+        
+        async def stub_embed(document, text):
+            return len(text.split())
+        
+        etl.extract_pdf_to_text = stub_extract
+        etl.embed_document = stub_embed
+        
+        try:
+            # Process each document
+            for doc in docs:
+                claimed = etl.claim_pending_document("worker-1")
+                self.assertIsNotNone(claimed, f"Should claim {doc.filename}")
+                self.assertEqual(claimed.pk, doc.pk)
+                
+                temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+                temp_path = Path(temp_file.name)
+                temp_file.close()
+                
+                try:
+                    async_to_sync(etl._process_one)(claimed, temp_path)
+                finally:
+                    temp_path.unlink(missing_ok=True)
+            
+            # Verify all documents are embedded
+            for doc in docs:
+                doc.refresh_from_db()
+                self.assertTrue(doc.embedded, f"{doc.filename} should be embedded")
+                self.assertIsNotNone(doc.extracted_markdown, f"{doc.filename} should have markdown")
+                
+        finally:
+            etl.embed_document = real_embed
             etl.extract_pdf_to_text = real_extract
 
 
