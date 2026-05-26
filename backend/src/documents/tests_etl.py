@@ -349,7 +349,7 @@ class ExtractOnlyPipelineTests(TestCase):
             etl.build_requests_session = lambda: _Session()
             etl.discover_pdf_links = lambda html, page_url, category: ([fake_pdf], [])
             etl.register_document = lambda pdf: (doc, False)
-            def mock_download(pdf_url, session=None, timeout=30):
+            def mock_download(pdf_url, session=None, timeout=30, **kwargs):
                 # Write fake PDF content to the temp file
                 temp_path.write_bytes(b"%PDF-1.4 fake")
                 return temp_path
