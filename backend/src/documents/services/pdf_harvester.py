@@ -67,6 +67,47 @@ def format_bytes(size: int | None) -> str:
         value /= 1024.0
 
 
+def _format_memory_bytes(size: int | None) -> str:
+    return format_bytes(size)
+
+
+def get_system_memory_usage() -> tuple[int | None, int | None]:
+    """Return (used_bytes, total_bytes) from Linux /proc/meminfo if available."""
+    meminfo_path = Path("/proc/meminfo")
+    try:
+        content = meminfo_path.read_text(encoding="utf-8")
+    except OSError:
+        return None, None
+
+    values: dict[str, int] = {}
+    for line in content.splitlines():
+        if not line.startswith(("MemTotal:", "MemAvailable:")):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        key = parts[0].rstrip(":")
+        try:
+            values[key] = int(parts[1]) * 1024
+        except ValueError:
+            continue
+
+    total = values.get("MemTotal")
+    available = values.get("MemAvailable")
+    if total is None or available is None:
+        return None, total
+
+    used = max(total - available, 0)
+    return used, total
+
+
+def format_system_memory_usage() -> str:
+    used, total = get_system_memory_usage()
+    if used is None or total is None:
+        return "unknown"
+    return f"{_format_memory_bytes(used)} / {_format_memory_bytes(total)}"
+
+
 def _progress_label(label: str | None, position: int | None, total: int | None) -> str:
     if position is not None and total is not None:
         base = f"{position}/{total}"
@@ -186,7 +227,7 @@ def download_pdf_to_file(
             progress = _progress_label(label, position, total)
             content_length = response.headers.get("Content-Length")
             expected_size = format_bytes(int(content_length)) if content_length and content_length.isdigit() else "unknown size"
-            logger.info("Downloading %s (%s)", progress, expected_size)
+            logger.info("Downloading %s (%s, current RAM: %s)", progress, expected_size, format_system_memory_usage())
 
             written = 0
             with PDF_TEMP_PATH.open("wb") as handle:
