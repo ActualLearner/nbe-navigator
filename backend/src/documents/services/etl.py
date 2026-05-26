@@ -140,12 +140,16 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
                 total.errors.append(f"{detail_url}: no PDF found on detail page")
 
         total.pdf_links_found += len(direct_pdfs)
+        total_files = len(direct_pdfs)
 
-        for pdf in direct_pdfs:
+        for index, pdf in enumerate(direct_pdfs, start=1):
             document, created = register_document(pdf)
+            label = document.filename or document.title or pdf.source_url
+            logger.info("File %d/%d: %s (%s)", index, total_files, label, pdf.source_url)
 
             if not created and document.embedded:
                 total.duplicates_skipped += 1
+                logger.info("Skipping already embedded file %d/%d: %s", index, total_files, label)
                 continue
 
             if created:
@@ -153,7 +157,13 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
 
             try:
                 time.sleep(INTER_REQUEST_DELAY)
-                pdf_path = download_pdf_to_file(pdf.source_url, session=session)
+                pdf_path = download_pdf_to_file(
+                    pdf.source_url,
+                    session=session,
+                    label=label,
+                    position=index,
+                    total=total_files,
+                )
             except Exception as exc:
                 logger.warning("Download failed for %s", pdf.source_url, exc_info=True)
                 total.errors.append(f"{pdf.source_url}: download failed: {exc}")
@@ -161,6 +171,7 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
 
             if skip_embed:
                 try:
+                    logger.info("Extracting file %d/%d: %s", index, total_files, label)
                     markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
                 except Exception:
                     logger.exception("Error extracting %s", document.filename)
@@ -173,8 +184,10 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
                     document.filename,
                     len(markdown_text),
                 )
+                logger.info("Completed extraction for file %d/%d: %s", index, total_files, label)
                 continue
 
+            logger.info("Extracting file %d/%d: %s", index, total_files, label)
             ok, err = asyncio.run(_process_one(document, pdf_path))
             total.embed_ok += ok
             total.embed_err += err
@@ -205,7 +218,11 @@ def reembed_pending(skip_embed: bool = False) -> tuple[int, int]:
         logger.info("Processing claimed document %s", doc.source_url)
         try:
             time.sleep(INTER_REQUEST_DELAY)
-            pdf_path = download_pdf_to_file(doc.source_url, session=build_requests_session())
+            pdf_path = download_pdf_to_file(
+                doc.source_url,
+                session=build_requests_session(),
+                label=doc.filename or doc.title or doc.source_url,
+            )
         except Exception:
             logger.warning("Download failed for %s", doc.source_url, exc_info=True)
             release_claim_sync(doc)

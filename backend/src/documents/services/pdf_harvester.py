@@ -53,6 +53,29 @@ def build_requests_session() -> requests.Session:
     return session
 
 
+def format_bytes(size: int | None) -> str:
+    if size is None:
+        return "unknown size"
+
+    units = ["B", "KB", "MB", "GB", "TB"]
+    value = float(size)
+    for unit in units:
+        if value < 1024.0 or unit == units[-1]:
+            if unit == "B":
+                return f"{int(value)} {unit}"
+            return f"{value:.1f} {unit}"
+        value /= 1024.0
+
+
+def _progress_label(label: str | None, position: int | None, total: int | None) -> str:
+    if position is not None and total is not None:
+        base = f"{position}/{total}"
+        return f"{base} {label}" if label else base
+    if label:
+        return label
+    return "document"
+
+
 def extract_upload_path_date(url: str) -> tuple[int | None, int | None]:
     match = UPLOAD_PATH_RE.search(urlparse(url).path)
     if not match:
@@ -150,6 +173,9 @@ def download_pdf_to_file(
     *,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
+    label: str | None = None,
+    position: int | None = None,
+    total: int | None = None,
 ) -> Path:
     http = session or build_requests_session()
     PDF_TEMP_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -157,10 +183,23 @@ def download_pdf_to_file(
     try:
         with http.get(pdf_url, timeout=timeout, stream=True) as response:
             response.raise_for_status()
+            progress = _progress_label(label, position, total)
+            content_length = response.headers.get("Content-Length")
+            expected_size = format_bytes(int(content_length)) if content_length and content_length.isdigit() else "unknown size"
+            logger.info("Downloading %s (%s)", progress, expected_size)
+
+            written = 0
             with PDF_TEMP_PATH.open("wb") as handle:
                 for chunk in response.iter_content(chunk_size=1024 * 64):
                     if chunk:
                         handle.write(chunk)
+                        written += len(chunk)
+            logger.info(
+                "Downloaded %s (%s written) to %s",
+                progress,
+                format_bytes(written),
+                PDF_TEMP_PATH,
+            )
     except Exception:
         try:
             PDF_TEMP_PATH.unlink()
