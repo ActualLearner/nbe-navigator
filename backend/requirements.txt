@@ -28,7 +28,7 @@ google-genai>=1.0
 groq>=0.4
 
 # PDF extraction
-pdfplumber>=0.10
+pymupdf4llm>=1.25.0.0
 
 # HTTP / scraping
 requests>=2.31

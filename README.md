@@ -39,7 +39,7 @@ NBE directives are dense, constantly evolving, and notoriously hard to search. A
 | Embeddings       | Google Gemini API (`gemini-embedding-001`)   |
 | LLM              | Groq API (Llama 3.3 70B)                     |
 | AI Orchestration | LangChain                                    |
-| PDF Extraction   | `pdfplumber` (custom ETL)                    |
+| PDF Extraction   | `pymupdf4llm` (custom ETL + cleanup)         |
 
 **Cost to run: $0.** Both the Groq and Google Gemini APIs are free at the usage levels this project targets.
 
@@ -110,7 +110,7 @@ backend/
 │   ├── chat/                        # Chat session & message models, RAG view
 │   │   └── services/rag_chain.py    # Core RAG chain (history-aware retriever)
 │   ├── documents/                   # Document & VectorChunk models
-│   │   ├── services/extractor.py    # pdfplumber → Markdown ETL
+│   │   ├── services/extractor.py    # pymupdf4llm → Markdown ETL + cleanup
 │   │   ├── services/embedder.py     # Chunk → Gemini embedding → pgvector
 │   │   └── management/commands/ingest_docs.py
 │   ├── core/                        # Shared singletons (vector store, DB pool)
