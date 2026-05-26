@@ -1,52 +1,22 @@
 from __future__ import annotations
 
 from datetime import date
-from math import ceil
 
-from django.db.models import Q
+from django.db.models import Q, Min, Max
 from django.http import Http404
-from django.utils.dateparse import parse_date
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.pagination import PageNumberPagination
 
 from .models import Document
 from .serializers import DocumentDetailSerializer, DocumentSerializer
 
 
-def _normalize_publication_date(document: Document) -> date | None:
-	if not document.upload_year:
-		return None
-	month = document.upload_month or 1
-	try:
-		return date(document.upload_year, month, 1)
-	except ValueError:
-		return None
-
-
-def _parse_range_date(value: str | None) -> date | None:
-	if not value:
-		return None
-
-	parsed = parse_date(value)
-	if parsed:
-		return parsed
-
-	try:
-		year, month = value.split("-", 1)
-		return date(int(year), int(month), 1)
-	except (ValueError, TypeError):
-		return None
-
-
-def _document_matches_date_range(document: Document, start: date | None, end: date | None) -> bool:
-	publication_date = _normalize_publication_date(document)
-	if publication_date is None:
-		return start is None and end is None
-	if start and publication_date < start:
-		return False
-	if end and publication_date > end:
-		return False
-	return True
+class DocumentPagination(PageNumberPagination):
+	page_size = 24
+	page_size_query_param = "page_size"
+	max_page_size = 48
+	page_query_param = "page"
 
 
 class DocumentIndexView(APIView):
@@ -54,13 +24,15 @@ class DocumentIndexView(APIView):
 		query = (request.query_params.get("q") or "").strip()
 		category = (request.query_params.get("category") or "").strip()
 		sort = (request.query_params.get("sort") or "-created_at").strip()
-		page = max(1, int(request.query_params.get("page") or 1))
-		page_size = min(max(1, int(request.query_params.get("page_size") or 24)), 48)
-		start_date = _parse_range_date(request.query_params.get("start_date"))
-		end_date = _parse_range_date(request.query_params.get("end_date"))
+		embedded_filter = (request.query_params.get("embedded") or "").strip().lower()
+		has_summary = (request.query_params.get("has_summary") or "").strip().lower()
+		year_from = request.query_params.get("year_from", "").strip()
+		year_to = request.query_params.get("year_to", "").strip()
 
+		# Build queryset with all filters applied
 		queryset = Document.objects.all()
 
+		# Text search across multiple fields
 		if query:
 			queryset = queryset.filter(
 				Q(title__icontains=query)
@@ -71,9 +43,36 @@ class DocumentIndexView(APIView):
 				| Q(source_url__icontains=query)
 			)
 
+		# Category filter
 		if category:
 			queryset = queryset.filter(category=category)
 
+		# Embedded status filter
+		if embedded_filter == "true":
+			queryset = queryset.filter(embedded=True)
+		elif embedded_filter == "false":
+			queryset = queryset.filter(embedded=False)
+
+		# Has summary filter
+		if has_summary == "true":
+			queryset = queryset.exclude(summary="").exclude(summary__isnull=True)
+		elif has_summary == "false":
+			queryset = queryset.filter(Q(summary="") | Q(summary__isnull=True))
+
+		# Year range filter (in database, not Python)
+		if year_from:
+			try:
+				queryset = queryset.filter(upload_year__gte=int(year_from))
+			except ValueError:
+				pass
+
+		if year_to:
+			try:
+				queryset = queryset.filter(upload_year__lte=int(year_to))
+			except ValueError:
+				pass
+
+		# Validate and apply sorting
 		allowed_sorts = {
 			"created_at",
 			"-created_at",
@@ -89,35 +88,53 @@ class DocumentIndexView(APIView):
 		if sort not in allowed_sorts:
 			sort = "-created_at"
 
-		queryset = queryset.order_by(sort, "-created_at") if sort in {"title", "category", "filename", "upload_year", "created_at"} else queryset.order_by(sort)
+		# Apply secondary sort for consistent ordering
+		if sort in {"title", "category", "filename", "upload_year"}:
+			queryset = queryset.order_by(sort, "-created_at")
+		elif sort in {"created_at", "-created_at"}:
+			queryset = queryset.order_by(sort)
+		else:
+			queryset = queryset.order_by(sort, "-created_at")
 
-		documents = [
-			document
-			for document in queryset
-			if _document_matches_date_range(document, start_date, end_date)
-		]
-
-		count = len(documents)
-		total_pages = max(1, ceil(count / page_size)) if count else 1
-		start = (page - 1) * page_size
-		end = start + page_size
-		results = documents[start:end]
-
+		# Get contextual categories (only from filtered results)
 		categories = sorted(
-			{
-				value
-				for value in Document.objects.exclude(category="")
+			set(
+				queryset.exclude(category="")
 				.exclude(category__isnull=True)
 				.values_list("category", flat=True)
-			}
+			)
 		)
+
+		# Get year range from filtered results
+		year_stats = queryset.aggregate(
+			min_year=Min("upload_year"),
+			max_year=Max("upload_year"),
+		)
+		min_year = year_stats.get("min_year")
+		max_year = year_stats.get("max_year")
+
+		# Count embedded vs unembedded in filtered results
+		embedded_count = queryset.filter(embedded=True).count()
+		unembedded_count = queryset.filter(embedded=False).count()
+
+		# Apply DRF pagination
+		paginator = DocumentPagination()
+		paginated_queryset = paginator.paginate_queryset(queryset, request)
+		serialized = DocumentSerializer(paginated_queryset, many=True).data
 
 		return Response(
 			{
-				"count": count,
-				"total_pages": total_pages,
+				"count": paginator.page.paginator.count,
+				"total_pages": paginator.page.paginator.num_pages,
+				"next": paginator.get_next_link(),
+				"previous": paginator.get_previous_link(),
 				"categories": categories,
-				"results": DocumentSerializer(results, many=True).data,
+				"year_range": {"min": min_year, "max": max_year},
+				"embedded_stats": {
+					"indexed": embedded_count,
+					"pending": unembedded_count,
+				},
+				"results": serialized,
 			}
 		)
 
