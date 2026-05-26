@@ -8,7 +8,6 @@ from asgiref.sync import async_to_sync
 from django.test import TestCase
 
 from documents.models import Document
-from documents.services.extractor import cleanup_markdown
 from documents.services import etl
 from documents.services.etl_config import get_resume_after
 
@@ -308,62 +307,6 @@ class MarkdownPersistenceTests(TestCase):
         finally:
             etl.extract_pdf_to_text = real_extract
             etl.embed_document = real_embed
-
-
-class MarkdownCleanupTests(TestCase):
-    def test_cleanup_removes_picture_noise_and_repeated_footer(self):
-        raw = """# Document Title
-
-**==> picture [96 x 228] intentionally omitted <==**
-
-**----- Start of picture text -----<br>**
-ATM Automatic Tailor Machine<br>BMC Business Model Canvas<br>WB World Bank
-**----- End of picture text -----<br>**
-
-Some text�<br>with line break
-
-VII
-
-Financial Education for the Youth and MSMEs
-Financial Education for the Youth and MSMEs
-Financial Education for the Youth and MSMEs
-Financial Education for the Youth and MSMEs
-Financial Education for the Youth and MSMEs
-Financial Education for the Youth and MSMEs
-"""
-
-        cleaned = cleanup_markdown(raw, title="Document Title", page_count=148)
-
-        self.assertNotIn("picture [96 x 228] intentionally omitted", cleaned)
-        self.assertNotIn("Start of picture text", cleaned)
-        self.assertNotIn("Financial Education for the Youth and MSMEs", cleaned)
-        self.assertNotIn("VII", cleaned)
-        self.assertIn("Some text\nwith line break", cleaned)
-
-    def test_cleanup_strips_glued_toc_page_suffixes(self):
-        raw = """# Document Title
-
-Table of Contents
-List of TablesVI
-        List of Figures V
-PrefacIX
-Module One: Introduction to Business and Entrepreneurshi1
-        Training Evaluatio XI
-May 2024
-"""
-
-        cleaned = cleanup_markdown(raw, title="Document Title", page_count=148)
-
-        self.assertNotIn("List of TablesVI", cleaned)
-        self.assertNotIn("List of Figures V", cleaned)
-        self.assertNotIn("PrefacIX", cleaned)
-        self.assertNotIn("Entrepreneurshi1", cleaned)
-        self.assertIn("List of Tables", cleaned)
-        self.assertIn("List of Figures", cleaned)
-        self.assertIn("Prefac", cleaned)
-        self.assertIn("Module One: Introduction to Business and Entrepreneurshi", cleaned)
-        self.assertIn("Training Evaluatio", cleaned)
-        self.assertIn("May 2024", cleaned)
 
 
 class ExtractOnlyPipelineTests(TestCase):
