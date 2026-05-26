@@ -350,15 +350,10 @@ export default function DocumentsPage() {
     const [query, setQuery] = useState('')
     const [category, setCategory] = useState('')
     const [sort, setSort] = useState('-created_at')
-    const [embedded, setEmbedded] = useState('')
-    const [hasSummary, setHasSummary] = useState('')
-    const [yearFrom, setYearFrom] = useState('')
-    const [yearTo, setYearTo] = useState('')
     const [page, setPage] = useState(1)
     const [data, setData] = useState(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState(null)
-    const [showAdvanced, setShowAdvanced] = useState(false)
 
     const debouncedQuery = useDebounce(query, 300)
     const abortRef = useRef(null)
@@ -376,10 +371,6 @@ export default function DocumentsPage() {
             q: debouncedQuery,
             category,
             sort,
-            embedded,
-            has_summary: hasSummary,
-            year_from: yearFrom,
-            year_to: yearTo,
             page,
             page_size: 24,
         })
@@ -399,7 +390,7 @@ export default function DocumentsPage() {
         return () => {
             alive.current = false
         }
-    }, [debouncedQuery, category, sort, embedded, hasSummary, yearFrom, yearTo, page])
+    }, [debouncedQuery, category, sort, page])
 
     useEffect(() => {
         const cleanup = fetchDocuments()
@@ -408,18 +399,14 @@ export default function DocumentsPage() {
 
     useEffect(() => {
         setPage(1)
-    }, [debouncedQuery, category, sort, embedded, hasSummary, yearFrom, yearTo])
+    }, [debouncedQuery, category, sort])
 
-    const activeFilters = (debouncedQuery ? 1 : 0) + (category ? 1 : 0) + (embedded ? 1 : 0) + (hasSummary ? 1 : 0) + (yearFrom ? 1 : 0) + (yearTo ? 1 : 0)
+    const activeFilters = (debouncedQuery ? 1 : 0) + (category ? 1 : 0)
 
     function clearAll() {
         setQuery('')
         setCategory('')
         setSort('-created_at')
-        setEmbedded('')
-        setHasSummary('')
-        setYearFrom('')
-        setYearTo('')
         setPage(1)
     }
 
@@ -491,7 +478,7 @@ export default function DocumentsPage() {
                 margin: '0 auto',
                 padding: '20px 24px 0',
             }}>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                     <div style={{
                         flex: 1,
                         minWidth: 220,
@@ -585,23 +572,6 @@ export default function DocumentsPage() {
                             <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 3.5l3 3 3-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
                         </span>
                     </div>
-
-                    <button
-                        onClick={() => setShowAdvanced(!showAdvanced)}
-                        style={{
-                            padding: '8px 12px',
-                            borderRadius: 'var(--radius-md)',
-                            border: `1px solid ${showAdvanced ? 'var(--accent-border)' : 'var(--border-default)'}`,
-                            background: showAdvanced ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                            color: showAdvanced ? 'var(--accent-text)' : 'var(--text-secondary)',
-                            fontSize: 12,
-                            fontWeight: 500,
-                            cursor: 'pointer',
-                            transition: 'all 0.14s var(--ease-smooth)',
-                        }}
-                    >
-                        {showAdvanced ? 'Hide filters' : 'More filters'}
-                    </button>
                 </div>
 
                 {data?.categories?.length > 0 && (
@@ -621,121 +591,6 @@ export default function DocumentsPage() {
                                 onClick={() => setCategory(category === item ? '' : item)}
                             />
                         ))}
-                    </div>
-                )}
-
-                {showAdvanced && (
-                    <div style={{
-                        marginTop: 12,
-                        padding: '16px',
-                        background: 'var(--bg-elevated)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                        gap: 12,
-                    }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Indexing Status
-                            </label>
-                            <select
-                                value={embedded}
-                                onChange={e => setEmbedded(e.target.value)}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    cursor: 'pointer',
-                                    outline: 'none',
-                                }}
-                            >
-                                <option value="">All documents</option>
-                                <option value="true">Indexed in AI</option>
-                                <option value="false">Pending indexing</option>
-                            </select>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Summary Status
-                            </label>
-                            <select
-                                value={hasSummary}
-                                onChange={e => setHasSummary(e.target.value)}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    cursor: 'pointer',
-                                    outline: 'none',
-                                }}
-                            >
-                                <option value="">All documents</option>
-                                <option value="true">With summary</option>
-                                <option value="false">Without summary</option>
-                            </select>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Year From
-                            </label>
-                            <input
-                                type="number"
-                                value={yearFrom}
-                                onChange={e => setYearFrom(e.target.value)}
-                                placeholder={data?.year_range?.min ? String(data.year_range.min) : "YYYY"}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    outline: 'none',
-                                }}
-                            />
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Year To
-                            </label>
-                            <input
-                                type="number"
-                                value={yearTo}
-                                onChange={e => setYearTo(e.target.value)}
-                                placeholder={data?.year_range?.max ? String(data.year_range.max) : "YYYY"}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    outline: 'none',
-                                }}
-                            />
-                        </div>
-
-                        {data?.embedded_stats && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                    Stats
-                                </label>
-                                <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-                                    <div>✓ {data.embedded_stats.indexed} indexed</div>
-                                    <div>⏳ {data.embedded_stats.pending} pending</div>
-                                </div>
-                            </div>
-                        )}
                     </div>
                 )}
 
