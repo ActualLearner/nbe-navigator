@@ -106,6 +106,16 @@ CORS_ALLOW_CREDENTIALS = True
 # Sync endpoint secret — used by the cron-triggered /api/sync/ endpoint
 SYNC_SECRET = os.environ.get("SYNC_SECRET", "")
 
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
+CELERY_RESULT_BACKEND = os.environ.get(
+    "CELERY_RESULT_BACKEND", CELERY_BROKER_URL
+)
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Configure logging to stdout for 12-factor compatibility

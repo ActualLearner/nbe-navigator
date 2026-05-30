@@ -6,6 +6,7 @@ dj-database-url>=2.0
 python-dotenv>=1.0
 whitenoise
 django-cors-headers
+celery[redis]>=5.4
 
 # Database
 psycopg[binary]>=3.1
@@ -45,3 +46,5 @@ uvicorn[standard]>=0.29
 # Utilities
 httpx>=0.25
 pydantic>=2.0
+celery[redis]>=5.3
+redis>=5.0
