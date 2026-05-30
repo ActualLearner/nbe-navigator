@@ -23,11 +23,12 @@ from documents.services.pdf_harvester import (
     build_requests_session,
     discover_pdf_links,
     download_pdf_to_file,
+    harvest_pdf_seed,
     pdf_from_detail_page,
     register_document,
     INTER_REQUEST_DELAY,
 )
-from documents.scraper_config import PDF_HARVEST_SEEDS
+from documents.scraper_config import PDF_HARVEST_SEEDS, PdfSeed
 from documents.services.etl_config import get_resume_after, set_resume_after
 from documents.services.errors import DailyQuotaError
 
@@ -53,6 +54,32 @@ def _extract_markdown_from_temp_pdf(document: Document, pdf_path: Path) -> str:
 
 def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
     Document.objects.filter(pk=document.pk).update(extracted_markdown=markdown_text)
+
+
+def harvest_and_extract_seed(seed: PdfSeed) -> PdfHarvestSummary:
+    """Harvest one PDF seed and persist extracted markdown for new documents."""
+    summary, pending = harvest_pdf_seed(seed)
+
+    total_files = len(pending)
+    for index, (document, pdf_path) in enumerate(pending, start=1):
+        label = document.filename or document.title or seed.url
+        try:
+            logger.info("Extracting file %d/%d: %s", index, total_files, label)
+            markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
+        except Exception:
+            logger.exception("Error extracting %s", document.filename)
+            summary.errors.append(f"{document.source_url}: extraction failed")
+            continue
+
+        persist_extracted_markdown(document, markdown_text)
+        logger.debug(
+            "Persisted markdown for %s (%d chars)",
+            document.filename,
+            len(markdown_text),
+        )
+        logger.info("Completed extraction for file %d/%d: %s", index, total_files, label)
+
+    return summary
 
 
 def claim_pending_document(worker_id: str) -> Document | None:
@@ -84,6 +111,32 @@ def claim_pending_document(worker_id: str) -> Document | None:
     return None
 
 
+def claim_pending_embeddable_document(worker_id: str) -> Document | None:
+    """Atomically claim a harvested document that still needs embedding."""
+    resume_after = get_resume_after()
+    if resume_after and dj_timezone.now() < resume_after:
+        return None
+
+    candidate = (
+        Document.objects.filter(embedded=False)
+        .exclude(extracted_markdown__isnull=True)
+        .exclude(extracted_markdown="")
+        .filter(processing_by__isnull=True)
+        .order_by("created_at")
+        .first()
+    )
+    if not candidate:
+        return None
+
+    updated = (
+        Document.objects.filter(pk=candidate.pk, processing_by__isnull=True)
+        .update(processing_by=worker_id, processing_started_at=dj_timezone.now())
+    )
+    if updated:
+        return Document.objects.get(pk=candidate.pk)
+    return None
+
+
 async def release_claim(doc: Document) -> None:
     """Release a previously claimed document (async-friendly)."""
     await sync_to_async(Document.objects.filter(pk=doc.pk).update)(
@@ -101,6 +154,54 @@ async def mark_embedded(doc: Document) -> None:
     await sync_to_async(Document.objects.filter(pk=doc.pk).update)(
         embedded=True, processing_by=None, processing_started_at=None
     )
+
+
+async def _embed_markdown(document: Document, markdown_text: str) -> tuple[int, int]:
+    """Embed extracted markdown and clear claim metadata."""
+    try:
+        n = await embed_document(document, markdown_text)
+        logger.info("Embedded %s chunks: %s", n, document.filename)
+        await mark_embedded(document)
+        return 1, 0
+    except DailyQuotaError:
+        tomorrow = (dj_timezone.now() + dj_timezone.timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        await sync_to_async(set_resume_after)(tomorrow)
+        await release_claim(document)
+        return 0, 1
+    except Exception:
+        logger.exception("Error embedding %s", document.filename)
+        await release_claim(document)
+        return 0, 1
+
+
+def embed_pending_documents() -> tuple[int, int]:
+    """Embed harvested documents that already have extracted markdown."""
+    embed_ok = embed_err = 0
+
+    while True:
+        worker_id = str(uuid.uuid4())
+        doc = claim_pending_embeddable_document(worker_id)
+        if not doc:
+            break
+
+        markdown_text = doc.extracted_markdown or ""
+        if not markdown_text.strip():
+            logger.warning("Document %s has no extracted markdown; skipping", doc.source_url)
+            release_claim_sync(doc)
+            continue
+
+        ok, err = asyncio.run(_embed_markdown(doc, markdown_text))
+        embed_ok += ok
+        embed_err += err
+
+    return embed_ok, embed_err
+
+
+def summarize_embedded_documents() -> tuple[int, int]:
+    """Summarize embedded documents that still lack summaries."""
+    return asyncio.run(_summarize_pending())
 
 
 def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool = False) -> PdfHarvestSummary:
@@ -192,12 +293,13 @@ def run_harvest_and_process(seeds: tuple = PDF_HARVEST_SEEDS, skip_embed: bool =
             total.embed_ok += ok
             total.embed_err += err
 
-    # Stage 2: summarize any newly-embedded documents
-    try:
-        summary_ok, summary_err = asyncio.run(_summarize_pending())
-        logger.info("Summary stage done: %s summaries, %s errors", summary_ok, summary_err)
-    except Exception:
-        logger.exception("Summary stage failed")
+    if not skip_embed:
+        # Stage 2: summarize any newly-embedded documents
+        try:
+            summary_ok, summary_err = asyncio.run(_summarize_pending())
+            logger.info("Summary stage done: %s summaries, %s errors", summary_ok, summary_err)
+        except Exception:
+            logger.exception("Summary stage failed")
 
     return total
 
@@ -257,25 +359,7 @@ async def _process_one(document: Document, pdf_path: Path) -> tuple[int, int]:
         "Persisted markdown for %s (%d chars)", document.filename, len(markdown_text)
     )
 
-    try:
-        n = await embed_document(document, markdown_text)
-        logger.info("Embedded %s chunks: %s", n, document.filename)
-        await mark_embedded(document)
-        return 1, 0
-    except DailyQuotaError:
-        # set resume_after to next UTC midnight and release claim
-        tomorrow = (dj_timezone.now() + dj_timezone.timedelta(days=1)).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
-        # set resume_after using sync DB helper via thread to avoid
-        # SynchronousOnlyOperation inside async context
-        await sync_to_async(set_resume_after)(tomorrow)
-        await release_claim(document)
-        return 0, 1
-    except Exception:
-        logger.exception("Error embedding %s", document.filename)
-        await release_claim(document)
-        return 0, 1
+    return await _embed_markdown(document, markdown_text)
 
 
 async def _summarize_pending() -> tuple[int, int]:
