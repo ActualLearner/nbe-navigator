@@ -1,164 +1,350 @@
 # ETL: Ingestion, Chunking, Embedding (at-least-once)
 
-Status: working design — aligns with `docs/architecture.md` (at-least-once delivery, single worker).
+Status: updated design — introduces Celery for background execution and parallel harvesting.
+Supersedes the previous single-function `run_harvest_and_process` design.
 
-Purpose
-- Define the production ETL behavior for harvesting NBE sources, extracting text, chunking, embedding, and marking documents as indexed.
-- Describe rate-limit handling strategies and operational controls for a single-worker deployment.
+---
 
-Assumptions
-- Single ETL worker process in production (limited API keys). Design for one worker, but make operations idempotent so the system can tolerate restarts and retries.
-- Delivery semantics: at-least-once. Repeated processing of a document must be safe.
-- Persistent metadata lives in the `Document` model ([backend/src/documents/models.py]). The `embedded` boolean marks successful indexing.
+## Purpose
 
-High level flow
+Define the production ETL behavior for harvesting NBE sources, extracting text, chunking, embedding, and marking documents as indexed. Describe the Celery task structure, parallel harvesting design, rate-limit handling, and operational controls for the Render + Redis deployment.
 
-Crawler visits nbe.gov.et
-        │
-        ▼
-Collect PDF URLs + filenames
-        │
-        ▼
-[Dedup Check] — `Document.objects.get_or_create(source_url=...)`
-        │  only net-new or non-`embedded` proceed
-        ▼
-Download PDF → Convert to Markdown (persist markdown artifact)
-        │
-        ▼
-Store Markdown + mark row as `pending` (or leave `embedded=False`)
-        │
-        ▼
-[Worker picks pending docs — single worker]
-        │
-        ├── Chunk Markdown + measure tokens
-        ├── Batch embed → upsert to vector DB
-        └── Mark `embedded=True`
-        │
-        ▼
-[Worker Stage 2: Summarize newly-embedded docs]
-        │
-        └── For each doc with `embedded=True` and `summary IS NULL`:
-            ├── If `len(extracted_markdown) < 200`: set summary = "Not enough content to generate summary"
-            ├── Else: call LLM with retries (3–5 attempts, exponential backoff)
-            │   ├── If success: set summary = result (stripped, non-empty)
-            │   ├── If failure after retries: leave summary = NULL (log error, non-blocking)
-            │   └── If LLM response is empty/too-short: leave summary = NULL
-            └── Move to next doc
+---
 
-Document state and idempotency
-- Use `Document.source_url` as unique key (already unique).
-- Keep `embedded` boolean to indicate successful indexing. On finished embedding, set `embedded=True` and update timestamps.
-- `summary` field: NULL = pending or failed, non-NULL = generated (including the "not enough content" fallback message).
-- Add an optional `processing` marker if you want to make in-progress visibility explicit. Example small migration:
+## Assumptions
 
-```py
-# Add fields in a migration (suggested)
-processing_by = models.CharField(max_length=64, blank=True, null=True)
-processing_started_at = models.DateTimeField(null=True, blank=True)
+- **Embedding worker: single.** The free-tier embedding API key enforces RPM/TPM/RPD limits. Only one worker processes embeddings at a time to stay safe.
+- **Harvesting workers: one per seed category.** Downloading PDFs and converting to Markdown is purely I/O-bound with no API rate limits — parallel workers are safe and desirable.
+- **Delivery semantics: at-least-once.** Repeated processing of a document must be safe. Use `source_url` as the stable dedup key, `embedded` boolean for indexing status.
+- **Render 15-minute request timeout.** API endpoints that trigger ETL must return immediately and offload work to Celery. No ETL logic runs synchronously inside a request.
+- **Broker: Redis** (Render Redis add-on or external Redis). Required for Celery. Supabase Postgres is reused for result metadata.
+
+---
+
+## Why Celery
+
+The previous design ran `run_harvest_and_process` synchronously inside a Django view, which means any run longer than Render's 15-minute request timeout would be killed mid-flight. Celery decouples the trigger from the work:
+
+- Endpoints return `202 Accepted` immediately after queuing a task.
+- Celery workers (a separate Render service) run the ETL for as long as needed.
+- Celery Beat (scheduler) handles the nightly cron instead of an external cron service.
+- Redis holds the task queue; task results and ETL state stay in Postgres as before.
+
+---
+
+## Seed inventory
+
+There are currently **11 PDF seed categories** (from `scraper_config.py`):
+
+| # | Category | URL |
+|---|----------|-----|
+| 1 | Proclamation | `/mandates/proclamation/` |
+| 2 | Regulation | `/mandates/regulation/` |
+| 3 | Directives | `/mandates/directives/` |
+| 4 | Guidelines | `/mandates/guidelines/` |
+| 5 | Public Notice | `/public-notice-2/` |
+| 6 | Forms | `/forms/` |
+| 7 | Announcements | `/announcements/` |
+| 8 | Quarterly Bulletin | `/statistics/quarterly-bulletin/` |
+| 9 | Annual Report | `/statistics/annual-report/` |
+| 10 | Birritu Magazine | `/publications/birritu-magazine/` |
+| 11 | Financial Stability Report | `/fsr/` |
+
+For the **parallel harvest**, each seed becomes one Celery task. They all run concurrently because PDF downloading and Markdown extraction hit no external API rate limits.
+
+---
+
+## High-level flow
+
+```
+                    ┌─────────────────────────────────┐
+                    │  Trigger (nightly cron or API)  │
+                    └───────────────┬─────────────────┘
+                                    │
+                    ┌───────────────▼─────────────────┐
+                    │  Celery Beat / endpoint queues  │
+                    │  run_nightly_etl  (chain)       │
+                    └───────────────┬─────────────────┘
+                                    │
+          ┌─────── Stage 1 ─────────▼──────────────────────────────┐
+          │  harvest_and_extract  (chord: one task per seed)        │
+          │                                                         │
+          │  Task A: harvest_seed("Proclamation")   ──┐            │
+          │  Task B: harvest_seed("Regulation")     ──┤ parallel   │
+          │  Task C: harvest_seed("Directives")     ──┤            │
+          │  ...11 tasks total...                   ──┘            │
+          │                                                         │
+          │  Each task: scrape → download PDFs → extract Markdown   │
+          │             → persist extracted_markdown in DB          │
+          │             → mark document pending (embedded=False)    │
+          └─────────────────────────────────────────────────────────┘
+                                    │
+                    (chord callback fires after all 11 complete)
+                                    │
+          ┌─────── Stage 2 ─────────▼──────────────────────────────┐
+          │  embed_pending_documents  (single worker, sequential)  │
+          │                                                         │
+          │  Picks documents where embedded=False, one at a time.  │
+          │  Chunks Markdown → calls embedding API → upserts        │
+          │  pgvector → marks embedded=True.                        │
+          │  Respects RPM/TPM/RPD rate limits.                      │
+          └─────────────────────────────────────────────────────────┘
+                                    │
+          ┌─────── Stage 3 ─────────▼──────────────────────────────┐
+          │  summarize_embedded_documents  (single worker)         │
+          │                                                         │
+          │  For each doc where embedded=True and summary IS NULL: │
+          │  call LLM with retries → persist summary.              │
+          └─────────────────────────────────────────────────────────┘
 ```
 
-- Worker startup: claim a doc by setting `processing_by` and `processing_started_at` (atomic update conditional on `processing_by IS NULL` and `embedded=False`). This is optional for single-worker setups but helps detect stale runs.
+---
 
-Where to store `resume_after` and rate-limit state
-- Recommended: small DB config table `etl_config(key TEXT PRIMARY KEY, value JSONB)` for durable flags such as `resume_after` (timestamp) and other run-time controls. Example SQL:
+## Nightly schedule
 
-```sql
-CREATE TABLE etl_config (
-  key TEXT PRIMARY KEY,
-  value JSONB NOT NULL
-);
+Celery Beat runs two tasks back-to-back via a chain:
 
--- set resume_after
-INSERT INTO etl_config (key, value)
-VALUES ('resume_after', jsonb_build_object('ts', (NOW() + INTERVAL '24 hours')::text))
-ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+| Time (UTC) | Task | Purpose |
+|------------|------|---------|
+| 00:00 | `harvest_and_extract_all` | Download PDFs, extract Markdown, persist to DB |
+| 01:00 | `embed_pending_documents` + `summarize_embedded_documents` | Embed all pending docs, then summarize |
+
+The 1-hour gap ensures harvesting completes before embedding starts. If harvesting takes longer than an hour on a heavy run, `embed_pending_documents` will still work correctly — it simply picks up whatever is `embedded=False` at the time it runs, regardless of when the chord finished.
+
+The staged schedule also means:
+
+- If the embedding API is rate-limited tonight, harvesting still ran. Documents are staged for embedding tomorrow without re-downloading PDFs.
+- If NBE's site is slow tonight, embedding is unaffected — it operates only on already-extracted Markdown rows.
+
+---
+
+## Celery task design
+
+### `harvest_seed(seed_category: str)`
+
+- One task per `PdfSeed` entry in `PDF_HARVEST_SEEDS`.
+- Fetches the seed URL, discovers PDF links, downloads each PDF, extracts Markdown with `pymupdf4llm`, persists `extracted_markdown` on the `Document` row.
+- Does **not** embed. Sets `embedded=False`, clears `processing_by`.
+- Idempotent: `register_document` uses `get_or_create(source_url=...)`. Already-embedded documents are skipped (no re-download, no overwrite of `extracted_markdown`).
+- Retry policy: 3 retries with exponential backoff for network errors. A seed failure is logged but does not cancel sibling tasks.
+
+### `harvest_and_extract_all()`
+
+- Creates a Celery `chord`: `[harvest_seed(s) for s in PDF_HARVEST_SEEDS]` with a no-op callback.
+- Returns immediately; results accumulate in Redis as each subtask finishes.
+- This is the task queued by `POST /api/etl/harvest/` and by Celery Beat at 00:00.
+
+### `embed_pending_documents()`
+
+- Single worker, sequential loop over `Document.objects.filter(embedded=False, extracted_markdown__isnull=False)`.
+- Claims each doc atomically (`processing_by`), embeds, marks `embedded=True`.
+- Respects `resume_after` flag from `etl_config`. If `now() < resume_after`, exits immediately.
+- On `DailyQuotaError`: sets `resume_after = tomorrow_midnight`, releases claim, exits cleanly.
+- On RPM 429: honors `Retry-After` header + exponential backoff.
+- On TPM error: re-chunks locally and retries without backoff.
+- This is the task queued by `POST /api/etl/embed/` and by Celery Beat at 01:00.
+
+### `summarize_embedded_documents()`
+
+- Single worker. Loops over `Document.objects.filter(embedded=True, summary__isnull=True)`.
+- If `len(extracted_markdown) < 200`: sets `summary = "Not enough content to generate summary"`.
+- Otherwise: calls LLM with 3–5 retries and exponential backoff.
+- Failures are non-blocking: logged, `summary` stays `NULL`, run continues.
+- Chained after `embed_pending_documents` in the nightly Beat schedule.
+
+---
+
+## API endpoints
+
+Both endpoints accept `POST` only and require the `SYNC_SECRET` header (existing auth pattern in `settings.py`).
+
+### `POST /api/etl/harvest/`
+
+Queues `harvest_and_extract_all` as a background Celery task.
+
+Response:
+```json
+{ "status": "queued", "task": "harvest_and_extract_all", "task_id": "<uuid>" }
 ```
 
-Rate-limit handling
-Rate limit constants (production limits):
+### `POST /api/etl/embed/`
 
-- RPM (requests per minute): 100
-- TPM (input tokens per minute): 30000
-- RPD (requests per day): 1000
+Queues `embed_pending_documents` (which chains into `summarize_embedded_documents`) as a background Celery task.
 
-These values should be used by the worker for sleeping, batching, and daily-quota checks.
-Three classes of limits and responses:
-
-- RPM (requests per minute): many small calls in a short window. Mitigation: rate-limit proactively using sleeps between embedding requests and honor `Retry-After` headers. Use short exponential backoff for repeated 429s.
-
-- TPM (tokens per minute / token limits): chunk too large for model. Mitigation: prevent by measuring token counts before calling the API; re-chunk locally if a chunk exceeds the model input limit — do not treat this as a permanent failure.
-
-- RPD (requests per day / daily quota): terminal for the day. Mitigation: mark current doc `pending`, set `resume_after` to next day, and exit worker cleanly.
-
-Decision tree inside the worker (per-embedding request)
-
-1. Call embeddings API for a batch.
-2. If success → continue.
-3. If 429 with `Retry-After` → sleep the given seconds and retry (RPM case).
-4. If error indicates token limit → re-chunk the offending chunk(s) and retry (TPM case).
-5. If error indicates daily quota exhausted → set `resume_after` (DB) and exit worker (RPD case); leave current doc `pending`.
-
-Token measurement & re-chunking
-- Use the same tokenizer/encoding as the embeddings model to measure token counts. If a model-specific tokenizer isn't available, approximate by characters (e.g., 3-5 chars/token) but prefer the real tokenizer for correctness.
-- Chunking strategy (stable, hierarchical):
-  - Split by top-level markdown headings (H1/H2/H3) into logical sections.
-  - Within a section, split into paragraphs and then by approximate token length (e.g., 800-900 tokens per chunk depending on the model limit and overlap budget).
-  - Maintain metadata per chunk: `source` (document filename or source_url), `source_title`, `page` or `section` when available.
-- Re-chunking: when a chunk still exceeds token limit, split by character fallback (e.g., 2000 chars) and retry.
-
-Batching and upsert
-- Use batching for vector writes (see `CHUNKS_PER_BATCH` in `documents.services.embedder`).
-- Each chunk must include stable metadata such as `source_url` or `filename` so repeated embeddings can be identified and replaced.
-- Prefer vector-store upsert semantics; if unavailable, delete existing vectors for the `source` before writing the new batch.
-
-Retries and backoff
-- For RPM 429s: honor `Retry-After` header and apply short capped exponential backoff on repeated 429s.
-- For transient network errors: exponential backoff with jitter.
-- For token-limit errors: re-chunk immediately and retry without exponential backoff.
-
-Worker lifecycle (pseudocode)
-
-```py
-def worker_main():
-    if resume_after := get_config('resume_after') and now() < resume_after:
-        logger.info('Rate limit active, exiting')
-        return
-
-    doc = claim_next_pending_doc()  # atomic: set processing_by, processing_started_at
-    if not doc:
-        sleep(poll_interval)
-        continue
-
-    try:
-        markdown = load_markdown_for(doc)
-        chunks = chunk_and_measure(markdown)
-        for batch in chunk_batches(chunks):
-            try_embed_with_backoff(batch)
-        mark_document_embedded(doc)
-    except DailyQuotaError:
-        set_config('resume_after', tomorrow_midnight())
-        mark_doc_pending_unclaimed(doc)
-        exit(0)
-    except Exception:
-        mark_doc_pending_unclaimed(doc)
-        raise
+Response:
+```json
+{ "status": "queued", "task": "embed_pending_documents", "task_id": "<uuid>" }
 ```
 
-Observability and testing
-- Log embedding API responses and 429 details (including headers and error body) for debugging.
-- Record ingestion run summaries (counts, errors) in DB or as structured logs.
-- Add unit tests for chunking logic and an integration test that simulates rate-limit responses.
+Both return `202 Accepted` immediately. The actual work runs in the Celery worker service on Render.
 
-Migration suggestions
-- Add optional `processing_by` and `processing_started_at` fields to `Document` if you want visible in-progress state.
-- Add a tiny `etl_config` table (simple key/value JSONB) via a Django migration or raw SQL migration so `resume_after` and other flags are durable.
+---
 
-Operational notes
-- With one worker, simple optimistic claiming is sufficient (atomic update where `processing_by IS NULL`).
-- Keep embedding metadata stable across runs so repeated runs are idempotent.
-- Keep the extraction artifact (Markdown) stored to avoid repeated PDF parsing on retries.
+## Document state and idempotency
 
-If you'd like, I can:
-- Add the suggested Django migrations for `processing_*` fields and `etl_config`.
-- Implement the worker startup check and a minimal `etl_config` accessor in Python.
-- Add tests for chunking and token-measurement.
+State lives on `documents.Document`:
+
+| Field | Meaning |
+|-------|---------|
+| `embedded=False`, `extracted_markdown=NULL` | Not yet harvested |
+| `embedded=False`, `extracted_markdown=<text>` | Harvested, pending embed |
+| `embedded=True`, `summary=NULL` | Embedded, pending summary |
+| `embedded=True`, `summary=<text>` | Fully processed |
+| `processing_by=<worker_id>` | Currently being processed |
+
+`resume_after` lives in `ETLConfig` (key/value table). The embedding task checks it on startup and on each `DailyQuotaError`.
+
+The stages are decoupled: re-running `embed_pending_documents` after a failure is safe. Re-running `harvest_seed` for an already-embedded document is a no-op.
+
+---
+
+## Rate-limit handling (embedding stage only)
+
+Rate limit constants (free-tier Gemini embedding):
+
+- RPM: 100
+- TPM: 30,000
+- RPD: 1,000
+
+Three response classes:
+
+| Error type | Response |
+|------------|---------|
+| RPM 429 (per-minute) | Honor `Retry-After`, capped exponential backoff |
+| TPM / token-limit | Re-chunk locally, retry immediately |
+| RPD / daily quota | Set `resume_after = tomorrow_midnight`, release claim, exit worker cleanly |
+
+The harvest stage makes no embedding API calls and has no rate-limit concerns.
+
+---
+
+## Token measurement and chunking
+
+- Measure token counts before calling the embedding API using the model's tokenizer (or 3–5 chars/token approximation as fallback).
+- Chunking strategy: split by H1/H2/H3 → paragraphs → ~800-900 token chunks with overlap budget.
+- Chunk metadata: `source_url`, `source_title`, `category`, `section` (when available).
+- Re-chunking: if a chunk still exceeds token limit, split by 2,000-character fallback.
+- Batching: use `CHUNKS_PER_BATCH` from `documents.services.embedder`.
+
+---
+
+## Render deployment
+
+### Services required
+
+| Render service | Type | Command |
+|----------------|------|---------|
+| `backend` | Web Service | `gunicorn config.wsgi` (existing) |
+| `celery-worker` | Background Worker | `celery -A config.celery worker --loglevel=info --concurrency=11` |
+| `celery-beat` | Background Worker | `celery -A config.celery beat --loglevel=info` |
+| Redis | Key-Value | Render Redis add-on |
+
+`--concurrency=11` on the Celery worker allows all 11 harvest seed tasks to run in parallel. The embedding and summary tasks are single-process by design (see below) — no concurrency setting change needed there; Celery will just run one task at a time in the queue.
+
+### Concurrency note
+
+The harvest chord fires 11 tasks simultaneously — with `--concurrency=11`, each seed runs in its own worker process. If memory is a concern on the free tier, start with `--concurrency=4` and group seeds into batches of 3. The design is the same; only throughput changes.
+
+The embedding task must **not** be run with multiple workers simultaneously. Use a dedicated queue (`etl_embed`) with a single-concurrency worker if you want to be strict, or rely on the `resume_after` / `processing_by` logic to make repeated runs safe.
+
+---
+
+## celery.py (new file: `backend/src/config/celery.py`)
+
+```python
+import os
+from celery import Celery
+from celery.schedules import crontab
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+
+app = Celery("nbe_navigator")
+app.config_from_object("django.conf:settings", namespace="CELERY")
+app.autodiscover_tasks()
+
+app.conf.beat_schedule = {
+    # Stage 1: harvest + extract all seeds at midnight UTC
+    "nightly-harvest": {
+        "task": "documents.tasks.harvest_and_extract_all",
+        "schedule": crontab(hour=0, minute=0),
+    },
+    # Stage 2: embed pending docs at 1am UTC
+    "nightly-embed": {
+        "task": "documents.tasks.embed_pending_documents",
+        "schedule": crontab(hour=1, minute=0),
+    },
+}
+app.conf.timezone = "UTC"
+```
+
+---
+
+## settings.py additions
+
+```python
+# Celery
+CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = "UTC"
+```
+
+---
+
+## Updated tasks.py structure
+
+```python
+# documents/tasks.py
+
+from celery import shared_task, chord
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=60)
+def harvest_seed(self, seed_category: str):
+    """Download PDFs and extract Markdown for one seed category."""
+    ...
+
+@shared_task
+def harvest_and_extract_all():
+    """Chord: run harvest_seed for all PDF_HARVEST_SEEDS in parallel."""
+    tasks = [harvest_seed.s(seed.category) for seed in PDF_HARVEST_SEEDS]
+    chord(tasks)(on_harvest_complete.s())
+
+@shared_task
+def on_harvest_complete(results):
+    """No-op chord callback; logs aggregate result."""
+    ...
+
+@shared_task
+def embed_pending_documents():
+    """Single-worker sequential embed loop. Chains summarize on finish."""
+    ...
+    summarize_embedded_documents.delay()
+
+@shared_task
+def summarize_embedded_documents():
+    """Single-worker sequential summarize loop."""
+    ...
+```
+
+---
+
+## Observability
+
+- Each task logs start/finish with counts and errors.
+- `harvest_seed` logs per-seed: pages visited, PDFs found, documents created, extraction failures.
+- `embed_pending_documents` logs per-document: chunks embedded, retries, rate-limit events.
+- `resume_after` changes are logged at `INFO` level with the target timestamp.
+- Ingestion run summaries are stored in Postgres or emitted as structured logs for Render's log drain.
+
+---
+
+## Migration suggestions
+
+If not already applied:
+- `processing_by = CharField(max_length=64, null=True, blank=True)` on `Document`
+- `processing_started_at = DateTimeField(null=True, blank=True)` on `Document`
+- `ETLConfig` key/value table (already in `etl_config.py`)
+
+No schema changes are needed for the Celery migration itself. Redis is a new external dependency.
