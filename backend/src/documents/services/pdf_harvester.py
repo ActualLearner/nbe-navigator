@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -17,7 +18,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 30
 INTER_REQUEST_DELAY = 1.5
-PDF_TEMP_PATH = Path("/tmp/nbe_pdf_temp.pdf")
 UPLOAD_PATH_RE = re.compile(r"/uploads/(?P<year>\d{4})/(?P<month>\d{2})/")
 
 # NBE website sometimes uses /files/<slug>/ detail pages
@@ -208,6 +208,11 @@ def pdf_from_detail_page(
 
     return None
 
+def _worker_pdf_path() -> Path:
+    """One fixed temp path per worker process. Collisions between workers
+    are impossible; a leftover file from a prior crash will raise on open."""
+    return Path(f"/tmp/nbe_pdf_worker_{os.getpid()}.pdf")
+
 
 def download_pdf_to_file(
     pdf_url: str,
@@ -219,7 +224,13 @@ def download_pdf_to_file(
     total: int | None = None,
 ) -> Path:
     http = session or build_requests_session()
-    PDF_TEMP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    pdf_path = _worker_pdf_path()
+
+    if pdf_path.exists():
+        raise RuntimeError(
+            f"Temp PDF {pdf_path} already exists — previous download was not "
+            f"cleaned up. Check for extraction errors on this worker."
+        )
 
     try:
         with http.get(pdf_url, timeout=timeout, stream=True) as response:
@@ -230,7 +241,7 @@ def download_pdf_to_file(
             logger.info("Downloading %s (%s, current RAM: %s)", progress, expected_size, format_system_memory_usage())
 
             written = 0
-            with PDF_TEMP_PATH.open("wb") as handle:
+            with pdf_path.open("wb") as handle:
                 for chunk in response.iter_content(chunk_size=1024 * 64):
                     if chunk:
                         handle.write(chunk)
@@ -239,17 +250,16 @@ def download_pdf_to_file(
                 "Downloaded %s (%s written) to %s",
                 progress,
                 format_bytes(written),
-                PDF_TEMP_PATH,
+                pdf_path,
             )
     except Exception:
         try:
-            PDF_TEMP_PATH.unlink()
+            pdf_path.unlink()
         except FileNotFoundError:
             pass
         raise
 
-    return PDF_TEMP_PATH
-
+    return pdf_path
 
 def register_document(pdf: DiscoveredPdf) -> tuple[Document, bool]:
     """

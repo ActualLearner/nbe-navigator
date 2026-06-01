@@ -12,11 +12,11 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
 
 app.conf.beat_schedule = {
-    "harvest-and-extract-all": {
-        "task": "documents.harvest_and_extract_all",
+    "harvest-and-extract-nightly": {
+        "task": "documents.harvest_and_extract_only",
         "schedule": crontab(minute=0, hour=0),
     },
-    "embed-pending-documents": {
+    "embed-pending-nightly": {
         "task": "documents.embed_pending_documents",
         "schedule": crontab(minute=0, hour=1),
     },

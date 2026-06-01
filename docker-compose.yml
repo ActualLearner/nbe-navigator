@@ -1,4 +1,11 @@
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: nbe_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
   postgres:
     image: pgvector/pgvector:pg16
     container_name: nbe_postgres
@@ -17,6 +24,66 @@ services:
       timeout: 5s
       retries: 5
 
+  celery-worker-harvest:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/src:/app/src
+    depends_on:
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      DEBUG: "True"
+      DATABASE_URL: postgresql://nbe_user:nbe_password@postgres:5432/nbe_db
+      CELERY_BROKER_URL: redis://redis:6379/0
+      SYNC_SECRET: dev-sync-secret
+    command: ["celery", "-A", "config.celery", "worker", "--loglevel=info", "--concurrency=4", "-Q", "harvest", "--app-dir", "src"]
+
+  celery-worker-embed:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/src:/app/src
+    depends_on:
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    environment:
+      DEBUG: "True"
+      DATABASE_URL: postgresql://nbe_user:nbe_password@postgres:5432/nbe_db
+      CELERY_BROKER_URL: redis://redis:6379/0
+      SYNC_SECRET: dev-sync-secret
+    command: ["celery", "-A", "config.celery", "worker", "--loglevel=info", "--concurrency=1", "-Q", "embed", "--app-dir", "src"]
+
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/src:/app/src
+    depends_on:
+      - redis
+      - postgres
+    environment:
+      DEBUG: "True"
+      DATABASE_URL: postgresql://nbe_user:nbe_password@postgres:5432/nbe_db
+      CELERY_BROKER_URL: redis://redis:6379/0
+    command: ["celery", "-A", "config.celery", "beat", "--loglevel=info", "--app-dir", "src"]
+
   backend:
     build:
       context: ./backend
@@ -27,6 +94,8 @@ services:
     volumes:
       - ./backend/src:/app/src
     depends_on:
+      redis:
+        condition: service_started
       postgres:
         condition: service_healthy
     container_name: nbe_backend
@@ -37,6 +106,7 @@ services:
       ALLOWED_HOSTS: localhost,127.0.0.1,backend
       CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       DATABASE_URL: postgresql://nbe_user:nbe_password@postgres:5432/nbe_db
+      CELERY_BROKER_URL: redis://redis:6379/0
       SYNC_SECRET: dev-sync-secret
     command: ["uvicorn", "config.asgi:application", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
