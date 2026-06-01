@@ -1,8 +1,8 @@
 import logging
 
 import jwt
-from jwt import PyJWKClient
 from django.conf import settings
+from jwt import PyJWKClient
 from rest_framework import authentication
 from rest_framework.exceptions import AuthenticationFailed
 

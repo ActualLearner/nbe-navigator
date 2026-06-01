@@ -27,8 +27,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         from documents.scraper_config import PDF_HARVEST_SEEDS
         from documents.services.etl import (
-            harvest_and_extract_seed,
             embed_pending_documents,
+            harvest_and_extract_seed,
             summarize_embedded_documents,
         )
 

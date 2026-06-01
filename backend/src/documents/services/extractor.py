@@ -18,7 +18,6 @@ from pathlib import Path
 import fitz
 from pymupdf4llm.helpers import pymupdf_rag
 
-
 MULTISPACE_RE = re.compile(r"[ \t]{2,}")
 MULTIBLANK_RE = re.compile(r"\n{3,}")
 PAGE_SEPARATOR_RE = re.compile(r"^--- end of page=\d+ ---$", re.IGNORECASE)
@@ -49,9 +48,6 @@ def _basic_clean_line(line: str) -> str:
     line = line.replace("\ufffd", "")
     line = WHITESPACE_RE.sub(" ", line)
     return line.strip()
-
-
-
 
 
 def _clean_block(text: str) -> list[str]:

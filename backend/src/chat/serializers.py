@@ -4,7 +4,6 @@ from rest_framework import serializers
 
 from .models import CHAT_MESSAGE_MAX_LENGTH, ChatMessage, ChatSession
 
-
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 

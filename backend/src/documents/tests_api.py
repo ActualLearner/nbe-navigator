@@ -1,12 +1,10 @@
-import uuid
 import json
+import uuid
 from unittest.mock import patch
 
 from django.conf import settings
-from django.test import RequestFactory
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
-
 from users.models import User
 
 from .models import Document
@@ -16,7 +14,9 @@ from .views import DocumentDetailView, DocumentIndexView
 class DocumentIndexApiTests(TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
-        self.user = User.objects.create(supabase_id=uuid.uuid4(), email="tester@example.com")
+        self.user = User.objects.create(
+            supabase_id=uuid.uuid4(), email="tester@example.com"
+        )
 
         Document.objects.create(
             filename="alpha.pdf",
@@ -56,7 +56,9 @@ class DocumentIndexApiTests(TestCase):
 
     def test_detail_can_include_markdown(self):
         document = Document.objects.first()
-        request = self.factory.get(f"/api/documents/{document.pk}/", {"include_markdown": "true"})
+        request = self.factory.get(
+            f"/api/documents/{document.pk}/", {"include_markdown": "true"}
+        )
         force_authenticate(request, user=self.user)
 
         response = DocumentDetailView.as_view()(request, pk=document.pk)

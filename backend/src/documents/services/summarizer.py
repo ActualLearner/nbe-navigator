@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from langchain_groq import ChatGroq
+
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_groq import ChatGroq
 
 logger = logging.getLogger(__name__)
 
@@ -60,13 +61,21 @@ async def generate_summary(markdown: str) -> str | None:
     for attempt in range(MAX_RETRIES):
         try:
             result = await asyncio.to_thread(chain.invoke, {"text": markdown})
-            summary = result.content.strip() if hasattr(result, "content") else str(result).strip()
+            summary = (
+                result.content.strip()
+                if hasattr(result, "content")
+                else str(result).strip()
+            )
 
             # Empty string prevention
             if not summary:
-                logger.warning("LLM returned empty summary, attempt %d/%d", attempt + 1, MAX_RETRIES)
+                logger.warning(
+                    "LLM returned empty summary, attempt %d/%d",
+                    attempt + 1,
+                    MAX_RETRIES,
+                )
                 if attempt < MAX_RETRIES - 1:
-                    backoff = RETRY_BACKOFF_BASE * (2 ** attempt)
+                    backoff = RETRY_BACKOFF_BASE * (2**attempt)
                     await asyncio.sleep(backoff)
                     continue
                 return None
@@ -75,12 +84,20 @@ async def generate_summary(markdown: str) -> str | None:
             return summary
 
         except Exception as exc:
-            logger.warning("Summary generation failed on attempt %d/%d: %s", attempt + 1, MAX_RETRIES, exc)
+            logger.warning(
+                "Summary generation failed on attempt %d/%d: %s",
+                attempt + 1,
+                MAX_RETRIES,
+                exc,
+            )
             if attempt < MAX_RETRIES - 1:
-                backoff = RETRY_BACKOFF_BASE * (2 ** attempt)
+                backoff = RETRY_BACKOFF_BASE * (2**attempt)
                 await asyncio.sleep(backoff)
             else:
-                logger.error("Summary generation exhausted retries for markdown: %s", markdown[:100])
+                logger.error(
+                    "Summary generation exhausted retries for markdown: %s",
+                    markdown[:100],
+                )
                 return None
 
     return None
