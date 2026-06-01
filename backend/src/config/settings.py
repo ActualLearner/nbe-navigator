@@ -115,6 +115,13 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_TASK_ROUTES = {
+    "documents.harvest_seed": {"queue": "harvest"},
+    "documents.harvest_and_extract_only": {"queue": "harvest"},
+    "documents.embed_pending_documents": {"queue": "embed"},
+    "documents.summarize_embedded_documents": {"queue": "embed"},
+}
+CELERY_TASK_DEFAULT_QUEUE = "harvest"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

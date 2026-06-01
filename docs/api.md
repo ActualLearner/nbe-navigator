@@ -24,23 +24,33 @@ Notes on status:
 - Description: Django admin interface (not a JSON API).
 - Status: Completed
 
-### Sync (ETL) endpoints
+### ETL / Sync endpoints
 These endpoints are protected by a pre-shared secret passed in the `X-Sync-Secret` header. The secret must be set in the runtime settings as `SYNC_SECRET`.
+
+- URL: `POST /api/etl/harvest/`
+  - Auth: X-Sync-Secret header required
+  - Description: Queue the parallel harvest chord. Each PDF seed runs as its own Celery task and the callback queues embedding/summarization.
+  - Status: Needs config (implemented; requires `SYNC_SECRET` and Redis)
+
+- URL: `POST /api/etl/embed/`
+  - Auth: X-Sync-Secret header required
+  - Description: Queue the embedding worker. It processes harvested documents with extracted markdown and then triggers summarization.
+  - Status: Needs config (implemented; requires `SYNC_SECRET` and Redis)
 
 - URL: `POST /api/sync/`
   - Auth: X-Sync-Secret header required
-  - Description: Trigger a full ETL run (harvest → extract → chunk → embed → summarize). Runs in a background thread and returns `202`.
-  - Status: Needs config (implemented; requires `SYNC_SECRET` to be set)
+  - Description: Compatibility alias for the older full ETL flow. Queues the full sync task.
+  - Status: Needs config (implemented; requires `SYNC_SECRET` and Redis)
 
 - URL: `POST /api/sync/extract/`
   - Auth: X-Sync-Secret header required
-  - Description: Trigger harvest → download → extract only (persists extracted markdown for later embedding). Runs in background and returns `202`.
-  - Status: Needs config (implemented; requires `SYNC_SECRET`)
+  - Description: Compatibility alias for extract-only harvesting. Queues the parallel harvest/extract group without embedding.
+  - Status: Needs config (implemented; requires `SYNC_SECRET` and Redis)
 
 - URL: `POST /api/sync/reembed/`
   - Auth: X-Sync-Secret header required
-  - Description: Trigger re-embed worker to embed any pending documents. Runs in background and returns `202`.
-  - Status: Needs config (implemented; requires `SYNC_SECRET`)
+  - Description: Compatibility alias for the embedding worker. Queues pending-document embedding and summarization.
+  - Status: Needs config (implemented; requires `SYNC_SECRET` and Redis)
 
 ### Chat API (sessions & messages)
 Base path: `/api/` (the chat app is included under this path). All chat endpoints require authentication via Supabase JWT.
@@ -82,7 +92,7 @@ Base path: `/api/` (the chat app is included under this path). All chat endpoint
 
 ## Notes and Dependencies
 - Authentication: The project uses Supabase JWTs. Ensure `SUPABASE_URL` (and related secrets) are configured in settings for auth to work.
-- ETL Sync endpoints: Require `SYNC_SECRET` in `config.settings` (or environment) to be callable; without it, they return `503 Sync not configured.`.
+- ETL endpoints: Require `SYNC_SECRET` in `config.settings` (or environment) and Redis/Celery to be available; without it, they return `503 Sync not configured.`.
 - RAG / Chat endpoint: While the endpoint is implemented, it depends on working embedding and LLM services (Google Gemini embeddings or other configured embeddings, and Groq LLM). If these credentials are not configured, calls will fail with 503 / internal errors.
 - Management commands: several document ingestion and vector-store initialization tasks are available as Django management commands (e.g., `ingest_docs`, `init_vector_store`, `refresh_html_documents`) — these are CLI utilities rather than HTTP endpoints. See `src/documents/management/commands/`.
 

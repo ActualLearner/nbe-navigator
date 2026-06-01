@@ -46,5 +46,4 @@ uvicorn[standard]>=0.29
 # Utilities
 httpx>=0.25
 pydantic>=2.0
-celery[redis]>=5.3
 redis>=5.0
