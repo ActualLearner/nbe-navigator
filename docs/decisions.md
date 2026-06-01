@@ -12,7 +12,9 @@ Reason: It has an Ethiopian financial ring and fits a product focused on navigat
 
 Decision: The document index lists downloadable files from `nbe.gov.et`, not arbitrary HTML pages.
 
-Reason: The PRD requires users to browse and open direct official file/download links. HTML pages may still support chat answers when they contain useful NBE organizational information, but they do not belong in the document index.
+Reason: The PRD requires users to browse and open direct official file/download
+links. HTML pages are outside the current MVP; if added later for chat answers,
+they still should not belong in the document index.
 
 ## 3. Document Metadata Source of Truth
 
@@ -66,7 +68,9 @@ Decision: Store a short summary on the document metadata record.
 
 Reason: Short summaries improve document index/detail usability. Longer summaries should be generated on demand in chat.
 
-Timing: Summary generation runs in the same scheduled worker process as document embedding, in a second stage after all documents have been marked embedded (Stage 1: embed pending docs; Stage 2: summarize newly-embedded docs). This amortizes worker startup and avoids idle waiting between stages.
+Timing: Summary generation is Stage 3 of `sync_nbe_docs`, after harvest/extract
+and embedding. The nightly job first embeds pending Markdown-backed documents,
+then summarizes embedded documents that still have `summary=NULL`.
 
 Fields: 
 - `extracted_markdown = models.TextField(blank=True, null=True)` — extracted text from PDF, may be minimal or missing
@@ -78,7 +82,11 @@ Empty-string prevention: The summarizer service never writes empty strings to `s
 
 Query pattern: Use `Document.objects.filter(summary__isnull=True)` to find documents pending summary generation.
 
-Retries: Summary generation retries are small in scope (3–5 attempts per document, exponential backoff). Failures are logged but non-blocking; a document is indexed if extraction and embedding succeed even if summary generation fails. This ensures users can search and find content while summaries are being retried asynchronously across worker runs.
+Retries: Summary generation retries are small in scope (3–5 attempts per
+document, exponential backoff). Failures are logged but non-blocking; a document
+is indexed if extraction and embedding succeed even if summary generation fails.
+This ensures users can search and find content while summaries are retried by a
+later scheduled run.
 
 ## 9. Question Routing
 
@@ -88,8 +96,27 @@ Reason: The product needs predictable routing between metadata queries, semantic
 
 If an agent is introduced later, it should be limited to narrow tools such as semantic retrieval and structured document lookup.
 
-## 10. Deployment
+## 10. ETL Orchestration
 
-Decision: Deployment and hosting options are also undecided.
+Decision: Run production ETL as a synchronous Django management command from
+GitHub Actions.
 
-Reason: The architecture conversation is currently focused on product capability, data shape, semantic search, RAG, and ETL boundaries.
+Reason: The MVP needs nightly refreshes, not a general background job platform.
+GitHub Actions gives the project a free scheduled runner, a six-hour public-repo
+budget, secret injection, logs, and manual dispatch without adding Redis,
+Celery, or a worker service.
+
+Consequence: `python manage.py sync_nbe_docs` is the canonical ETL entry point.
+The HTTP ETL endpoints remain for manual one-off operations only.
+
+## 11. Fixed Temp PDF Path
+
+Decision: Download PDFs to `/tmp/nbe_pdf.pdf` and process one PDF at a time.
+
+Reason: GitHub Actions runners have limited memory, and the app does not need to
+retain original PDFs. A single fixed path makes accidental parallelism visible
+and keeps cleanup simple.
+
+Consequence: `harvest_pdf_seed` only discovers/registers PDF metadata.
+`harvest_and_extract_seed` owns download, extraction, deletion, and Markdown
+persistence in a tight per-document loop.

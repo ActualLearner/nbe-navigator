@@ -6,7 +6,7 @@ This document describes how Birr-AI should be built to satisfy the product requi
 
 The product has two main surfaces:
 
-- A conversational document navigator for asking questions about NBE files, NBE web-page information, and the document collection.
+- A conversational document navigator for asking questions about NBE files and the document collection.
 - A document index for browsing, searching, filtering, sorting, and opening direct download links to files hosted on the NBE website.
 
 The architecture should support both experiences without treating the product as "just RAG." Chat must be able to answer content questions, document-availability questions, and collection-level questions such as document counts by date or category.
@@ -14,7 +14,7 @@ The architecture should support both experiences without treating the product as
 ## 2. Architecture Principles
 
 - Keep the official NBE source visible. The product should help users reach original documents, not replace them.
-- Separate file index data from web-page knowledge. Only downloadable files appear in the document index; HTML pages may support chat answers but should never appear as document-index entries.
+- Keep the document index scoped to downloadable files. HTML-page ingestion is out of scope for the current implementation.
 - Prefer explicit metadata for navigation questions. Counts, date filters, categories, and availability checks should use structured data where possible.
 - Use retrieval for document understanding, not for every question. Some chat questions should query structured document records instead of vector search.
 - Keep the MVP operationally simple. Add infrastructure only when it clearly improves reliability or product quality.
@@ -36,16 +36,15 @@ Backend API
   |-- Chat Orchestrator
   |-- Document Search API
   |-- Document Detail API
-  |-- Source/Ingestion Jobs
+  |-- ETL Management Command
+  |-- Manual ETL Trigger Endpoints
   |
   v
 PostgreSQL
   |-- Users and sessions
   |-- File document metadata and summaries
-  |-- HTML knowledge metadata
   |-- Optional extracted Markdown
   |-- LangChain/pgvector chunks and embeddings
-  |-- Ingestion run records
 ```
 
 External services:
@@ -53,6 +52,7 @@ External services:
 - `nbe.gov.et` for source pages and downloadable files.
 - LLM provider for answer generation.
 - Embedding provider for semantic retrieval.
+- GitHub Actions for the nightly ETL schedule.
 - Optional hosting, logging, analytics, and error monitoring providers.
 
 ## 4. Frontend
@@ -81,7 +81,7 @@ Recommended MVP approach:
 
 - Django + Django REST Framework.
 - PostgreSQL as the primary database.
-- Background jobs for ingestion and refresh work.
+- A synchronous management command for ingestion and refresh work.
 - A chat orchestration service that can choose between structured document queries and retrieval-based answers.
 
 Backend responsibilities:
@@ -90,10 +90,10 @@ Backend responsibilities:
 - Expose document index/search APIs.
 - Expose document detail APIs.
 - Store source metadata.
-- Run ingestion jobs.
+- Run ingestion from `manage.py sync_nbe_docs` and protected manual triggers.
 - Extract and prepare document content for search/chat.
 - Generate answers with source references.
-- Track sync status, failures, and operational events.
+- Log sync counts, failures, and operational events.
 - Keep document-index data separate from vector retrieval data.
 
 ## 6. Data Sources
@@ -123,14 +123,9 @@ User-facing index records should include only downloadable file entries, and eac
 
 ### 6.2 HTML Knowledge Sources
 
-HTML pages should be used for chat answers when they contain useful NBE information, such as:
-
-- Branch locations.
-- Board members.
-- Organizational information.
-- Informational pages that do not map to downloadable files.
-
-HTML pages should never appear as document-index entries. Only direct downloadable files belong in the index.
+HTML-page ingestion is not implemented in the current MVP. If it is added later,
+HTML pages should remain separate from the document index. Only direct
+downloadable files belong in the index.
 
 ## 7. Database
 
@@ -167,7 +162,7 @@ Current storage decisions:
 This section is intentionally conceptual. Exact fields belong in the data model document once created.
 
 - **File Document**: A downloadable file hosted by NBE and shown in the document index. It stores metadata such as title, category, publication date, file type, file size, source links, and short summary.
-- **HTML Knowledge Page**: An NBE web page used for chat answers but not shown as a document-index row.
+- **HTML Knowledge Page**: Future concept for an NBE web page used for chat answers but not shown as a document-index row.
 - **Category**: A manually selected grouping based on the NBE website structure.
 - **Source Page**: The page where a file link or information was discovered.
 - **Publication Date**: The user-facing date used for recent filters and sorting.
@@ -288,7 +283,8 @@ Potential search approach:
 
 ## 11. Ingestion and Refresh
 
-The ETL design is documented in `docs/etl.md` and follows an at-least-once delivery model (see that document for full details). This section defines the architectural boundary.
+The ETL design is documented in `docs/etl.md`. This section defines the
+architectural boundary.
 
 Ingestion responsibilities:
 
@@ -299,34 +295,37 @@ Ingestion responsibilities:
 - Capture source/download URLs.
 - Extract text from downloadable files for chat.
 - Convert extracted text to Markdown and store the Markdown as a durable document artifact.
-- Extract selected HTML pages for chat knowledge.
 - Avoid duplicate file records.
-- Detect changed sources when possible.
 - Create/update vector chunks through LangChain/pgvector.
-- Generate a short summary as a separate retryable step after one document has been processed.
+- Generate short summaries after embedding succeeds.
 - Record failures for retry and debugging.
 
 The ingestion process should be safe to run repeatedly.
 
-Processing should be document-oriented: finish the download, extraction, vector indexing, and summary attempt for one file before moving to the next file. Summary generation should not block the document from appearing in the index if the source metadata and download link are available.
+Processing is stage-oriented and synchronous:
+
+1. Harvest all configured NBE seed pages and extract Markdown from PDFs.
+2. Embed all documents that have Markdown but are not embedded.
+3. Summarize all embedded documents that do not yet have summaries.
+
+The harvest/extract stage is document-oriented inside the stage: download one
+PDF to `/tmp/nbe_pdf.pdf`, extract Markdown, delete the temp PDF, then move to
+the next PDF. Embedding and summarization operate from persisted database state,
+so daily quota stops do not require re-downloading already-extracted documents.
 
 ## 12. Background Jobs
 
 The MVP needs a reliable way to run ingestion outside normal web requests.
 
-Options:
+Implemented MVP approach:
 
-- Management command only: simplest for local development and manual production refresh.
-- Scheduled job from hosting provider: simple hosted refresh without operating a queue.
-- Celery + Redis: more robust for retries, progress, and background processing, but adds infrastructure.
-- Lightweight Django-compatible job runner: possible middle ground.
-
-Initial recommendation:
-
-- Use management commands for development.
-- Use a hosted scheduled job or a lightweight worker process for MVP production.
-- Run a single dedicated ETL worker process in production (API key limits): design for one worker and at-least-once semantics; add simple `processing` markers or a small config lock to avoid accidental concurrent runs.
-- Move to Celery or a richer job system only if ingestion duration, retries, or concurrency become painful.
+- Use `python manage.py sync_nbe_docs` as the canonical ingestion entry point.
+- Run it nightly from GitHub Actions on the free public-repo runner.
+- Keep `/api/etl/harvest/` and `/api/etl/embed/` as protected manual one-off
+  triggers.
+- Do not run Celery, Redis, a broker, or a persistent worker for MVP.
+- Move to a richer job system only if GitHub Actions duration, retry needs, or
+  observability become painful.
 
 ## 13. Observability and Analytics
 
@@ -370,12 +369,11 @@ Recommended docs:
 - `docs/etl.md`: source discovery, extraction, refresh, retries, and indexing.
 - `docs/api.md`: backend API contracts.
 - `docs/decisions.md`: lightweight architecture/product decision log.
-- `docs/roadmap.md`: delivery phases and sequencing.
+- `docs/adr/`: focused architecture decision records.
 
 ## 16. Open Architecture Decisions
 
 - Exact NBE categories to ingest for v1.
-- Background job mechanism.
 - Search implementation for the document index.
 - Analytics/error-monitoring tooling.
 - Whether document detail is included in the first build or follows the index MVP.

@@ -1,39 +1,73 @@
-# ADR 0001 — ETL: Rate limits and delivery semantics
+# ADR 0001 — ETL Rate Limits And Delivery Semantics
 
 Status: Accepted
 
-Context
-- The ETL pipeline harvests downloadable files (PDFs) from `nbe.gov.et`, extracts text to Markdown, chunks, and writes embeddings to a Postgres-backed vector store via LangChain/pgvector.
-- The embedding provider enforces rate limits (requests/minute, tokens/minute, daily quotas). We intend to run a single ETL worker in production due to limited API keys.
+## Context
 
-Decision
-- Adopt at-least-once delivery semantics for ETL processing.
-- Run a single dedicated ETL worker process in production.
-- Persist a small config flag `resume_after` in a durable `etl_config` key/value table to record daily-quota pauses; worker checks `resume_after` on startup and exits if the ramp-down is active.
+The ETL pipeline harvests downloadable PDFs from `nbe.gov.et`, extracts Markdown
+with `pymupdf4llm`, embeds chunks through Gemini, and writes vectors to the
+Postgres pgvector store through LangChain.
 
-Rationale
-- Exactly-once semantics require distributed transactional coordination across database writes and external API calls. Embedding calls cannot be included in a DB transaction, and achieving true exactly-once would add complexity disproportionate to our single-worker constraints.
-- At-least-once with idempotent writes is simpler, easier to reason about, and fits the current codebase (unique `source_url`, `embedded` flag, LangChain upsert patterns).
-- A single worker reduces concurrent write concerns; pairing that with optional `processing_by`/`processing_started_at` fields makes claim visibility and crash recovery straightforward.
+The embedding provider enforces request, token, and daily quotas. The MVP runs
+on GitHub Actions free tier and should avoid extra infrastructure.
 
-Consequences
-- The system may process a document multiple times (retries or worker restarts). To make this safe we must:
-  - Use `source_url` as the stable dedupe key.
-  - Include stable `source` metadata on chunks so repeated upserts replace previous vectors.
-  - Persist extracted Markdown so extraction is not repeated unnecessarily.
-  - Implement `resume_after` semantics for daily-quota (RPD) handling.
+## Decision
 
-Operational notes
-- On encountering a `daily-quota` 429 from the embedding provider, the worker should:
-  1. Mark the current document back to `pending` (clear `processing_by`).
-  2. Set `etl_config['resume_after'] = tomorrow_midnight` and exit cleanly.
-- For RPM 429s, honor `Retry-After` headers and use short capped exponential backoff.
-- For TPM/token-limit errors, re-chunk locally and retry — do not treat these as terminal failures.
+- Use at-least-once delivery semantics.
+- Run ETL as one synchronous Django management command:
+  `python manage.py sync_nbe_docs`.
+- Run the command nightly from GitHub Actions.
+- Do not use Celery, Redis, a broker, or persistent worker services for MVP.
+- Persist stage handoff state on `Document`:
+  - `extracted_markdown` means harvest/extraction completed.
+  - `embedded=True` means vector indexing completed.
+  - `summary IS NOT NULL` means summary generation completed.
+- Stop the embedding stage cleanly on `DailyQuotaError`; let the next scheduled
+  run resume from the same persisted Markdown rows.
 
-Alternatives considered
-- Exactly-once via distributed locks and two-phase commit: rejected for complexity and fragility given external API calls.
-- Stateless worker with no `processing` visibility: acceptable for single-worker but harder to detect stuck processing after crashes; we keep `processing_*` fields optional.
+## Rationale
 
-Related documents
+Exactly-once semantics would require coordination across database writes,
+downloaded files, vector-store writes, and external API calls. That complexity
+is not justified for a single nightly process.
+
+At-least-once processing is enough because:
+
+- `source_url` is unique and deduplicates NBE documents.
+- PDFs are temporary and deleted after extraction.
+- Extracted Markdown is durable, so embed retries do not require another
+  download.
+- Embedding only selects documents with Markdown and `embedded=False`.
+- Summary generation only selects embedded documents with `summary=NULL`.
+
+## Consequences
+
+- A document may be retried after failures, but retries are safe.
+- Daily quota exhaustion may leave some documents with Markdown but
+  `embedded=False`; those are picked up by the next run.
+- The system gives up fine-grained job progress and distributed retries in
+  exchange for a smaller operational surface.
+- If ETL duration, retry control, or observability become painful, the project
+  can revisit a queue-backed design later.
+
+## Operational Notes
+
+- Stage 1 downloads one PDF at a time to `/tmp/nbe_pdf.pdf`.
+- The temp PDF is deleted in a `finally` block after extraction.
+- Stage 2 runs sequentially and backs off on transient embedding rate limits.
+- Stage 3 retries LLM summary calls locally and leaves `summary=NULL` on
+  failure.
+
+## Alternatives Considered
+
+- Exactly-once via locks and two-phase coordination: rejected as too complex for
+  external API calls.
+- Celery + Redis: rejected for MVP because GitHub Actions covers the scheduling
+  need without a broker or worker.
+- Parallel harvest workers: rejected for MVP because the fixed temp PDF and
+  free-tier memory goals favor one-file-at-a-time extraction.
+
+## Related Documents
+
 - `docs/etl.md`
 - `docs/architecture.md`

@@ -24,7 +24,7 @@ Common user problems include:
 - Getting a direct download link without hunting through the NBE website.
 - Asking document-level questions in plain language.
 - Asking collection-level questions such as how many documents were released in a time period or which categories changed recently.
-- Asking about NBE organizational information that may live on web pages rather than downloadable files.
+- Asking about NBE organizational information that may later be added from web pages rather than downloadable files.
 - Understanding dense regulatory language without losing access to the source material.
 
 The current experience for users is fragmented. Search, browsing, reading, and sense-making happen in separate places. Birr-AI should bring those tasks into one focused product.
@@ -84,7 +84,7 @@ Examples:
 Expected behavior:
 
 - Answer questions using the available document collection.
-- Use relevant NBE web-page information for chat answers when it helps answer organizational or informational questions.
+- Use relevant NBE web-page information in a future expansion when it helps answer organizational or informational questions.
 - Support follow-up questions that refer to previous context.
 - Handle both content questions and collection/navigation questions.
 - Confirm whether matching documents exist in the collection.
@@ -95,7 +95,7 @@ Expected behavior:
 
 ### 5.2 Document Index
 
-Users can browse downloadable NBE files on a dedicated page. The index should point users to official file download links on the NBE website. HTML pages may help answer chat questions, but they should never appear as document-index entries. Only direct download links belong in the index.
+Users can browse downloadable NBE files on a dedicated page. The index should point users to official file download links on the NBE website. HTML pages are outside the current MVP and should never appear as document-index entries if added later. Only direct download links belong in the index.
 
 Expected capabilities:
 

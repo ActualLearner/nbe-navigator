@@ -20,7 +20,7 @@ POST /api/chat/
 { "session_id": 1, "message": "What is the minimum capital requirement for a payment institution?" }
 ```
 
-**Status:** Work in progress — core RAG pipeline is functional. Automated document crawling and multi-tenancy are planned.
+**Status:** Work in progress — core RAG pipeline, document index, and nightly synchronous ETL are implemented. Multi-tenancy is planned.
 
 ---
 
@@ -79,18 +79,16 @@ The root Compose stack starts PostgreSQL with pgvector, the Django API, and the 
 
 ### 3. Ingest documents
 
-Place NBE PDF files in `backend/data/pdfs/`, then run:
+Run the same synchronous ETL command used by the nightly GitHub Actions workflow:
 
 ```bash
-# Extract PDFs → Markdown
-docker compose exec backend python src/manage.py shell -c "
-from documents.services.extractor import extract_all
-extract_all()
-"
-
-# Embed and load into pgvector
-docker compose exec backend python src/manage.py ingest_docs
+docker compose exec backend python src/manage.py sync_nbe_docs
 ```
+
+The command harvests the configured NBE seed pages, registers new documents,
+downloads and extracts one PDF at a time using `/tmp/nbe_pdf.pdf`, embeds
+documents that already have Markdown, and generates summaries for embedded
+documents.
 
 ### 4. Query the API
 
@@ -109,15 +107,13 @@ backend/
 ├── src/
 │   ├── chat/                        # Chat session & message models, RAG view
 │   │   └── services/rag_chain.py    # Core RAG chain (history-aware retriever)
-│   ├── documents/                   # Document & VectorChunk models
-│   │   ├── services/extractor.py    # pymupdf4llm → Markdown ETL + cleanup
-│   │   ├── services/embedder.py     # Chunk → Gemini embedding → pgvector
-│   │   └── management/commands/ingest_docs.py
+│   ├── documents/                   # Document model, ETL services, API views
+│   │   ├── services/pdf_harvester.py # NBE seed scraping and PDF discovery
+│   │   ├── services/extractor.py     # pymupdf4llm → Markdown extraction
+│   │   ├── services/embedder.py      # Markdown chunks → Gemini → pgvector
+│   │   └── management/commands/sync_nbe_docs.py
 │   ├── core/                        # Shared singletons (vector store, DB pool)
 │   └── config/                      # Django settings, URLs, WSGI
-├── data/
-│   ├── pdfs/                        # Raw NBE directive PDFs go here
-│   └── extracted/                   # Auto-generated Markdown files
 ├── Dockerfile
 └── .env.example
 frontend/
@@ -128,13 +124,12 @@ docker-compose.yml                   # Local full-stack dev
 docker-compose.prod.yml              # Production-style backend + frontend
 docs/
 ├── prd.md                           # Product Requirements Document (PRD)
-├── architecture.md                  # Architecture overview + diagrams
-├── ADRS.md                          # Architecture Decision Records
-└── diagrams/
-    ├── system-overview.md           # C4 context diagram
-    ├── etl-pipeline.md              # ETL flow diagram
-    ├── rag-query-pipeline.md        # RAG sequence diagram
-    └── data-model.md                # ER diagram
+├── architecture.md                  # Architecture overview
+├── etl.md                           # Nightly synchronous ETL design
+├── api.md                           # Implemented backend API surface
+├── data-model.md                    # Django model and vector table summary
+├── decisions.md                     # Decision log
+└── adr/                             # Architecture Decision Records
 ```
 
 ---
@@ -147,14 +142,19 @@ docs/
 - pgvector-backed RAG with session memory
 - History-aware retriever (resolves pronouns in follow-up questions)
 - Free AI stack: Groq LLM + Google Gemini embeddings
+- Searchable document index and document detail API
 
-### 🔜 Phase 2 — Automated ETL / Document Sync
+### ✅ Phase 2 — Automated ETL / Document Sync
 
-Scheduled Django worker/hosted job that scrapes the NBE directives page nightly, diffs against the existing `Document` table, and ingests only new PDFs. The sync path now runs in a single worker process with idempotent retries, and `manage.py sync_nbe_docs` remains available for on-demand syncs. See [`docs/architecture.md`](docs/architecture.md#11-ingestion-and-refresh) and [`docs/etl.md`](docs/etl.md).
+GitHub Actions runs nightly and calls `manage.py sync_nbe_docs`. The sync path
+is single-process and synchronous: harvest, embed, then summarize. Manual
+one-off triggers remain at `/api/etl/harvest/` and `/api/etl/embed/`. See
+[`docs/architecture.md`](docs/architecture.md#11-ingestion-and-refresh) and
+[`docs/etl.md`](docs/etl.md).
 
-### 🔜 Phase 3 — Frontend
+### ✅ Phase 3 — Frontend
 
-A web UI so non-technical users (compliance officers, founders) can query directives without touching the API directly. Likely a lightweight React app that wraps the existing `/api/chat/` endpoint.
+A React/Vite web UI provides chat and document browsing experiences.
 
 ### 🔜 Phase 4 — Multi-tenancy & Private Uploads
 
@@ -168,16 +168,28 @@ Let users supply their own Groq or OpenAI API keys to manage their own rate limi
 
 ## Docs
 
-For architecture diagrams, design decisions, and the full product spec:
+For architecture, design decisions, and the full product spec:
 
-- [`docs/architecture.md`](docs/architecture.md) — system architecture with ETL and RAG pipeline diagrams
-- [`docs/ADRS.md`](docs/ADRS.md) — why specific technology choices were made
+- [`docs/architecture.md`](docs/architecture.md) — system architecture and ingestion boundaries
+- [`docs/decisions.md`](docs/decisions.md) — lightweight product and architecture decisions
+- [`docs/adr/`](docs/adr/) — focused architecture decision records
 - [`docs/prd.md`](docs/prd.md) — product requirements document
-- [`docs/diagrams/`](docs/diagrams/) — standalone Mermaid diagrams
 
 ---
 
 ## Contributing
+
+Install local quality hooks before committing:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+The repo config installs both `pre-commit` and `pre-push` hook types by
+default. Black, isort, and flake8 must pass locally before a push succeeds.
+GitHub Actions also runs the same checks and fails the backend CI job when they
+fail.
 
 ---
 
