@@ -9,8 +9,6 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from users.models import User
 
-from config.urls import trigger_embed, trigger_harvest
-
 from .models import Document
 from .views import DocumentDetailView, DocumentIndexView
 
@@ -65,38 +63,3 @@ class DocumentIndexApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("extracted_markdown", response.data)
-
-
-class EtlTriggerApiTests(TestCase):
-    def setUp(self):
-        self.factory = RequestFactory()
-
-    @patch("config.urls.harvest_and_extract_all.delay")
-    def test_harvest_endpoint_queues_celery_task(self, mock_delay):
-        mock_delay.return_value.id = "task-harvest-123"
-        request = self.factory.post(
-            "/api/etl/harvest/",
-            HTTP_X_SYNC_SECRET=settings.SYNC_SECRET,
-        )
-
-        response = trigger_harvest(request)
-        payload = json.loads(response.content)
-
-        self.assertEqual(response.status_code, 202)
-        self.assertEqual(payload["task"], "harvest_and_extract_all")
-        self.assertEqual(payload["task_id"], "task-harvest-123")
-
-    @patch("config.urls.embed_pending_documents.delay")
-    def test_embed_endpoint_queues_celery_task(self, mock_delay):
-        mock_delay.return_value.id = "task-embed-123"
-        request = self.factory.post(
-            "/api/etl/embed/",
-            HTTP_X_SYNC_SECRET=settings.SYNC_SECRET,
-        )
-
-        response = trigger_embed(request)
-        payload = json.loads(response.content)
-
-        self.assertEqual(response.status_code, 202)
-        self.assertEqual(payload["task"], "embed_pending_documents")
-        self.assertEqual(payload["task_id"], "task-embed-123")

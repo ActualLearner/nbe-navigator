@@ -1,3 +1,1 @@
-from .celery import app as celery_app
-
-__all__ = ("celery_app",)
+# No Celery app instance — ETL is orchestrated by GitHub Actions calling management commands.
