@@ -7,24 +7,11 @@ from django.http import JsonResponse
 from django.urls import path, include
 from django.views.decorators.csrf import csrf_exempt
 
-from documents.tasks import (
-    embed_pending_documents,
-    harvest_and_extract_only,
-)
-
 logger = logging.getLogger(__name__)
 
 
 def health(request):
     return JsonResponse({"status": "ok"})
-
-
-def _queue_task(task, task_name: str):
-    async_result = task.delay()
-    return JsonResponse(
-        {"status": "queued", "task": task_name, "task_id": async_result.id},
-        status=202,
-    )
 
 
 def _check_secret(request):
@@ -39,24 +26,44 @@ def _check_secret(request):
 
 @csrf_exempt
 def trigger_harvest(request):
-    """POST /api/etl/harvest/ — called by cronjob.org at 12am."""
+    """POST /api/etl/harvest/ — runs harvest and extract synchronously."""
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     err = _check_secret(request)
     if err:
         return err
-    return _queue_task(harvest_and_extract_only, "harvest_and_extract_only")
+    from documents.scraper_config import PDF_HARVEST_SEEDS
+    from documents.services.etl import harvest_and_extract_seed
+    results = []
+    for seed in PDF_HARVEST_SEEDS:
+        summary = harvest_and_extract_seed(seed)
+        results.append({
+            "category": seed.category,
+            "pages_visited": summary.pages_visited,
+            "documents_created": summary.documents_created,
+            "errors": summary.errors,
+        })
+    return JsonResponse({"status": "done", "results": results})
 
 
 @csrf_exempt
 def trigger_embed(request):
-    """POST /api/etl/embed/ — called by cronjob.org at 1am."""
+    """POST /api/etl/embed/ — runs embed and summarize synchronously."""
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     err = _check_secret(request)
     if err:
         return err
-    return _queue_task(embed_pending_documents, "embed_pending_documents")
+    from documents.services.etl import embed_pending_documents, summarize_embedded_documents
+    embed_ok, embed_err = embed_pending_documents()
+    summary_ok, summary_err = summarize_embedded_documents()
+    return JsonResponse({
+        "status": "done",
+        "embed_ok": embed_ok,
+        "embed_err": embed_err,
+        "summaries_created": summary_ok,
+        "summary_errors": summary_err,
+    })
 
 
 urlpatterns = [
