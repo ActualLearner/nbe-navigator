@@ -1,9 +1,9 @@
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
 from dotenv import load_dotenv
-import sys
 
 load_dotenv()
 
@@ -81,7 +81,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"  # noqa: E501
     },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
@@ -103,7 +103,7 @@ CORS_ALLOWED_ORIGINS = os.environ.get(
 
 CORS_ALLOW_CREDENTIALS = True
 
-# Sync endpoint secret — used by the cron-triggered /api/sync/ endpoint
+# Sync endpoint secret for protected manual ETL triggers.
 SYNC_SECRET = os.environ.get("SYNC_SECRET", "")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

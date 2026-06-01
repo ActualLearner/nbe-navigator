@@ -1,51 +1,64 @@
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
-
 from documents.models import Document
 from documents.services import etl
+from documents.services.pdf_harvester import (
+    DiscoveredPdf,
+    PdfHarvestSummary,
+    PendingPdf,
+)
 
 
-class ClaimPendingEmbeddableDocumentTests(TestCase):
-    def test_claims_only_documents_with_markdown(self):
-        no_markdown = Document.objects.create(
-            filename="no_markdown.pdf",
-            title="No Markdown",
-            source_url="https://example.com/no-markdown.pdf",
-            embedded=False,
-            extracted_markdown="",
-        )
-        embeddable = Document.objects.create(
-            filename="embeddable.pdf",
-            title="Embeddable",
-            source_url="https://example.com/embeddable.pdf",
-            embedded=False,
-            extracted_markdown="# content",
-        )
-
-        claimed = etl.claim_pending_embeddable_document("worker-1")
-        self.assertIsNotNone(claimed)
-        self.assertEqual(claimed.pk, embeddable.pk)
-
-        no_markdown.refresh_from_db()
-        self.assertIsNone(no_markdown.processing_by)
-
-    def test_claim_is_exclusive(self):
+class HarvestAndExtractSeedTests(TestCase):
+    @patch("documents.services.etl.time.sleep")
+    @patch("documents.services.etl.download_pdf_to_file")
+    @patch("documents.services.etl.harvest_pdf_seed")
+    def test_harvest_and_extract_seed_persists_markdown(
+        self, mock_harvest_pdf_seed, mock_download_pdf_to_file, mock_sleep
+    ):
         doc = Document.objects.create(
-            filename="exclusive.pdf",
-            title="Exclusive",
-            source_url="https://example.com/exclusive.pdf",
-            embedded=False,
-            extracted_markdown="# content",
+            filename="seed.pdf",
+            title="Seed",
+            source_url="https://example.com/seed.pdf",
+        )
+        discovered_pdf = DiscoveredPdf(
+            source_url="https://example.com/seed.pdf",
+            title="Seed",
+            category="Test",
+            source_page="https://example.com/seed",
+            upload_year=None,
+            upload_month=None,
         )
 
-        first = etl.claim_pending_embeddable_document("worker-1")
-        second = etl.claim_pending_embeddable_document("worker-2")
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        pdf_path = Path(temp_file.name)
+        temp_file.close()
 
-        self.assertIsNotNone(first)
-        self.assertEqual(first.pk, doc.pk)
-        self.assertIsNone(second)
+        mock_harvest_pdf_seed.return_value = (
+            PdfHarvestSummary(pages_visited=1, pdf_links_found=1, documents_created=0),
+            [PendingPdf(document=doc, pdf=discovered_pdf)],
+        )
+        mock_download_pdf_to_file.return_value = pdf_path
+
+        real_extract = etl.extract_pdf_to_text
+        etl.extract_pdf_to_text = lambda path, title=None: "# extracted markdown"
+
+        try:
+            summary = etl.harvest_and_extract_seed(
+                type("Seed", (), {"url": "https://example.com/seed"})()
+            )
+            self.assertEqual(summary.pages_visited, 1)
+
+            doc.refresh_from_db()
+            self.assertEqual(doc.extracted_markdown, "# extracted markdown")
+            self.assertFalse(pdf_path.exists())
+            mock_download_pdf_to_file.assert_called_once()
+        finally:
+            etl.extract_pdf_to_text = real_extract
 
 
 class EmbedPendingDocumentsTests(TestCase):
@@ -71,7 +84,6 @@ class EmbedPendingDocumentsTests(TestCase):
 
         doc.refresh_from_db()
         self.assertTrue(doc.embedded)
-        self.assertIsNone(doc.processing_by)
 
 
 class SummarizePendingTests(TestCase):
@@ -128,4 +140,3 @@ class SummarizerThresholdTests(TestCase):
         short_markdown = "This is a very short document."
         summary = async_to_sync(generate_summary)(short_markdown)
         self.assertEqual(summary, FALLBACK_MESSAGE)
-

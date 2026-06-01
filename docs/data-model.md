@@ -1,47 +1,108 @@
-# Data Model (summary)
+# Data Model
 
-This document lists the primary entities and important fields used by the backend. Field types reflect Django model fields.
+This document summarizes the backend data model implemented in Django.
 
-- `Document` (backend/src/documents/models.py)
-  - `filename` (str)
-  - `title` (str, optional)
-  - `source_url` (str, unique): canonical NBE download URL — primary dedupe key.
-  - `source_page` (str, optional): page where the link was discovered.
-  - `category` (str, optional)
-  - `upload_year`, `upload_month` (ints, optional)
-  - `embedded` (bool): whether chunks/embeddings have been written to the vector store.
-  - `created_at`, `updated_at` (timestamps)
-  - Notes: `source_url` must remain unique. `embedded` is the canonical signal that the document is indexed for retrieval. Store extracted Markdown permanently as an artifact associated with the `Document` (not required in the model shown here but recommended).
+## `documents.Document`
 
-- `HtmlDocument` (backend/src/documents/models.py)
-  - `title`, `source_url` (unique), `category`
-  - `content_markdown` (text) — extracted HTML converted to Markdown for chat use
-  - `content_hash` (str) — to detect content changes
-  - `embedded` boolean — if the HTML page has been embedded into the vector store
-  - `last_synced_at`, `created_at`
+Source: `backend/src/documents/models.py`
 
-- `ChatSession` (backend/src/chat/models.py)
-  - `id` (UUID primary key)
-  - `user` (FK to `users.User`, nullable for unauthenticated or system sessions)
-  - `name` (optional): user-visible title created on first AI response
-  - `created_at`
+Represents one downloadable NBE file, currently PDFs discovered from configured
+NBE seed pages.
 
-- `ChatMessage` (backend/src/chat/models.py)
-  - `session` (FK)
-  - `role` (enum: `human` / `ai`)
-  - `content` (text)
-  - `created_at`
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | BigAutoField | Primary key. |
+| `filename` | CharField | Filename from the source URL path. |
+| `title` | CharField, blank | Human-readable link text or fallback filename. |
+| `source_url` | URLField, unique | Canonical NBE download URL and dedupe key. |
+| `source_page` | URLField, blank | Page where the PDF link was discovered. |
+| `category` | CharField, blank | Category from the configured seed. |
+| `upload_year` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
+| `upload_month` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
+| `embedded` | BooleanField | True after vectors have been written to pgvector. |
+| `extracted_markdown` | TextField, nullable | Durable Markdown extracted from the PDF. |
+| `summary` | TextField, nullable | Short generated summary or fallback message. |
+| `created_at` | DateTimeField | First discovery time. |
+| `updated_at` | DateTimeField | Last metadata/content update time. |
 
-- Optional ETL helpers (recommended additions)
-  - `processing_by` (str, nullable) — worker id claiming this `Document` while processing
-  - `processing_started_at` (timestamp, nullable)
-  - `etl_config` table (key TEXT PRIMARY KEY, value JSONB) — store durable flags like `resume_after` (timestamp) and run-level options
+Indexes:
 
-Idempotency and invariants
-- `source_url` uniqueness prevents accidental duplicate `Document` rows.
-- Embeddings must include stable metadata (for example `source_url` and `filename`) so repeated writes are idempotent.
-- Keep extracted Markdown persisted alongside the `Document` so re-extraction is unnecessary on retries.
+- `source_url`
+- `embedded`
 
-Indexes and queries
-- Index `embedded` for quick queries of pending documents.
-- Index `source_url` and `category` for search and filters.
+Invariants:
+
+- `source_url` remains unique.
+- Original PDFs are temporary and are not stored in the database or repo.
+- `extracted_markdown` is persisted so embedding and summary retries do not
+  require another PDF download.
+- `embedded=False` plus non-empty `extracted_markdown` means the document is
+  staged for embedding.
+- `embedded=True` plus `summary=NULL` means the document is staged for summary.
+
+## Vector Store
+
+Source: `backend/src/core/vector_store.py`
+
+Chunk text and embeddings are stored in a pgvector table named
+`nbe_directives`. LangChain owns the vector row format for MVP.
+
+The embedding metadata includes:
+
+- `source`: document filename.
+- `source_title`: document title or filename.
+- `source_url`: official NBE source URL.
+
+The application does not maintain a custom `VectorChunk` Django model.
+
+## Chat Models
+
+Source: `backend/src/chat/models.py`
+
+### `chat.ChatSession`
+
+Represents one user-owned conversation.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | UUIDField | Primary key. |
+| `user` | ForeignKey | Owner. |
+| `name` | CharField | User-visible session name. |
+| `created_at` | DateTimeField | Creation time. |
+
+### `chat.ChatMessage`
+
+Represents one human or AI turn.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `session` | ForeignKey | Parent session. |
+| `role` | CharField | `human` or `ai`. |
+| `content` | TextField | Message text. |
+| `created_at` | DateTimeField | Creation time. |
+
+Messages are ordered by `created_at`.
+
+## User Model
+
+Source: `backend/src/users/models.py`
+
+The app stores a local user row keyed by Supabase identity.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `supabase_id` | UUIDField, unique | Supabase `sub` claim. |
+| `email` | EmailField | User email. |
+| `created_at` | DateTimeField | First local creation time. |
+| `updated_at` | DateTimeField | Last local update time. |
+
+## Removed Models
+
+The current synchronous ETL design does not use:
+
+- `ETLConfig`
+- `HtmlDocument`
+- `processing_by` / `processing_started_at` fields on `Document`
+
+Those belonged to earlier worker/claiming designs and are removed by the
+documents app migrations.

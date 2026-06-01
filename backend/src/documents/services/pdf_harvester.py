@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -10,14 +9,14 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
-
 from documents.models import Document
-from documents.scraper_config import PDF_HARVEST_SEEDS, PdfSeed
+from documents.scraper_config import PdfSeed
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 30
 INTER_REQUEST_DELAY = 1.5
+PDF_TEMP_PATH = Path("/tmp/nbe_pdf.pdf")
 UPLOAD_PATH_RE = re.compile(r"/uploads/(?P<year>\d{4})/(?P<month>\d{2})/")
 
 # NBE website sometimes uses /files/<slug>/ detail pages
@@ -43,11 +42,19 @@ class PdfHarvestSummary:
     errors: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class PendingPdf:
+    document: Document
+    pdf: DiscoveredPdf
+
+
 def build_requests_session() -> requests.Session:
     session = requests.Session()
     session.headers.update(
         {
-            "User-Agent": "nbe-navigator/1.0 (+https://github.com/your-username/nbe-navigator)"
+            "User-Agent": (
+                "nbe-navigator/1.0 " "(+https://github.com/your-username/nbe-navigator)"
+            )
         }
     )
     return session
@@ -208,11 +215,6 @@ def pdf_from_detail_page(
 
     return None
 
-def _worker_pdf_path() -> Path:
-    """One fixed temp path per worker process. Collisions between workers
-    are impossible; a leftover file from a prior crash will raise on open."""
-    return Path(f"/tmp/nbe_pdf_worker_{os.getpid()}.pdf")
-
 
 def download_pdf_to_file(
     pdf_url: str,
@@ -224,21 +226,24 @@ def download_pdf_to_file(
     total: int | None = None,
 ) -> Path:
     http = session or build_requests_session()
-    pdf_path = _worker_pdf_path()
-
-    if pdf_path.exists():
-        raise RuntimeError(
-            f"Temp PDF {pdf_path} already exists — previous download was not "
-            f"cleaned up. Check for extraction errors on this worker."
-        )
+    pdf_path = PDF_TEMP_PATH
 
     try:
         with http.get(pdf_url, timeout=timeout, stream=True) as response:
             response.raise_for_status()
             progress = _progress_label(label, position, total)
             content_length = response.headers.get("Content-Length")
-            expected_size = format_bytes(int(content_length)) if content_length and content_length.isdigit() else "unknown size"
-            logger.info("Downloading %s (%s, current RAM: %s)", progress, expected_size, format_system_memory_usage())
+            expected_size = (
+                format_bytes(int(content_length))
+                if content_length and content_length.isdigit()
+                else "unknown size"
+            )
+            logger.info(
+                "Downloading %s (%s, current RAM: %s)",
+                progress,
+                expected_size,
+                format_system_memory_usage(),
+            )
 
             written = 0
             with pdf_path.open("wb") as handle:
@@ -260,6 +265,7 @@ def download_pdf_to_file(
         raise
 
     return pdf_path
+
 
 def register_document(pdf: DiscoveredPdf) -> tuple[Document, bool]:
     """
@@ -303,17 +309,17 @@ def harvest_pdf_seed(
     *,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
-) -> tuple[PdfHarvestSummary, list[tuple[Document, Path]]]:
+) -> tuple[PdfHarvestSummary, list[PendingPdf]]:
     """
-    Scrape one seed page, register Document records, and download bytes only
-    for documents that have not yet been embedded.
+    Scrape one seed page and register Document records.
 
-    Returns a summary and a list of (Document, pdf_path) pairs ready for
-    the extract → embed pipeline.
+    Returns a summary and the documents that still need a PDF download and
+    markdown extraction. Downloads happen later so only one temp PDF exists at
+    a time.
     """
     http = session or build_requests_session()
     summary = PdfHarvestSummary()
-    pending: list[tuple[Document, Path]] = []
+    pending: list[PendingPdf] = []
 
     response = http.get(seed.url, timeout=timeout)
     response.raise_for_status()
@@ -339,56 +345,13 @@ def harvest_pdf_seed(
     for pdf in direct_pdfs:
         document, created = register_document(pdf)
 
-        if not created and document.embedded:
-            summary.duplicates_skipped += 1
-            continue
-
-        try:
-            time.sleep(INTER_REQUEST_DELAY)
-            pdf_path = download_pdf_to_file(
-                pdf.source_url, session=http, timeout=timeout
-            )
-        except requests.RequestException as exc:
-            logger.warning("Failed to download PDF %s", pdf.source_url, exc_info=True)
-            summary.errors.append(f"{pdf.source_url}: {exc}")
-            continue
-
-        pending.append((document, pdf_path))
         if created:
             summary.documents_created += 1
 
-    return summary, pending
-
-
-def harvest_configured_pdf_documents(
-    *,
-    seeds: tuple[PdfSeed, ...] = PDF_HARVEST_SEEDS,
-    session: requests.Session | None = None,
-    timeout: int = DEFAULT_TIMEOUT_SECONDS,
-) -> tuple[PdfHarvestSummary, list[tuple[Document, Path]]]:
-    """
-    Harvest all configured seeds.
-
-    Returns an aggregated summary and the full list of (Document, pdf_path)
-    pairs that need to be extracted and embedded.
-    """
-    http = session or build_requests_session()
-    total_summary = PdfHarvestSummary()
-    all_pending: list[tuple[Document, Path]] = []
-
-    for seed in seeds:
-        try:
-            summary, pending = harvest_pdf_seed(seed, session=http, timeout=timeout)
-        except requests.RequestException as exc:
-            logger.warning("Failed to harvest seed %s", seed.url, exc_info=True)
-            total_summary.errors.append(f"{seed.url}: {exc}")
+        if document.embedded or document.extracted_markdown:
+            summary.duplicates_skipped += 1
             continue
 
-        total_summary.pages_visited += summary.pages_visited
-        total_summary.pdf_links_found += summary.pdf_links_found
-        total_summary.documents_created += summary.documents_created
-        total_summary.duplicates_skipped += summary.duplicates_skipped
-        total_summary.errors.extend(summary.errors)
-        all_pending.extend(pending)
+        pending.append(PendingPdf(document=document, pdf=pdf))
 
-    return total_summary, all_pending
+    return summary, pending
