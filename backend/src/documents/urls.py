@@ -1,8 +1,15 @@
 from django.urls import path
 
-from .views import DocumentDetailView, DocumentIndexView
+from .views import (
+    DocumentDetailView,
+    DocumentIndexView,
+    SavedDocumentListView,
+    SavedDocumentToggleView,
+)
 
 urlpatterns = [
     path("", DocumentIndexView.as_view(), name="document-index"),
+    path("saved/", SavedDocumentListView.as_view(), name="saved-documents"),
     path("<int:pk>/", DocumentDetailView.as_view(), name="document-detail"),
+    path("<int:pk>/save/", SavedDocumentToggleView.as_view(), name="document-save"),
 ]

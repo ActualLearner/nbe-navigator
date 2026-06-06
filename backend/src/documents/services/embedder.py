@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-import re as _re
-
-from langchain_core.documents import Document as LCDocument
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 import logging
+import re as _re
 
 from core.vector_store import VectorAdapter, get_vector_store
 from documents.models import Document
 from documents.services.errors import DailyQuotaError
+from langchain_core.documents import Document as LCDocument
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 CHUNKS_PER_BATCH = 20
 INTER_BATCH_DELAY = 3.0

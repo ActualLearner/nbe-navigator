@@ -1,12 +1,7 @@
 import uuid
-import json
-from unittest.mock import patch
 
-from django.conf import settings
-from django.test import RequestFactory
 from django.test import TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
-
 from users.models import User
 
 from .models import Document
@@ -16,7 +11,9 @@ from .views import DocumentDetailView, DocumentIndexView
 class DocumentIndexApiTests(TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
-        self.user = User.objects.create(supabase_id=uuid.uuid4(), email="tester@example.com")
+        self.user = User.objects.create(
+            supabase_id=uuid.uuid4(), email="tester@example.com"
+        )
 
         Document.objects.create(
             filename="alpha.pdf",
@@ -56,10 +53,129 @@ class DocumentIndexApiTests(TestCase):
 
     def test_detail_can_include_markdown(self):
         document = Document.objects.first()
-        request = self.factory.get(f"/api/documents/{document.pk}/", {"include_markdown": "true"})
+        request = self.factory.get(
+            f"/api/documents/{document.pk}/", {"include_markdown": "true"}
+        )
         force_authenticate(request, user=self.user)
 
         response = DocumentDetailView.as_view()(request, pk=document.pk)
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("extracted_markdown", response.data)
+
+
+class DocumentCanonicalRouteTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(
+            supabase_id=uuid.uuid4(), email="route@example.com"
+        )
+        Document.objects.create(
+            filename="route.pdf",
+            title="Route Document",
+            source_url="https://nbe.gov.et/files/route.pdf",
+            category="Directives",
+            upload_year=2026,
+            embedded=True,
+        )
+
+    def test_canonical_documents_route_lists_documents(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+
+        response = client.get("/api/documents/", {"q": "route"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["title"], "Route Document")
+
+    def test_canonical_documents_detail_route(self):
+        from rest_framework.test import APIClient
+
+        document = Document.objects.get(title="Route Document")
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+
+        response = client.get(f"/api/documents/{document.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["source_url"], document.source_url)
+
+
+class SavedDocumentApiTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.user = User.objects.create(
+            supabase_id=uuid.uuid4(), email="saver@example.com"
+        )
+        self.other_user = User.objects.create(
+            supabase_id=uuid.uuid4(), email="other@example.com"
+        )
+        self.document = Document.objects.create(
+            filename="saved.pdf",
+            title="Saved Directive",
+            source_url="https://nbe.gov.et/files/saved.pdf",
+            category="Directives",
+            upload_year=2026,
+            upload_month=2,
+            embedded=True,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_save_and_unsave_document(self):
+        response = self.client.post(f"/api/documents/{self.document.pk}/save/")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data["saved_by_current_user"])
+        self.assertEqual(self.document.saved_by.count(), 1)
+
+        second_response = self.client.post(f"/api/documents/{self.document.pk}/save/")
+        self.assertEqual(second_response.status_code, 200)
+        self.assertEqual(self.document.saved_by.count(), 1)
+
+        delete_response = self.client.delete(f"/api/documents/{self.document.pk}/save/")
+        self.assertEqual(delete_response.status_code, 200)
+        self.assertFalse(delete_response.data["saved_by_current_user"])
+        self.assertEqual(self.document.saved_by.count(), 0)
+
+    def test_saved_filter_and_saved_list_are_user_scoped(self):
+        from .models import SavedDocument
+
+        SavedDocument.objects.create(user=self.user, document=self.document)
+        other_document = Document.objects.create(
+            filename="other.pdf",
+            title="Other Saved Directive",
+            source_url="https://nbe.gov.et/files/other.pdf",
+            category="Directives",
+            upload_year=2026,
+        )
+        SavedDocument.objects.create(user=self.other_user, document=other_document)
+
+        list_response = self.client.get("/api/documents/saved/")
+        filter_response = self.client.get("/api/documents/", {"saved": "true"})
+
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(list_response.data["count"], 1)
+        self.assertEqual(list_response.data["results"][0]["id"], self.document.pk)
+        self.assertEqual(filter_response.status_code, 200)
+        self.assertEqual(filter_response.data["count"], 1)
+        self.assertTrue(filter_response.data["results"][0]["saved_by_current_user"])
+
+    def test_invalid_filter_returns_clear_error(self):
+        response = self.client.get("/api/documents/", {"year_from": "soon"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("user_message", response.data)
+
+    def test_index_can_filter_file_type_and_returns_metadata(self):
+        response = self.client.get("/api/documents/", {"file_type": "pdf"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["file_type"], "pdf")
+        self.assertEqual(
+            response.data["results"][0]["metadata"]["publication_month"], 2
+        )

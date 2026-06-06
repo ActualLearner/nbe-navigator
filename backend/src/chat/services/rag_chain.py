@@ -1,16 +1,16 @@
 import re
 from collections.abc import AsyncIterator
-from langchain_groq import ChatGroq
-from langchain_core.messages import BaseMessage
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.runnables import RunnableLambda
+
+from core.vector_store import VectorAdapter, get_vector_store
 from langchain_classic.chains import (
     create_history_aware_retriever,
     create_retrieval_chain,
 )
 from langchain_classic.chains.combine_documents import create_stuff_documents_chain
-
-from core.vector_store import VectorAdapter, get_vector_store
+from langchain_core.messages import BaseMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.runnables import RunnableLambda
+from langchain_groq import ChatGroq
 
 
 class RagChatBot:

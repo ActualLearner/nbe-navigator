@@ -7,55 +7,94 @@ class Migration(migrations.Migration):
 
     initial = True
 
-    dependencies = [
-    ]
+    dependencies = []
 
     operations = [
         migrations.CreateModel(
-            name='ETLConfig',
+            name="ETLConfig",
             fields=[
-                ('key', models.CharField(max_length=255, primary_key=True, serialize=False)),
-                ('value', models.JSONField()),
+                (
+                    "key",
+                    models.CharField(max_length=255, primary_key=True, serialize=False),
+                ),
+                ("value", models.JSONField()),
             ],
         ),
         migrations.CreateModel(
-            name='Document',
+            name="Document",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('filename', models.CharField(max_length=255)),
-                ('title', models.CharField(blank=True, max_length=500)),
-                ('source_url', models.URLField(max_length=1000, unique=True)),
-                ('source_page', models.URLField(blank=True, max_length=1000)),
-                ('category', models.CharField(blank=True, max_length=255)),
-                ('upload_year', models.PositiveSmallIntegerField(blank=True, null=True)),
-                ('upload_month', models.PositiveSmallIntegerField(blank=True, null=True)),
-                ('embedded', models.BooleanField(default=False)),
-                ('processing_by', models.CharField(blank=True, max_length=64, null=True)),
-                ('processing_started_at', models.DateTimeField(blank=True, null=True)),
-                ('extracted_markdown', models.TextField(blank=True, null=True)),
-                ('summary', models.TextField(blank=True, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("filename", models.CharField(max_length=255)),
+                ("title", models.CharField(blank=True, max_length=500)),
+                ("source_url", models.URLField(max_length=1000, unique=True)),
+                ("source_page", models.URLField(blank=True, max_length=1000)),
+                ("category", models.CharField(blank=True, max_length=255)),
+                (
+                    "upload_year",
+                    models.PositiveSmallIntegerField(blank=True, null=True),
+                ),
+                (
+                    "upload_month",
+                    models.PositiveSmallIntegerField(blank=True, null=True),
+                ),
+                ("embedded", models.BooleanField(default=False)),
+                (
+                    "processing_by",
+                    models.CharField(blank=True, max_length=64, null=True),
+                ),
+                ("processing_started_at", models.DateTimeField(blank=True, null=True)),
+                ("extracted_markdown", models.TextField(blank=True, null=True)),
+                ("summary", models.TextField(blank=True, null=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
             ],
             options={
-                'indexes': [models.Index(fields=['source_url'], name='documents_doc_url_idx'), models.Index(fields=['embedded'], name='documents_doc_embedded_idx')],
+                "indexes": [
+                    models.Index(fields=["source_url"], name="documents_doc_url_idx"),
+                    models.Index(
+                        fields=["embedded"], name="documents_doc_embedded_idx"
+                    ),
+                ],
             },
         ),
         migrations.CreateModel(
-            name='HtmlDocument',
+            name="HtmlDocument",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('title', models.CharField(max_length=500)),
-                ('source_url', models.URLField(max_length=1000, unique=True)),
-                ('category', models.CharField(max_length=255)),
-                ('content_markdown', models.TextField()),
-                ('content_hash', models.CharField(max_length=64)),
-                ('embedded', models.BooleanField(default=False)),
-                ('last_synced_at', models.DateTimeField(auto_now=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("title", models.CharField(max_length=500)),
+                ("source_url", models.URLField(max_length=1000, unique=True)),
+                ("category", models.CharField(max_length=255)),
+                ("content_markdown", models.TextField()),
+                ("content_hash", models.CharField(max_length=64)),
+                ("embedded", models.BooleanField(default=False)),
+                ("last_synced_at", models.DateTimeField(auto_now=True)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
             ],
             options={
-                'indexes': [models.Index(fields=['category'], name='documents_html_category_idx'), models.Index(fields=['embedded'], name='documents_html_embedded_idx')],
+                "indexes": [
+                    models.Index(
+                        fields=["category"], name="documents_html_category_idx"
+                    ),
+                    models.Index(
+                        fields=["embedded"], name="documents_html_embedded_idx"
+                    ),
+                ],
             },
         ),
     ]

@@ -70,6 +70,25 @@ Represents one user-owned conversation.
 | `name` | CharField | User-visible session name. |
 | `created_at` | DateTimeField | Creation time. |
 
+## `documents.SavedDocument`
+
+Source: `backend/src/documents/models.py`
+
+Stores a per-user saved-document bookmark for fast return visits to useful NBE
+sources.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `user` | ForeignKey | Owning local user. |
+| `document` | ForeignKey | Saved downloadable document. |
+| `note` | CharField, blank | Reserved for lightweight user notes. |
+| `created_at` | DateTimeField | Save timestamp. |
+
+Invariants:
+
+- `(user, document)` is unique.
+- Saved documents never affect ETL or document ingestion state.
+
 ### `chat.ChatMessage`
 
 Represents one human or AI turn.
@@ -92,9 +111,13 @@ The app stores a local user row keyed by Supabase identity.
 | Field | Type | Notes |
 |-------|------|-------|
 | `supabase_id` | UUIDField, unique | Supabase `sub` claim. |
-| `email` | EmailField | User email. |
+| `email` | EmailField | Cached Supabase user email. |
+| `full_name` | CharField, blank | Local app profile name. |
+| `organization` | CharField, blank | Local app profile organization. |
+| `role` | CharField, blank | Local app profile role. |
+| `preferred_home` | CharField | `chat` or `documents`. |
 | `created_at` | DateTimeField | First local creation time. |
-| `updated_at` | DateTimeField | Last local update time. |
+| `last_seen_at` | DateTimeField | Last local authenticated request time. |
 
 ## Removed Models
 

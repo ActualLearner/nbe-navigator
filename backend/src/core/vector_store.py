@@ -1,8 +1,8 @@
 import os
 from typing import Protocol, runtime_checkable
 
-from langchain_postgres import PGEngine, PGVectorStore
 from langchain_core.documents import Document as LCDocument
+from langchain_postgres import PGEngine, PGVectorStore
 from sqlalchemy import text
 
 from .embeddings import get_embeddings
@@ -66,13 +66,18 @@ class DummyVectorAdapter:
         if not docs:
             return
         # Expect metadata['source'] to be present on each doc
-        source = docs[0].metadata.get("source") if hasattr(docs[0], "metadata") else None
+        source = (
+            docs[0].metadata.get("source") if hasattr(docs[0], "metadata") else None
+        )
         if not source:
             # fallback: use generic key
             source = "unknown"
         # replace existing documents for this source (idempotent upsert)
         self._store[source] = [
-            {"text": getattr(d, "page_content", None) or getattr(d, "content", None), "metadata": getattr(d, "metadata", {})}
+            {
+                "text": getattr(d, "page_content", None) or getattr(d, "content", None),
+                "metadata": getattr(d, "metadata", {}),
+            }
             for d in docs
         ]
 

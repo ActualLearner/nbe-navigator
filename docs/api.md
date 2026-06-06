@@ -29,12 +29,32 @@ Returns:
 { "status": "ok" }
 ```
 
+## Account
+
+### `GET /api/account/`
+
+Returns the authenticated user profile stored by the app. Supabase remains the
+source of truth for authentication identity; this endpoint returns local profile
+settings such as `full_name`, `organization`, `role`, `preferred_home`, and
+account stats.
+
+Auth: Supabase bearer token.
+
+### `PATCH /api/account/`
+
+Updates local account profile fields. Supported writable fields are
+`full_name`, `organization`, `role`, and `preferred_home`. `preferred_home` must
+be `chat` or `documents`. Email and password changes are handled by Supabase
+Auth on the frontend.
+
+Auth: Supabase bearer token.
+
 ## Documents
 
-### `GET /api/`
+### `GET /api/documents/`
 
-Lists documents. The documents app is mounted at `/api/`, so the document index
-currently lives at the API root.
+Lists documents. This is the canonical document index endpoint used by the
+frontend.
 
 Auth: Supabase bearer token.
 
@@ -46,16 +66,23 @@ Query parameters:
 | `category` | Exact category value. |
 | `embedded` | `true` or `false`. |
 | `has_summary` | `true` or `false`. |
-| `year` | Upload year. |
-| `month` | Upload month. |
-| `sort` | `newest`, `oldest`, `title`, `category`. |
+| `saved` | `true` or `false`, scoped to the authenticated user. |
+| `file_type` / `document_type` | `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`, `zip`, `html`, or `other`. |
+| `recent` | `week`, `month`, or `quarter`, based on discovery date. |
+| `year_from` | Minimum upload year. |
+| `year_to` | Maximum upload year. |
+| `sort` | `-created_at`, `created_at`, `-upload_year`, `upload_year`, `title`, `-title`, `category`, `-category`, `filename`, `-filename`. |
 | `page` | Page number. |
 | `page_size` | Page size, capped by the paginator. |
 
 Response includes pagination metadata, filtered results, available categories,
-years, months, and embedded counts.
+available file types, the filtered upload-year range, embedded counts, document
+stats, richer computed metadata, and whether each row is saved by the current
+user.
 
-### `GET /api/<document_id>/`
+Legacy compatibility: `GET /api/` currently serves the same document index.
+
+### `GET /api/documents/<document_id>/`
 
 Fetches one document metadata record.
 
@@ -66,6 +93,30 @@ Optional query parameters:
 | Parameter | Values |
 |-----------|--------|
 | `include_markdown` | `true` to include `extracted_markdown`. |
+
+Legacy compatibility: `GET /api/<document_id>/` currently serves the same
+document detail record.
+
+### `GET /api/documents/saved/`
+
+Lists documents saved by the authenticated user. Response shape matches the
+paginated document index response.
+
+Auth: Supabase bearer token.
+
+### `POST /api/documents/<document_id>/save/`
+
+Saves a document for the authenticated user. The operation is idempotent.
+Returns the document metadata with `saved_by_current_user: true`.
+
+Auth: Supabase bearer token.
+
+### `DELETE /api/documents/<document_id>/save/`
+
+Removes a saved document for the authenticated user. The operation is
+idempotent. Returns the document metadata with `saved_by_current_user: false`.
+
+Auth: Supabase bearer token.
 
 ## Chat
 

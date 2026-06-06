@@ -3,6 +3,7 @@
 These are intentionally light-weight. For production accuracy, replace
 `estimate_tokens` with the model/tokenizer-specific implementation.
 """
+
 from __future__ import annotations
 
 from typing import List
@@ -19,7 +20,9 @@ def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
-def split_text_by_token_limit(text: str, max_tokens: int, overlap_tokens: int = 50) -> List[str]:
+def split_text_by_token_limit(
+    text: str, max_tokens: int, overlap_tokens: int = 50
+) -> List[str]:
     """Split `text` into chunks that estimate <= `max_tokens` tokens.
 
     This uses a simple paragraph/character fallback split. It preserves

@@ -1,10 +1,10 @@
 import json
 import logging
 
-from django.db.models import Count
-from django.core.serializers.json import DjangoJSONEncoder
-from django.http import StreamingHttpResponse
 from adrf.views import APIView as AsyncAPIView
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db.models import Count
+from django.http import StreamingHttpResponse
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
@@ -154,7 +154,9 @@ class ChatEndpoint(AsyncAPIView):
             return Response(
                 {
                     "detail": "RAG bot setup failed.",
-                    "user_message": "The assistant is not available right now. Please try again.",
+                    "user_message": (
+                        "The assistant is not available right now. Please try again."
+                    ),
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
@@ -173,6 +175,7 @@ class ChatEndpoint(AsyncAPIView):
                     ai_message = await session.messages.acreate(
                         role=ChatMessage.Role.AI,
                         content=answer,
+                        source_urls=source_urls,
                     )
 
                     if session_name:
@@ -194,7 +197,9 @@ class ChatEndpoint(AsyncAPIView):
                 )
                 payload = {
                     "error": "RAG chain failed.",
-                    "user_message": "The assistant had trouble answering. Please try again.",
+                    "user_message": (
+                        "The assistant had trouble answering. Please try again."
+                    ),
                 }
                 yield _sse_data(payload)
 

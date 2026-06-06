@@ -1,10 +1,10 @@
 import hmac
 import logging
 
-from django.contrib import admin
 from django.conf import settings
+from django.contrib import admin
 from django.http import JsonResponse
-from django.urls import path, include
+from django.urls import include, path
 from django.views.decorators.csrf import csrf_exempt
 
 logger = logging.getLogger(__name__)
@@ -34,15 +34,18 @@ def trigger_harvest(request):
         return err
     from documents.scraper_config import PDF_HARVEST_SEEDS
     from documents.services.etl import harvest_and_extract_seed
+
     results = []
     for seed in PDF_HARVEST_SEEDS:
         summary = harvest_and_extract_seed(seed)
-        results.append({
-            "category": seed.category,
-            "pages_visited": summary.pages_visited,
-            "documents_created": summary.documents_created,
-            "errors": summary.errors,
-        })
+        results.append(
+            {
+                "category": seed.category,
+                "pages_visited": summary.pages_visited,
+                "documents_created": summary.documents_created,
+                "errors": summary.errors,
+            }
+        )
     return JsonResponse({"status": "done", "results": results})
 
 
@@ -54,16 +57,22 @@ def trigger_embed(request):
     err = _check_secret(request)
     if err:
         return err
-    from documents.services.etl import embed_pending_documents, summarize_embedded_documents
+    from documents.services.etl import (
+        embed_pending_documents,
+        summarize_embedded_documents,
+    )
+
     embed_ok, embed_err = embed_pending_documents()
     summary_ok, summary_err = summarize_embedded_documents()
-    return JsonResponse({
-        "status": "done",
-        "embed_ok": embed_ok,
-        "embed_err": embed_err,
-        "summaries_created": summary_ok,
-        "summary_errors": summary_err,
-    })
+    return JsonResponse(
+        {
+            "status": "done",
+            "embed_ok": embed_ok,
+            "embed_err": embed_err,
+            "summaries_created": summary_ok,
+            "summary_errors": summary_err,
+        }
+    )
 
 
 urlpatterns = [
@@ -71,6 +80,10 @@ urlpatterns = [
     path("api/health/", health),
     path("api/etl/harvest/", trigger_harvest),
     path("api/etl/embed/", trigger_embed),
-    path("api/", include("documents.urls")),
+    path("api/", include("users.urls")),
+    path("api/documents/", include("documents.urls")),
+    path(
+        "api/", include("documents.urls")
+    ),  # Backwards-compatible legacy document index.
     path("api/", include("chat.urls")),
 ]
