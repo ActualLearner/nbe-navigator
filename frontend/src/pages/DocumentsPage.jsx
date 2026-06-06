@@ -1,861 +1,428 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Bookmark, BookmarkCheck, Bot, CalendarClock, ChevronLeft, ChevronRight, Download, FileText, Filter, RotateCcw, Search, X } from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
-import { api } from '../lib/api'
+import { useAuth } from '../hooks/useAuth'
+import { api, getErrorMessage } from '../lib/api'
 
-function IconSearch() {
-    return (
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.4" />
-            <path d="M10.5 10.5L13.5 13.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-    )
-}
+const SORT_OPTIONS = [
+  { value: '-created_at', label: 'Newest added' },
+  { value: 'created_at', label: 'Oldest added' },
+  { value: '-upload_year', label: 'Publication year, newest' },
+  { value: 'upload_year', label: 'Publication year, oldest' },
+  { value: 'title', label: 'Title A-Z' },
+  { value: '-title', label: 'Title Z-A' },
+  { value: 'category', label: 'Category A-Z' },
+]
 
-function IconFilter() {
-    return (
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M2 4h12M4 8h8M6 12h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-    )
-}
+const RECENT_RANGES = [
+  { label: 'All years', from: '', to: '', recent: '' },
+  { label: 'This week', from: '', to: '', recent: 'week' },
+  { label: 'This month', from: '', to: '', recent: 'month' },
+  { label: 'This quarter', from: '', to: '', recent: 'quarter' },
+  { label: '2026', from: '2026', to: '2026', recent: '' },
+  { label: '2025+', from: '2025', to: '', recent: '' },
+  { label: '2024+', from: '2024', to: '', recent: '' },
+]
 
-function IconDoc() {
-    return (
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M3 2h7l3 3v9H3V2z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-            <path d="M10 2v3h3" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-            <path d="M5 8h6M5 11h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-        </svg>
-    )
-}
+const FILE_TYPE_OPTIONS = [
+  { value: '', label: 'All file types' },
+  { value: 'pdf', label: 'PDF' },
+  { value: 'docx', label: 'DOCX' },
+  { value: 'doc', label: 'DOC' },
+  { value: 'xlsx', label: 'XLSX' },
+  { value: 'xls', label: 'XLS' },
+  { value: 'csv', label: 'CSV' },
+  { value: 'zip', label: 'ZIP' },
+  { value: 'other', label: 'Other' },
+]
 
-function IconLink() {
-    return (
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M6.5 9.5a3.536 3.536 0 0 0 5 0l2-2a3.536 3.536 0 0 0-5-5L7.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            <path d="M9.5 6.5a3.536 3.536 0 0 0-5 0l-2 2a3.536 3.536 0 0 0 5 5l1-1" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-    )
-}
-
-function IconChevronLeft() {
-    return (
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M10 12L6 8l4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-    )
-}
-
-function IconChevronRight() {
-    return (
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-    )
-}
-
-function IconBack() {
-    return (
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M10 12L6 8l4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-    )
-}
-
-function IconX() {
-    return (
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-    )
-}
-
-function fileTypeBadge(type) {
-    const map = {
-        pdf: { label: 'PDF', bg: 'hsl(39, 25%, 14%)', color: 'hsl(39, 42%, 68%)' },
-        html: { label: 'HTML', bg: 'hsl(210, 25%, 12%)', color: 'hsl(210, 40%, 62%)' },
-        docx: { label: 'DOCX', bg: 'hsl(220, 20%, 14%)', color: 'hsl(220, 35%, 66%)' },
-        other: { label: 'FILE', bg: 'hsl(220, 10%, 14%)', color: 'hsl(220, 8%, 50%)' },
-    }
-    return map[type] || map.other
+function useDebounce(value, delay) {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay)
+    return () => clearTimeout(timer)
+  }, [delay, value])
+  return debounced
 }
 
 function formatDate(value) {
-    if (!value) return null
-    const [year, month] = value.split('-')
-    if (!month) return year
-    const date = new Date(Number(year), Number(month) - 1)
-    return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short' })
+  if (!value) return 'Unknown date'
+  const [year, month] = value.split('-')
+  if (!month) return year
+  return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
 
-function useDebounce(value, delay) {
-    const [debounced, setDebounced] = useState(value)
-
-    useEffect(() => {
-        const timer = setTimeout(() => setDebounced(value), delay)
-        return () => clearTimeout(timer)
-    }, [value, delay])
-
-    return debounced
+function host(url, fallback = 'NBE source') {
+  try { return new URL(url).hostname.replace('www.', '') } catch { return fallback }
 }
 
-function SkeletonCard() {
-    return (
-        <div style={{
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '16px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-        }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 36, height: 36, borderRadius: 'var(--radius-md)', background: 'var(--bg-elevated)' }} />
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ height: 13, width: '60%', borderRadius: 4, background: 'var(--bg-elevated)' }} />
-                    <div style={{ height: 11, width: '35%', borderRadius: 4, background: 'var(--bg-elevated)' }} />
-                </div>
-            </div>
-            <div style={{ height: 11, width: '90%', borderRadius: 4, background: 'var(--bg-elevated)' }} />
-            <div style={{ height: 11, width: '75%', borderRadius: 4, background: 'var(--bg-elevated)' }} />
+function fileType(type) {
+  return (type || 'file').toUpperCase()
+}
+
+function SkeletonRows() {
+  return (
+    <div className="result-list">
+      {Array.from({ length: 8 }).map((_, index) => (
+        <div key={index} className="card doc-row" style={{ animation: 'pulse 1.4s var(--ease-smooth) infinite' }}>
+          <div className="doc-icon" />
+          <div className="stack" style={{ gap: 8 }}>
+            <div style={{ height: 16, width: '72%', background: 'var(--bg-muted)', borderRadius: 4 }} />
+            <div style={{ height: 12, width: '90%', background: 'var(--bg-muted)', borderRadius: 4 }} />
+            <div style={{ height: 12, width: '54%', background: 'var(--bg-muted)', borderRadius: 4 }} />
+          </div>
         </div>
-    )
-}
-
-function DocCard({ doc }) {
-    const [hovered, setHovered] = useState(false)
-    const badge = fileTypeBadge(doc.file_type)
-    const date = formatDate(doc.publication_date)
-
-    return (
-        <a
-            href={doc.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
-            style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                background: hovered ? 'var(--bg-elevated)' : 'var(--bg-surface)',
-                border: `1px solid ${hovered ? 'var(--border-default)' : 'var(--border-subtle)'}`,
-                borderRadius: 'var(--radius-lg)',
-                padding: '16px 20px',
-                textDecoration: 'none',
-                cursor: 'pointer',
-                transition: 'background 0.15s var(--ease-smooth), border-color 0.15s var(--ease-smooth), transform 0.15s var(--ease-smooth)',
-                transform: hovered ? 'translateY(-1px)' : 'none',
-            }}
-        >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                <div style={{
-                    width: 36,
-                    height: 36,
-                    flexShrink: 0,
-                    borderRadius: 'var(--radius-md)',
-                    background: badge.bg,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: badge.color,
-                }}>
-                    <IconDoc />
-                </div>
-
-                <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{
-                        fontSize: 13,
-                        fontWeight: 500,
-                        color: 'var(--text-primary)',
-                        lineHeight: 1.4,
-                        overflow: 'hidden',
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                    }}>
-                        {doc.title || doc.filename}
-                    </p>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-                        {doc.category && (
-                            <span style={{
-                                fontSize: 11,
-                                fontWeight: 500,
-                                color: 'var(--accent-text)',
-                                background: 'var(--accent-soft)',
-                                borderRadius: 'var(--radius-full)',
-                                padding: '2px 8px',
-                                border: '1px solid var(--accent-border)',
-                            }}>
-                                {doc.category}
-                            </span>
-                        )}
-                        {date && <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{date}</span>}
-                        <span style={{
-                            fontSize: 10,
-                            fontWeight: 600,
-                            color: badge.color,
-                            background: badge.bg,
-                            borderRadius: 'var(--radius-sm)',
-                            padding: '1px 5px',
-                            letterSpacing: '0.04em',
-                        }}>
-                            {badge.label}
-                        </span>
-                    </div>
-                </div>
-
-                <div style={{
-                    color: hovered ? 'var(--text-secondary)' : 'var(--text-tertiary)',
-                    flexShrink: 0,
-                    marginTop: 2,
-                    transition: 'color 0.15s var(--ease-smooth)',
-                }}>
-                    <IconLink />
-                </div>
-            </div>
-
-            {doc.summary && (
-                <p style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    lineHeight: 1.55,
-                    overflow: 'hidden',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                }}>
-                    {doc.summary}
-                </p>
-            )}
-
-            {!doc.embedded && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'hsl(39, 35%, 48%)' }}>
-                    <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'hsl(39, 40%, 48%)' }} />
-                    Not yet indexed in AI
-                </div>
-            )}
-        </a>
-    )
-}
-
-function Chip({ label, active, onClick }) {
-    const [hovered, setHovered] = useState(false)
-
-    return (
-        <button
-            onClick={onClick}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
-            style={{
-                padding: '5px 12px',
-                borderRadius: 'var(--radius-full)',
-                fontSize: 12,
-                fontWeight: 500,
-                border: `1px solid ${active ? 'var(--accent-border)' : hovered ? 'var(--border-default)' : 'var(--border-subtle)'}`,
-                background: active ? 'var(--accent-soft)' : hovered ? 'var(--bg-hover)' : 'transparent',
-                color: active ? 'var(--accent-text)' : hovered ? 'var(--text-secondary)' : 'var(--text-tertiary)',
-                cursor: 'pointer',
-                transition: 'all 0.14s var(--ease-smooth)',
-                whiteSpace: 'nowrap',
-            }}
-        >
-            {label}
-        </button>
-    )
+      ))}
+    </div>
+  )
 }
 
 function Pagination({ page, totalPages, onChange }) {
-    if (totalPages <= 1) return null
-
-    function PageButton({ n, children, disabled }) {
-        const active = n === page
-        const [hovered, setHovered] = useState(false)
-
-        return (
-            <button
-                onClick={() => !disabled && !active && onChange(n)}
-                onMouseEnter={() => setHovered(true)}
-                onMouseLeave={() => setHovered(false)}
-                disabled={disabled || active}
-                style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 'var(--radius-md)',
-                    border: `1px solid ${active ? 'var(--accent-border)' : hovered ? 'var(--border-default)' : 'transparent'}`,
-                    background: active ? 'var(--accent-soft)' : hovered ? 'var(--bg-hover)' : 'transparent',
-                    color: active ? 'var(--accent-text)' : hovered ? 'var(--text-secondary)' : 'var(--text-tertiary)',
-                    fontSize: 13,
-                    fontWeight: active ? 600 : 400,
-                    cursor: disabled || active ? 'default' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transition: 'all 0.14s var(--ease-smooth)',
-                }}
-            >
-                {children || n}
-            </button>
-        )
-    }
-
-    const visiblePages = []
-    const delta = 1
-
-    for (let index = 1; index <= totalPages; index += 1) {
-        if (index === 1 || index === totalPages || (index >= page - delta && index <= page + delta)) {
-            visiblePages.push(index)
-        }
-    }
-
-    const visible = []
-    for (let index = 0; index < visiblePages.length; index += 1) {
-        if (index > 0 && visiblePages[index] - visiblePages[index - 1] > 1) visible.push('...')
-        visible.push(visiblePages[index])
-    }
-
-    return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'center', paddingTop: 8 }}>
-            <PageButton n={page - 1} disabled={page === 1}>
-                <IconChevronLeft />
-            </PageButton>
-            {visible.map((value, index) => (
-                value === '...'
-                    ? <span key={`ellipsis-${index}`} style={{ color: 'var(--text-tertiary)', fontSize: 13, padding: '0 4px' }}>...</span>
-                    : <PageButton key={value} n={value} />
-            ))}
-            <PageButton n={page + 1} disabled={page === totalPages}>
-                <IconChevronRight />
-            </PageButton>
-        </div>
-    )
+  if (!totalPages || totalPages <= 1) return null
+  return (
+    <div className="pagination">
+      <button className="btn icon-btn" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Previous page"><ChevronLeft size={16} /></button>
+      <span className="badge">Page {page} of {totalPages}</span>
+      <button className="btn icon-btn" disabled={page >= totalPages} onClick={() => onChange(page + 1)} aria-label="Next page"><ChevronRight size={16} /></button>
+    </div>
+  )
 }
 
-const SORT_OPTIONS = [
-    { value: '-created_at', label: 'Newest first' },
-    { value: 'created_at', label: 'Oldest first' },
-    { value: '-upload_year', label: 'Year (newest)' },
-    { value: 'upload_year', label: 'Year (oldest)' },
-    { value: 'title', label: 'Title A-Z' },
-    { value: '-title', label: 'Title Z-A' },
-    { value: 'category', label: 'Category A-Z' },
-]
+function DocumentRow({ doc, onSaveToggle }) {
+  const navigate = useNavigate()
+
+  function askAbout(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    const title = doc.display_title || doc.title || doc.filename
+    navigate('/chat', { state: { prompt: `Summarize the NBE document "${title}" and include official source references.` } })
+  }
+
+  async function toggleSave(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    onSaveToggle(doc)
+  }
+
+  return (
+    <Link className="card card-hover doc-row" to={`/documents/${doc.id}`}>
+      <div className="doc-icon"><FileText size={20} /></div>
+      <div style={{ minWidth: 0 }}>
+        <div className="cluster doc-badges" style={{ marginBottom: 8 }}>
+          {doc.category && <span className="badge badge-accent">{doc.category}</span>}
+          <span className="badge"><CalendarClock size={14} />{formatDate(doc.publication_date)}</span>
+          <span className="badge">{fileType(doc.file_type)}</span>
+          {doc.saved_by_current_user && <span className="badge badge-amber"><BookmarkCheck size={14} />Saved</span>}
+          {doc.embedded ? <span className="badge badge-amber"><Bot size={14} />AI indexed</span> : <span className="badge">Pending AI</span>}
+        </div>
+        <h2 className="doc-title">{doc.display_title || doc.title || doc.filename}</h2>
+        {doc.summary ? <p className="doc-summary">{doc.summary}</p> : <p className="doc-summary muted">No summary yet. Open the detail view or ask Birr-AI to inspect available indexed text.</p>}
+        <p className="helper-text" style={{ marginTop: 8 }}>{doc.source_host || host(doc.source_url)}</p>
+      </div>
+      <div className="doc-actions cluster" style={{ justifyContent: 'flex-end' }}>
+        <button className={doc.saved_by_current_user ? 'btn btn-primary' : 'btn'} onClick={toggleSave} aria-label={doc.saved_by_current_user ? 'Remove saved document' : 'Save document'}>
+          {doc.saved_by_current_user ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
+          {doc.saved_by_current_user ? 'Saved' : 'Save'}
+        </button>
+        <button className="btn" onClick={askAbout}><Bot size={16} />Ask</button>
+        <a className="btn btn-primary" href={doc.source_url} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
+          <Download size={16} />Official file
+        </a>
+      </div>
+    </Link>
+  )
+}
 
 export default function DocumentsPage() {
-    const navigate = useNavigate()
+  const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [query, setQuery] = useState(searchParams.get('q') || '')
+  const [category, setCategory] = useState(searchParams.get('category') || '')
+  const [sort, setSort] = useState(searchParams.get('sort') || '-created_at')
+  const [embedded, setEmbedded] = useState(searchParams.get('embedded') || '')
+  const [hasSummary, setHasSummary] = useState(searchParams.get('has_summary') || '')
+  const [saved, setSaved] = useState(searchParams.get('saved') || '')
+  const [fileTypeFilter, setFileTypeFilter] = useState(searchParams.get('file_type') || '')
+  const [recent, setRecent] = useState(searchParams.get('recent') || '')
+  const [yearFrom, setYearFrom] = useState(searchParams.get('year_from') || '')
+  const [yearTo, setYearTo] = useState(searchParams.get('year_to') || '')
+  const [page, setPage] = useState(Number(searchParams.get('page') || 1))
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [savingIds, setSavingIds] = useState(new Set())
+  const debouncedQuery = useDebounce(query, 280)
 
-    const [query, setQuery] = useState('')
-    const [category, setCategory] = useState('')
-    const [sort, setSort] = useState('-created_at')
-    const [embedded, setEmbedded] = useState('')
-    const [hasSummary, setHasSummary] = useState('')
-    const [yearFrom, setYearFrom] = useState('')
-    const [yearTo, setYearTo] = useState('')
-    const [page, setPage] = useState(1)
-    const [data, setData] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
-    const [showAdvanced, setShowAdvanced] = useState(false)
+  const fetchDocuments = useCallback(() => {
+    let alive = true
+    setLoading(true)
+    setError('')
+    api.documents.list({
+      q: debouncedQuery,
+      category,
+      sort,
+      embedded,
+      has_summary: hasSummary,
+      saved,
+      file_type: fileTypeFilter,
+      recent,
+      year_from: yearFrom,
+      year_to: yearTo,
+      page,
+      page_size: 24,
+    })
+      .then(result => { if (alive) setData(result) })
+      .catch(err => { if (alive) setError(getErrorMessage(err, 'Could not load documents.')) })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, page, recent, saved, sort, yearFrom, yearTo])
 
-    const debouncedQuery = useDebounce(query, 300)
-    const abortRef = useRef(null)
+  useEffect(() => fetchDocuments(), [fetchDocuments])
 
-    const fetchDocuments = useCallback(() => {
-        if (abortRef.current) abortRef.current.current = false
+  useEffect(() => {
+    setPage(1)
+  }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, recent, saved, sort, yearFrom, yearTo])
 
-        const alive = { current: true }
-        abortRef.current = alive
-
-        setLoading(true)
-        setError(null)
-
-        api.documents.list({
-            q: debouncedQuery,
-            category,
-            sort,
-            embedded,
-            has_summary: hasSummary,
-            year_from: yearFrom,
-            year_to: yearTo,
-            page,
-            page_size: 24,
-        })
-            .then(result => {
-                if (alive.current) {
-                    setData(result)
-                    setLoading(false)
-                }
-            })
-            .catch(err => {
-                if (alive.current) {
-                    setError(err.message)
-                    setLoading(false)
-                }
-            })
-
-        return () => {
-            alive.current = false
-        }
-    }, [debouncedQuery, category, sort, embedded, hasSummary, yearFrom, yearTo, page])
-
-    useEffect(() => {
-        const cleanup = fetchDocuments()
-        return cleanup
-    }, [fetchDocuments])
-
-    useEffect(() => {
-        setPage(1)
-    }, [debouncedQuery, category, sort, embedded, hasSummary, yearFrom, yearTo])
-
-    const activeFilters = (debouncedQuery ? 1 : 0) + (category ? 1 : 0) + (embedded ? 1 : 0) + (hasSummary ? 1 : 0) + (yearFrom ? 1 : 0) + (yearTo ? 1 : 0)
-
-    function clearAll() {
-        setQuery('')
-        setCategory('')
-        setSort('-created_at')
-        setEmbedded('')
-        setHasSummary('')
-        setYearFrom('')
-        setYearTo('')
-        setPage(1)
+  useEffect(() => {
+    const next = new URLSearchParams()
+    const values = {
+      q: debouncedQuery,
+      category,
+      sort: sort === '-created_at' ? '' : sort,
+      embedded,
+      has_summary: hasSummary,
+      saved,
+      file_type: fileTypeFilter,
+      recent,
+      year_from: yearFrom,
+      year_to: yearTo,
+      page: page > 1 ? String(page) : '',
     }
+    Object.entries(values).forEach(([key, value]) => { if (value) next.set(key, value) })
+    setSearchParams(next, { replace: true })
+  }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, page, recent, saved, setSearchParams, sort, yearFrom, yearTo])
 
-    return (
-        <div style={{
-            minHeight: '100dvh',
-            background: 'var(--bg-base)',
-            color: 'var(--text-primary)',
-        }}>
-            <header style={{
-                borderBottom: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
-                position: 'sticky',
-                top: 0,
-                zIndex: 20,
-            }}>
-                <div style={{
-                    maxWidth: 1100,
-                    margin: '0 auto',
-                    padding: '0 24px',
-                    minHeight: 56,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 16,
-                }}>
-                    <BrandLockup size="sm" to="/" style={{ padding: '10px 0' }} />
+  const activeFilters = useMemo(() => [debouncedQuery, category, embedded, hasSummary, saved, fileTypeFilter, recent, yearFrom, yearTo].filter(Boolean).length, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, recent, saved, yearFrom, yearTo])
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-                            <p style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.01em', textAlign: 'right' }}>
-                                Document Index
-                            </p>
-                            {data && (
-                                <p style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 1 }}>
-                                    {data.count.toLocaleString()} document{data.count !== 1 ? 's' : ''}
-                                </p>
-                            )}
-                        </div>
-                        <button
-                            onClick={() => navigate('/chat')}
-                            style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                padding: '8px 12px',
-                                borderRadius: 'var(--radius-md)',
-                                border: '1px solid var(--border-default)',
-                                background: 'transparent',
-                                color: 'var(--text-secondary)',
-                                fontSize: 13,
-                                fontWeight: 500,
-                                cursor: 'pointer',
-                                fontFamily: 'inherit',
-                                transition: 'all 0.16s var(--ease-smooth)',
-                            }}
-                            onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-primary)' }}
-                            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-                        >
-                            <IconBack />
-                            Back to chat
-                        </button>
-                    </div>
-                </div>
-            </header>
+  function clearFilters() {
+    setQuery('')
+    setCategory('')
+    setSort('-created_at')
+    setEmbedded('')
+    setHasSummary('')
+    setSaved('')
+    setFileTypeFilter('')
+    setRecent('')
+    setYearFrom('')
+    setYearTo('')
+    setPage(1)
+    setNotice('')
+  }
 
-            <div style={{
-                maxWidth: 1100,
-                margin: '0 auto',
-                padding: '20px 24px 0',
-            }}>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                    <div style={{
-                        flex: 1,
-                        minWidth: 220,
-                        position: 'relative',
-                        display: 'flex',
-                        alignItems: 'center',
-                    }}>
-                        <span style={{
-                            position: 'absolute',
-                            left: 12,
-                            color: 'var(--text-tertiary)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            pointerEvents: 'none',
-                        }}>
-                            <IconSearch />
-                        </span>
-                        <input
-                            value={query}
-                            onChange={e => setQuery(e.target.value)}
-                            placeholder="Search by title, category, or summary..."
-                            style={{
-                                width: '100%',
-                                padding: '9px 36px 9px 36px',
-                                background: 'var(--bg-surface)',
-                                border: '1px solid var(--border-default)',
-                                borderRadius: 'var(--radius-md)',
-                                color: 'var(--text-primary)',
-                                fontSize: 13,
-                                outline: 'none',
-                                transition: 'border-color 0.15s var(--ease-smooth)',
-                            }}
-                            onFocus={e => { e.target.style.borderColor = 'var(--accent-border)' }}
-                            onBlur={e => { e.target.style.borderColor = 'var(--border-default)' }}
-                        />
-                        {query && (
-                            <button
-                                onClick={() => setQuery('')}
-                                style={{
-                                    position: 'absolute',
-                                    right: 10,
-                                    color: 'var(--text-tertiary)',
-                                    background: 'none',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    padding: 4,
-                                    borderRadius: 4,
-                                }}
-                                onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-secondary)' }}
-                                onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-tertiary)' }}
-                            >
-                                <IconX />
-                            </button>
-                        )}
-                    </div>
+  function applyRecent(range) {
+    setRecent(range.recent)
+    setYearFrom(range.from)
+    setYearTo(range.to)
+  }
 
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center' }}>
-                            <IconFilter />
-                        </span>
-                        <select
-                            value={sort}
-                            onChange={e => setSort(e.target.value)}
-                            style={{
-                                padding: '9px 12px',
-                                background: 'var(--bg-surface)',
-                                border: '1px solid var(--border-default)',
-                                borderRadius: 'var(--radius-md)',
-                                color: 'var(--text-secondary)',
-                                fontSize: 13,
-                                cursor: 'pointer',
-                                outline: 'none',
-                                appearance: 'none',
-                                paddingRight: 28,
-                            }}
-                        >
-                            {SORT_OPTIONS.map(option => (
-                                <option key={option.value} value={option.value}>{option.label}</option>
-                            ))}
-                        </select>
-                        <span style={{
-                            position: 'absolute',
-                            right: 10,
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            pointerEvents: 'none',
-                            color: 'var(--text-tertiary)',
-                        }}>
-                            <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 3.5l3 3 3-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                        </span>
-                    </div>
+  async function toggleSave(doc) {
+    if (savingIds.has(doc.id)) return
+    setSavingIds(prev => new Set(prev).add(doc.id))
+    setError('')
+    setNotice('')
+    const nextSaved = !doc.saved_by_current_user
+    setData(prev => prev ? {
+      ...prev,
+      results: prev.results.map(item => item.id === doc.id ? { ...item, saved_by_current_user: nextSaved } : item),
+    } : prev)
+    try {
+      const updated = nextSaved ? await api.documents.save(doc.id) : await api.documents.unsave(doc.id)
+      setData(prev => {
+        if (!prev) return prev
+        const results = prev.results
+          .map(item => item.id === doc.id ? { ...item, ...updated } : item)
+          .filter(item => !(saved === 'true' && item.id === doc.id && !updated.saved_by_current_user))
+        return {
+          ...prev,
+          count: saved === 'true' && !updated.saved_by_current_user ? Math.max((prev.count || 1) - 1, 0) : prev.count,
+          results,
+        }
+      })
+      setNotice(nextSaved ? 'Document saved.' : 'Document removed from saved documents.')
+    } catch (err) {
+      setData(prev => prev ? {
+        ...prev,
+        results: prev.results.map(item => item.id === doc.id ? { ...item, saved_by_current_user: doc.saved_by_current_user } : item),
+      } : prev)
+      setError(getErrorMessage(err, 'Could not update saved document.'))
+    } finally {
+      setSavingIds(prev => {
+        const next = new Set(prev)
+        next.delete(doc.id)
+        return next
+      })
+    }
+  }
 
-                    <button
-                        onClick={() => setShowAdvanced(!showAdvanced)}
-                        style={{
-                            padding: '8px 12px',
-                            borderRadius: 'var(--radius-md)',
-                            border: `1px solid ${showAdvanced ? 'var(--accent-border)' : 'var(--border-default)'}`,
-                            background: showAdvanced ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                            color: showAdvanced ? 'var(--accent-text)' : 'var(--text-secondary)',
-                            fontSize: 12,
-                            fontWeight: 500,
-                            cursor: 'pointer',
-                            transition: 'all 0.14s var(--ease-smooth)',
-                        }}
-                    >
-                        {showAdvanced ? 'Hide filters' : 'More filters'}
-                    </button>
-                </div>
+  const stats = data?.document_stats
 
-                {data?.categories?.length > 0 && (
-                    <div style={{
-                        display: 'flex',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                        marginTop: 12,
-                        paddingBottom: 4,
-                    }}>
-                        <Chip label="All" active={!category} onClick={() => setCategory('')} />
-                        {data.categories.map(item => (
-                            <Chip
-                                key={item}
-                                label={item}
-                                active={category === item}
-                                onClick={() => setCategory(category === item ? '' : item)}
-                            />
-                        ))}
-                    </div>
-                )}
-
-                {showAdvanced && (
-                    <div style={{
-                        marginTop: 12,
-                        padding: '16px',
-                        background: 'var(--bg-elevated)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                        gap: 12,
-                    }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Indexing Status
-                            </label>
-                            <select
-                                value={embedded}
-                                onChange={e => setEmbedded(e.target.value)}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    cursor: 'pointer',
-                                    outline: 'none',
-                                }}
-                            >
-                                <option value="">All documents</option>
-                                <option value="true">Indexed in AI</option>
-                                <option value="false">Pending indexing</option>
-                            </select>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Summary Status
-                            </label>
-                            <select
-                                value={hasSummary}
-                                onChange={e => setHasSummary(e.target.value)}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    cursor: 'pointer',
-                                    outline: 'none',
-                                }}
-                            >
-                                <option value="">All documents</option>
-                                <option value="true">With summary</option>
-                                <option value="false">Without summary</option>
-                            </select>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Year From
-                            </label>
-                            <input
-                                type="number"
-                                value={yearFrom}
-                                onChange={e => setYearFrom(e.target.value)}
-                                placeholder={data?.year_range?.min ? String(data.year_range.min) : "YYYY"}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    outline: 'none',
-                                }}
-                            />
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                Year To
-                            </label>
-                            <input
-                                type="number"
-                                value={yearTo}
-                                onChange={e => setYearTo(e.target.value)}
-                                placeholder={data?.year_range?.max ? String(data.year_range.max) : "YYYY"}
-                                style={{
-                                    padding: '8px 10px',
-                                    background: 'var(--bg-surface)',
-                                    border: '1px solid var(--border-default)',
-                                    borderRadius: 'var(--radius-md)',
-                                    color: 'var(--text-secondary)',
-                                    fontSize: 12,
-                                    outline: 'none',
-                                }}
-                            />
-                        </div>
-
-                        {data?.embedded_stats && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
-                                    Stats
-                                </label>
-                                <div style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-                                    <div>✓ {data.embedded_stats.indexed} indexed</div>
-                                    <div>⏳ {data.embedded_stats.pending} pending</div>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {activeFilters > 0 && (
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        marginTop: 12,
-                        fontSize: 12,
-                        color: 'var(--text-tertiary)',
-                    }}>
-                        <span>{activeFilters} filter{activeFilters > 1 ? 's' : ''} active</span>
-                        <button
-                            onClick={clearAll}
-                            style={{
-                                fontSize: 12,
-                                color: 'var(--accent-text)',
-                                background: 'none',
-                                border: 'none',
-                                cursor: 'pointer',
-                                padding: 0,
-                                textDecoration: 'underline',
-                                textDecorationColor: 'var(--accent-border)',
-                            }}
-                        >
-                            Clear all
-                        </button>
-                    </div>
-                )}
-            </div>
-
-            <div style={{
-                maxWidth: 1100,
-                margin: '0 auto',
-                padding: '16px 24px 48px',
-            }}>
-                {error && (
-                    <div style={{
-                        padding: '16px 20px',
-                        background: 'var(--red-soft)',
-                        border: '1px solid hsl(0, 30%, 22%)',
-                        borderRadius: 'var(--radius-lg)',
-                        color: 'hsl(0, 40%, 68%)',
-                        fontSize: 13,
-                        marginBottom: 16,
-                    }}>
-                        {error}
-                    </div>
-                )}
-
-                {loading && (
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-                        gap: 12,
-                    }}>
-                        {Array.from({ length: 12 }).map((_, index) => <SkeletonCard key={index} />)}
-                    </div>
-                )}
-
-                {!loading && !error && data && (
-                    <>
-                        {data.results.length === 0 ? (
-                            <div style={{
-                                textAlign: 'center',
-                                padding: '80px 20px',
-                                color: 'var(--text-tertiary)',
-                            }}>
-                                <div style={{ fontSize: 32, marginBottom: 12, opacity: 0.4 }}>[]</div>
-                                <p style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-secondary)' }}>No documents found</p>
-                                <p style={{ fontSize: 13, marginTop: 6 }}>
-                                    Try different search terms or clear the filters.
-                                </p>
-                                {activeFilters > 0 && (
-                                    <button
-                                        onClick={clearAll}
-                                        style={{
-                                            marginTop: 16,
-                                            padding: '8px 16px',
-                                            borderRadius: 'var(--radius-md)',
-                                            border: '1px solid var(--border-default)',
-                                            background: 'var(--bg-surface)',
-                                            color: 'var(--text-secondary)',
-                                            fontSize: 13,
-                                            cursor: 'pointer',
-                                        }}
-                                    >
-                                        Clear filters
-                                    </button>
-                                )}
-                            </div>
-                        ) : (
-                            <>
-                                <div style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-                                    gap: 12,
-                                }}>
-                                    {data.results.map(doc => <DocCard key={doc.id} doc={doc} />)}
-                                </div>
-
-                                {data.total_pages > 1 && (
-                                    <div style={{ marginTop: 28 }}>
-                                        <Pagination page={page} totalPages={data.total_pages} onChange={setPage} />
-                                        <p style={{
-                                            textAlign: 'center',
-                                            fontSize: 12,
-                                            color: 'var(--text-tertiary)',
-                                            marginTop: 8,
-                                        }}>
-                                            Page {page} of {data.total_pages} - {data.count.toLocaleString()} total
-                                        </p>
-                                    </div>
-                                )}
-                            </>
-                        )}
-                    </>
-                )}
-            </div>
+  return (
+    <div className="app-page">
+      <header className="topbar">
+        <div className="page-grid topbar-inner">
+          <BrandLockup size="md" to="/" />
+          <nav className="nav-actions" aria-label="Primary navigation">
+            <Link className="btn" to="/chat"><Bot size={16} />Chat</Link>
+            <Link className="account-nav-link" to="/account" aria-label="Open account settings">
+              {user?.email || 'Account'}
+            </Link>
+          </nav>
         </div>
-    )
+      </header>
+
+      <main className="page-grid">
+        <section style={{ padding: '32px 0 8px' }}>
+          <div className="split" style={{ alignItems: 'flex-end' }}>
+            <div className="stack" style={{ gap: 12 }}>
+              <h1 className="section-title">Search NBE documents before asking the assistant.</h1>
+              <p className="section-copy">Browse downloadable NBE files, filter by category, type, saved state, and date, then open the official source file.</p>
+            </div>
+            <div className="metric" style={{ minWidth: 220 }}>
+              <div className="metric-value">{data?.count?.toLocaleString?.() || '...'}</div>
+              <div className="metric-label">matching documents</div>
+            </div>
+          </div>
+        </section>
+
+        <section className="document-layout">
+          <aside className="surface filter-panel stack">
+            <div className="split">
+              <div className="cluster"><Filter size={16} /><strong>Filters</strong></div>
+              {activeFilters > 0 && <span className="badge badge-accent">{activeFilters}</span>}
+            </div>
+
+            <label>
+              <span className="label">Search</span>
+              <span style={{ position: 'relative', display: 'block' }}>
+                <Search size={16} style={{ position: 'absolute', left: 12, top: 14, color: 'var(--text-tertiary)' }} />
+                <input className="input" value={query} onChange={event => setQuery(event.target.value)} placeholder="Title, source, summary..." style={{ paddingLeft: 40, paddingRight: query ? 40 : 12 }} />
+                {query && <button className="btn btn-ghost icon-btn" onClick={() => setQuery('')} style={{ position: 'absolute', right: 4, top: 4, width: 36, minWidth: 36, minHeight: 36 }} aria-label="Clear search"><X size={16} /></button>}
+              </span>
+            </label>
+
+            <label>
+              <span className="label">Saved</span>
+              <select className="select" value={saved} onChange={event => setSaved(event.target.value)}>
+                <option value="">All documents</option>
+                <option value="true">Saved documents</option>
+                <option value="false">Not saved</option>
+              </select>
+            </label>
+
+            <label>
+              <span className="label">Sort</span>
+              <select className="select" value={sort} onChange={event => setSort(event.target.value)}>
+                {SORT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+
+            <div>
+              <span className="label">Recent ranges</span>
+              <div className="cluster">
+                {RECENT_RANGES.map(range => (
+                  <button key={range.label} className={(recent === range.recent && yearFrom === range.from && yearTo === range.to) ? 'btn btn-primary compact-btn' : 'btn compact-btn'} onClick={() => applyRecent(range)}>
+                    {range.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label>
+              <span className="label">Category</span>
+              <select className="select" value={category} onChange={event => setCategory(event.target.value)}>
+                <option value="">All categories</option>
+                {(data?.categories || []).map(item => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+
+            <label>
+              <span className="label">File type</span>
+              <select className="select" value={fileTypeFilter} onChange={event => setFileTypeFilter(event.target.value)}>
+                {FILE_TYPE_OPTIONS.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+
+            <div className="year-grid">
+              <label>
+                <span className="label">From</span>
+                <input className="input" type="number" value={yearFrom} onChange={event => { setRecent(''); setYearFrom(event.target.value) }} placeholder={data?.year_range?.min || 'Year'} />
+              </label>
+              <label>
+                <span className="label">To</span>
+                <input className="input" type="number" value={yearTo} onChange={event => { setRecent(''); setYearTo(event.target.value) }} placeholder={data?.year_range?.max || 'Year'} />
+              </label>
+            </div>
+
+            <label>
+              <span className="label">AI indexing</span>
+              <select className="select" value={embedded} onChange={event => setEmbedded(event.target.value)}>
+                <option value="">All documents</option>
+                <option value="true">AI indexed</option>
+                <option value="false">Pending AI index</option>
+              </select>
+            </label>
+
+            <label>
+              <span className="label">Summary</span>
+              <select className="select" value={hasSummary} onChange={event => setHasSummary(event.target.value)}>
+                <option value="">All documents</option>
+                <option value="true">With summary</option>
+                <option value="false">Without summary</option>
+              </select>
+            </label>
+
+            {stats && (
+              <div className="surface" style={{ padding: 12, background: 'var(--bg-surface)' }}>
+                <p className="helper-text">AI indexed: {stats.ai_indexed.toLocaleString()} · Summaries: {stats.with_summary.toLocaleString()}</p>
+              </div>
+            )}
+
+            <button className="btn" onClick={clearFilters}><RotateCcw size={16} />Reset filters</button>
+          </aside>
+
+          <section className="stack">
+            <div className="split surface results-header">
+              <div>
+                <strong>Document results</strong>
+                <p className="helper-text">Open rows for metadata and summary, save useful records, or use the official file button directly.</p>
+              </div>
+              <span className="badge"><FileText size={14} />{loading ? 'Loading' : `${data?.results?.length || 0} shown`}</span>
+            </div>
+
+            {notice && <div className="alert alert-success">{notice}</div>}
+            {error && <div className="alert alert-error">{error}</div>}
+            {loading && <SkeletonRows />}
+            {!loading && !error && data?.results?.length === 0 && (
+              <div className="surface empty-state">
+                <FileText size={32} color="var(--text-tertiary)" />
+                <h2 style={{ marginTop: 16 }}>No documents matched</h2>
+                <p className="secondary" style={{ marginTop: 8 }}>Try a broader search term or reset the filters.</p>
+                <button className="btn" onClick={clearFilters} style={{ marginTop: 16 }}><RotateCcw size={16} />Clear filters</button>
+              </div>
+            )}
+            {!loading && !error && data?.results?.length > 0 && (
+              <>
+                <div className="result-list">
+                  {data.results.map(doc => <DocumentRow doc={doc} key={doc.id} onSaveToggle={toggleSave} />)}
+                </div>
+                <Pagination page={page} totalPages={data.total_pages} onChange={setPage} />
+              </>
+            )}
+          </section>
+        </section>
+      </main>
+    </div>
+  )
 }

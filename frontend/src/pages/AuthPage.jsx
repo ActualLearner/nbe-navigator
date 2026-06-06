@@ -1,261 +1,218 @@
-import { useState, useEffect } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
-import { useAuth } from '../hooks/useAuth'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck } from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
+import { useAuth } from '../hooks/useAuth'
+import { supabase } from '../lib/supabase'
 
-const MODES = { signin: 'signin', signup: 'signup', forgot: 'forgot' }
+const MODES = {
+  signin: 'signin',
+  signup: 'signup',
+  reset: 'reset',
+  magic: 'magic',
+  update: 'update',
+}
+
+const MODE_LABELS = {
+  [MODES.signin]: 'Sign in',
+  [MODES.signup]: 'Create account',
+  [MODES.reset]: 'Reset password',
+  [MODES.magic]: 'Magic link',
+  [MODES.update]: 'New password',
+}
 
 export default function AuthPage() {
+  const navigate = useNavigate()
+  const { user } = useAuth()
   const [mode, setMode] = useState(MODES.signin)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const navigate = useNavigate()
-  const { user } = useAuth()
 
-  useEffect(() => { if (user) navigate('/chat', { replace: true }) }, [user, navigate])
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') setMode(MODES.update)
+    })
+    return () => subscription.unsubscribe()
+  }, [])
 
-  function reset() { setError(''); setSuccess('') }
+  useEffect(() => {
+    if (user && mode !== MODES.update) navigate('/chat', { replace: true })
+  }, [mode, navigate, user])
 
-  async function handleSubmit(e) {
-    e.preventDefault()
-    reset(); setLoading(true)
+  function resetMessages() {
+    setError('')
+    setSuccess('')
+  }
+
+  function switchMode(nextMode) {
+    setMode(nextMode)
+    setPassword('')
+    setConfirmPassword('')
+    resetMessages()
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    resetMessages()
+    setLoading(true)
+
     try {
-      if (mode === MODES.forgot) {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      if (mode === MODES.signin) {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
+        if (authError) throw authError
+        navigate('/chat', { replace: true })
+        return
+      }
+
+      if (mode === MODES.signup) {
+        if (password.length < 8) throw new Error('Password must be at least 8 characters.')
+        const { error: authError } = await supabase.auth.signUp({ email, password })
+        if (authError) throw authError
+        setSuccess('Account created. Check your email if confirmation is required, then sign in.')
+        setMode(MODES.signin)
+        setPassword('')
+        return
+      }
+
+      if (mode === MODES.reset) {
+        const { error: authError } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${window.location.origin}/auth`,
         })
-        if (error) throw error
-        setSuccess('Password reset link sent — check your email.')
-      } else if (mode === MODES.signin) {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
-        if (error) throw error
-      } else {
+        if (authError) throw authError
+        setSuccess('Password reset link sent. Check your email and return here to set a new password.')
+        return
+      }
+
+      if (mode === MODES.magic) {
+        const { error: authError } = await supabase.auth.signInWithOtp({
+          email,
+          options: { emailRedirectTo: `${window.location.origin}/chat` },
+        })
+        if (authError) throw authError
+        setSuccess('Magic link sent. Check your email to open the Birr-AI workspace.')
+        return
+      }
+
+      if (mode === MODES.update) {
         if (password.length < 8) throw new Error('Password must be at least 8 characters.')
-        const { error } = await supabase.auth.signUp({ email, password })
-        if (error) throw error
-        setSuccess('Account created! Check your email to confirm before signing in.')
+        if (password !== confirmPassword) throw new Error('Passwords do not match.')
+        const { error: authError } = await supabase.auth.updateUser({ password })
+        if (authError) throw authError
+        setSuccess('Password updated. You can continue to the workspace.')
+        setPassword('')
+        setConfirmPassword('')
+        return
       }
     } catch (err) {
-      console.error(err)
-      setError('We could not complete that request. Please try again.')
+      setError(err.message || 'We could not complete that request. Please try again.')
     } finally {
       setLoading(false)
     }
   }
 
-  const titles = {
-    [MODES.signin]: { h: 'Welcome back', sub: 'Sign in to your account' },
-    [MODES.signup]: { h: 'Create account', sub: 'Start using Birr AI for free' },
-    [MODES.forgot]: { h: 'Reset password', sub: "We'll send you a reset link" },
-  }
+  const needsPassword = mode === MODES.signin || mode === MODES.signup || mode === MODES.update
+  const needsEmail = mode !== MODES.update
 
   return (
-    <div style={{
-      minHeight: '100dvh', display: 'flex',
-      alignItems: 'center', justifyContent: 'center',
-      background: 'var(--bg-base)', padding: '24px',
-    }}>
-      <div style={{ width: '100%', maxWidth: 380 }}>
-        {/* Logo — links back to landing */}
-        <Link to="/" style={{ textDecoration: 'none' }}>
-          <div style={{ textAlign: 'center', marginBottom: 36 }}>
-            <BrandLockup size="lg" to={null} align="center" style={{ marginBottom: 16 }} />
-            <p style={{ fontSize: 13, color: 'var(--text-tertiary)', marginTop: 3 }}>
-              {titles[mode].sub}
+    <div className="auth-shell app-page">
+      <aside className="auth-context">
+        <BrandLockup size="lg" to="/" />
+        <div className="stack" style={{ maxWidth: 680 }}>
+          <span className="badge badge-accent"><ShieldCheck size={14} />Private workspace</span>
+          <h1 className="hero-title" style={{ fontSize: 52 }}>Sign in to search, ask, and verify NBE documents.</h1>
+          <p className="section-copy">
+            Accounts let Birr-AI keep your chat sessions separate while the document index stays connected to official NBE source URLs.
+          </p>
+        </div>
+        <div className="surface" style={{ padding: 20 }}>
+          <p className="section-kicker">Included auth flows</p>
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="cluster"><Mail size={16} color="var(--accent-text)" />Email/password accounts</span>
+            <span className="cluster"><KeyRound size={16} color="var(--accent-text)" />Password reset by email</span>
+            <span className="cluster"><LockKeyhole size={16} color="var(--accent-text)" />Magic-link sign in when enabled</span>
+          </div>
+        </div>
+      </aside>
+
+      <main className="auth-panel">
+        <form className="auth-form stack" onSubmit={handleSubmit}>
+          <div>
+            <p className="section-kicker">Birr-AI account</p>
+            <h2 style={{ fontSize: 28 }}>{MODE_LABELS[mode]}</h2>
+            <p className="helper-text" style={{ marginTop: 8 }}>
+              {mode === MODES.reset
+                ? 'Enter your email and Supabase will send a password recovery link.'
+                : mode === MODES.magic
+                  ? 'Use a one-time email link instead of a password.'
+                  : mode === MODES.update
+                    ? 'Set a new password after opening your recovery email.'
+                    : 'Use the workspace to ask questions and inspect official source links.'}
             </p>
           </div>
-        </Link>
 
-        <div style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-lg)', padding: 28,
-        }}>
-          {/* Tab switcher — only for signin/signup */}
-          {mode !== MODES.forgot && (
-            <div style={{
-              display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4,
-              background: 'var(--bg-base)', borderRadius: 'var(--radius-md)',
-              padding: 4, marginBottom: 24,
-            }}>
-              {[MODES.signin, MODES.signup].map(m => (
-                <button key={m} onClick={() => { setMode(m); reset() }}
-                  style={{
-                    padding: '8px 0', borderRadius: 'var(--radius-sm)',
-                    border: 'none',
-                    background: mode === m ? 'var(--bg-elevated)' : 'transparent',
-                    color: mode === m ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                    fontSize: 13, fontWeight: 500,
-                    cursor: 'pointer', fontFamily: 'inherit',
-                    transition: 'all 0.2s var(--ease-smooth)',
-                  }}>
-                  {m === MODES.signin ? 'Sign in' : 'Sign up'}
-                </button>
-              ))}
-            </div>
+          <div className="tabs" role="tablist" aria-label="Auth mode">
+            {[MODES.signin, MODES.signup, MODES.magic].map(item => (
+              <button key={item} type="button" className={mode === item ? 'tab tab-active' : 'tab'} onClick={() => switchMode(item)}>
+                {MODE_LABELS[item]}
+              </button>
+            ))}
+          </div>
+
+          {needsEmail && (
+            <label>
+              <span className="label">Email</span>
+              <input className="input" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" required />
+            </label>
           )}
 
-          <form onSubmit={handleSubmit}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <Field label="Email">
+          {needsPassword && (
+            <label>
+              <span className="label">Password</span>
+              <span style={{ position: 'relative', display: 'block' }}>
                 <input
-                  type="email" value={email} onChange={e => setEmail(e.target.value)}
-                  placeholder="you@example.com" required
-                  style={inputStyle}
-                  onFocus={e => e.target.style.borderColor = 'var(--accent-border)'}
-                  onBlur={e => e.target.style.borderColor = 'var(--border-default)'}
+                  className="input"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  placeholder="At least 8 characters"
+                  minLength={mode === MODES.signin ? 1 : 8}
+                  required
+                  style={{ paddingRight: 48 }}
                 />
-              </Field>
+                <button type="button" className="btn btn-ghost icon-btn" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} style={{ position: 'absolute', right: 4, top: 4, minHeight: 36, width: 36, minWidth: 36 }}>
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </span>
+            </label>
+          )}
 
-              {mode !== MODES.forgot && (
-                <Field label="Password">
-                  <div style={{ position: 'relative' }}>
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password} onChange={e => setPassword(e.target.value)}
-                      placeholder="••••••••" required minLength={mode === MODES.signup ? 8 : 1}
-                      style={{ ...inputStyle, paddingRight: 40 }}
-                      onFocus={e => e.target.style.borderColor = 'var(--accent-border)'}
-                      onBlur={e => e.target.style.borderColor = 'var(--border-default)'}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(v => !v)}
-                      style={{
-                        position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
-                        border: 'none', background: 'none', color: 'var(--text-tertiary)',
-                        cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center',
-                      }}
-                    >
-                      {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                    </button>
-                  </div>
-                </Field>
-              )}
-            </div>
+          {mode === MODES.update && (
+            <label>
+              <span className="label">Confirm password</span>
+              <input className="input" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} placeholder="Repeat your new password" required minLength={8} />
+            </label>
+          )}
 
-            {/* Forgot password link */}
-            {mode === MODES.signin && (
-              <button
-                type="button"
-                onClick={() => { setMode(MODES.forgot); reset() }}
-                style={{
-                  marginTop: 10, padding: 0, border: 'none', background: 'none',
-                  color: 'var(--text-tertiary)', fontSize: 12, cursor: 'pointer',
-                  fontFamily: 'inherit', transition: 'color 0.15s',
-                }}
-                onMouseEnter={e => e.currentTarget.style.color = 'var(--accent-text)'}
-                onMouseLeave={e => e.currentTarget.style.color = 'var(--text-tertiary)'}
-              >
-                Forgot password?
-              </button>
-            )}
+          {error && <div className="alert alert-error">{error}</div>}
+          {success && <div className="alert alert-success">{success}</div>}
 
-            {error && <Alert type="error">{error}</Alert>}
-            {success && <Alert type="success">{success}</Alert>}
+          <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: '100%' }}>
+            {loading ? 'Working...' : MODE_LABELS[mode]}
+          </button>
 
-            <button
-              type="submit" disabled={loading}
-              style={{
-                width: '100%', marginTop: 20,
-                padding: '11px 0',
-                background: loading ? 'var(--bg-active)' : 'var(--accent-soft)',
-                border: '1px solid var(--accent-border)',
-                borderRadius: 'var(--radius-md)',
-                color: loading ? 'var(--text-tertiary)' : 'var(--accent-text)',
-                fontSize: 14, fontWeight: 500,
-                cursor: loading ? 'not-allowed' : 'pointer',
-                fontFamily: 'inherit',
-                transition: 'all 0.2s var(--ease-smooth)',
-                transform: 'scale(1)',
-              }}
-              onMouseDown={e => { if (!loading) e.currentTarget.style.transform = 'scale(0.98)' }}
-              onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
-              onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
-            >
-              {loading ? 'Please wait…'
-                : mode === MODES.signin ? 'Sign in'
-                  : mode === MODES.signup ? 'Create account'
-                    : 'Send reset link'}
+          <div className="split" style={{ alignItems: 'center' }}>
+            <button type="button" className="btn btn-ghost" onClick={() => switchMode(mode === MODES.reset ? MODES.signin : MODES.reset)}>
+              {mode === MODES.reset ? 'Back to sign in' : 'Forgot password?'}
             </button>
-
-            {/* Back to sign in when in forgot mode */}
-            {mode === MODES.forgot && (
-              <button
-                type="button"
-                onClick={() => { setMode(MODES.signin); reset() }}
-                style={{
-                  width: '100%', marginTop: 10, padding: '9px 0',
-                  background: 'transparent', border: '1px solid var(--border-default)',
-                  borderRadius: 'var(--radius-md)',
-                  color: 'var(--text-secondary)', fontSize: 14, fontWeight: 500,
-                  cursor: 'pointer', fontFamily: 'inherit',
-                  transition: 'all 0.15s var(--ease-smooth)',
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-primary)' }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-              >
-                ← Back to sign in
-              </button>
-            )}
-          </form>
-        </div>
-      </div>
+            <Link className="btn btn-ghost" to="/">Home</Link>
+          </div>
+        </form>
+      </main>
     </div>
   )
-}
-
-function Field({ label, children }) {
-  return (
-    <div>
-      <label style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'block', marginBottom: 6, fontWeight: 500 }}>
-        {label}
-      </label>
-      {children}
-    </div>
-  )
-}
-
-function Alert({ type, children }) {
-  const isError = type === 'error'
-  return (
-    <div style={{
-      marginTop: 12, padding: '10px 12px',
-      background: isError ? 'var(--red-soft)' : 'var(--green-soft)',
-      border: `1px solid ${isError ? 'hsl(0,35%,22%)' : 'hsl(152,25%,20%)'}`,
-      borderRadius: 'var(--radius-md)',
-      color: isError ? 'hsl(0,60%,70%)' : 'hsl(152,45%,60%)',
-      fontSize: 13, lineHeight: 1.5,
-    }}>
-      {children}
-    </div>
-  )
-}
-
-const inputStyle = {
-  width: '100%', padding: '10px 12px',
-  background: 'var(--bg-elevated)',
-  border: '1px solid var(--border-default)',
-  borderRadius: 'var(--radius-md)',
-  color: 'var(--text-primary)', fontSize: 14,
-  outline: 'none', fontFamily: 'inherit',
-  transition: 'border-color 0.15s var(--ease-smooth)',
-  display: 'block',
-}
-
-function EyeIcon() {
-  return <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-    <path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" stroke="currentColor" strokeWidth="1.3" />
-    <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.3" />
-  </svg>
-}
-function EyeOffIcon() {
-  return <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-    <path d="M2 2l12 12M6.5 6.6A2 2 0 0010 10M4 4.3C2.3 5.5 1 8 1 8s2.5 5 7 5c1.4 0 2.6-.4 3.7-1M7 3.1C7.3 3 7.7 3 8 3c4.5 0 7 5 7 5s-.7 1.4-2 2.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
 }

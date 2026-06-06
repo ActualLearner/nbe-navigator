@@ -44,12 +44,34 @@ async function readResponseBody(res) {
   }
 }
 
+function validationDetailToText(detail) {
+  if (!detail || typeof detail !== 'object') return ''
+  const firstKey = Object.keys(detail)[0]
+  if (!firstKey) return ''
+  const value = detail[firstKey]
+  const message = Array.isArray(value) ? value[0] : value
+  if (!message) return ''
+  return `${firstKey.replaceAll('_', ' ')}: ${message}`
+}
+
 function buildRequestError(status, payload) {
+  let message = `Request failed: ${status}`
+
   if (payload && typeof payload === 'object') {
-    return new Error(payload.user_message || payload.detail || `Request failed: ${status}`)
+    message = payload.user_message || validationDetailToText(payload.detail) || payload.detail || message
+  } else if (payload) {
+    message = String(payload)
   }
 
-  return new Error(String(payload || `Request failed: ${status}`))
+  const error = new Error(String(message))
+  error.status = status
+  error.response = payload
+  error.userMessage = payload?.user_message || String(message)
+  return error
+}
+
+export function getErrorMessage(error, fallback = 'We could not complete that request. Please try again.') {
+  return error?.response?.user_message || error?.userMessage || error?.message || fallback
 }
 
 async function getToken() {
@@ -70,10 +92,7 @@ async function request(path, options = {}) {
   })
   const data = await readResponseBody(res)
   if (!res.ok) {
-    const error = buildRequestError(res.status, data)
-    error.status = res.status
-    error.response = data
-    throw error
+    throw buildRequestError(res.status, data)
   }
   return data
 }
@@ -136,11 +155,18 @@ async function streamRequest(path, options = {}, onEvent) {
     if (done) break
   }
 
-  const error = new Error('Stream ended before the response completed.')
-  throw error
+  throw new Error('Stream ended before the response completed.')
 }
 
-// Sessions
+function withQuery(basePath, params = {}) {
+  const qs = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') qs.set(key, value)
+  })
+  const query = qs.toString()
+  return `${basePath}${query ? `?${query}` : ''}`
+}
+
 export const api = {
   sessions: {
     list: () => request('/api/sessions/'),
@@ -164,16 +190,19 @@ export const api = {
     delete: (sessionId, messageId) =>
       request(`/api/sessions/${sessionId}/messages/${messageId}/`, { method: 'DELETE' }),
   },
+  account: {
+    get: () => request('/api/account/'),
+    update: (data) => request('/api/account/', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  },
   documents: {
-    list: (params = {}) => {
-      const qs = new URLSearchParams()
-      Object.entries(params).forEach(([key, value]) => {
-        if (value !== undefined && value !== null && value !== '') qs.set(key, value)
-      })
-      const query = qs.toString()
-      return request(`/api/documents/${query ? `?${query}` : ''}`)
-    },
+    list: (params = {}) => request(withQuery('/api/documents/', params)),
+    saved: (params = {}) => request(withQuery('/api/documents/saved/', params)),
     get: (id, { includeMarkdown = false } = {}) =>
-      request(`/api/documents/${id}/${includeMarkdown ? '?include_markdown=true' : ''}`),
+      request(withQuery(`/api/documents/${id}/`, { include_markdown: includeMarkdown ? 'true' : '' })),
+    save: (id) => request(`/api/documents/${id}/save/`, { method: 'POST' }),
+    unsave: (id) => request(`/api/documents/${id}/save/`, { method: 'DELETE' }),
   },
 }
