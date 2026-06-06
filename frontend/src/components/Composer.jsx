@@ -50,7 +50,7 @@ export default function Composer({ onSend, sending, initialValue = '' }) {
           {sending ? <Loader2 className="spin" size={16} /> : <Send size={16} />}
         </button>
       </div>
-      <p className="helper-text" style={{ textAlign: 'center', marginTop: 8 }}>Enter to send · Shift+Enter for a new line · Verify important answers against official NBE links</p>
+      <p className="helper-text" style={{ textAlign: 'center', marginTop: 8 }}>Enter to send / Shift+Enter for a new line / verify important answers against official NBE links</p>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { AtSign, Bot, BriefcaseBusiness, Building2, FileText, KeyRound, LogOut, Save, UserCircle } from 'lucide-react'
-import BrandLockup from '../components/brand/BrandLockup'
+import { useNavigate } from 'react-router-dom'
+import { AtSign, BriefcaseBusiness, Building2, KeyRound, LogOut, Save, UserCircle, X } from 'lucide-react'
+import AppTopbar from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { supabase } from '../lib/supabase'
@@ -17,6 +17,7 @@ export default function AccountPage() {
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
   const [form, setForm] = useState(EMPTY_FORM)
+  const [accountStats, setAccountStats] = useState(null)
   const [email, setEmail] = useState(user?.email || '')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(true)
@@ -39,11 +40,18 @@ export default function AccountPage() {
           preferred_home: data.preferred_home || 'chat',
         })
         setEmail(data.email || user?.email || '')
+        setAccountStats(data.stats || null)
       })
       .catch(err => { if (alive) setError(getErrorMessage(err, 'Could not load account settings.')) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [user?.email])
+
+  useEffect(() => {
+    if (!success) return undefined
+    const timer = window.setTimeout(() => setSuccess(''), 3600)
+    return () => window.clearTimeout(timer)
+  }, [success])
 
   function updateField(name, value) {
     setForm(prev => ({ ...prev, [name]: value }))
@@ -64,6 +72,7 @@ export default function AccountPage() {
         role: data.role || '',
         preferred_home: data.preferred_home || 'chat',
       })
+      setAccountStats(data.stats || null)
       setSuccess('Account settings saved.')
     } catch (err) {
       setError(getErrorMessage(err, 'Could not save account settings.'))
@@ -82,7 +91,7 @@ export default function AccountPage() {
       if (!trimmed) throw new Error('Enter an email address.')
       const { error: authError } = await supabase.auth.updateUser({ email: trimmed })
       if (authError) throw authError
-      setSuccess('Email update started. Check your email for Supabase confirmation if your project requires it.')
+      setSuccess('Email update started. Check your email to confirm the change if required.')
     } catch (err) {
       setError(err.message || 'Could not update email.')
     } finally {
@@ -115,29 +124,31 @@ export default function AccountPage() {
 
   return (
     <div className="app-page">
-      <header className="topbar">
-        <div className="page-grid topbar-inner">
-          <BrandLockup size="md" to="/" />
-          <nav className="nav-actions" aria-label="Primary navigation">
-            <Link className="btn" to="/chat"><Bot size={16} />Chat</Link>
-            <Link className="btn" to="/documents"><FileText size={16} />Documents</Link>
-            <Link className="account-nav-link" to="/account" aria-current="page">
-              {user?.email || 'Account'}
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppTopbar user={user} />
 
       <main className="page-grid account-page">
         <section className="split account-hero">
           <div className="stack" style={{ gap: 12 }}>
-            <h1 className="section-title">Keep your Birr-AI workspace tied to your role and document habits.</h1>
-            <p className="section-copy">Profile fields stay in the app database. Email and password changes are handled by Supabase Auth.</p>
+            <div className="cluster">
+              <span className="badge badge-accent">Workspace profile</span>
+              <span className="badge">Account access</span>
+            </div>
+            <h1 className="section-title">Account settings</h1>
+            <p className="section-copy">Update your profile, default workspace, email, and password.</p>
+          </div>
+          <div className="metric" style={{ minWidth: 220 }}>
+            <div className="metric-value">{accountStats?.saved_documents?.toLocaleString?.() ?? '...'}</div>
+            <div className="metric-label">saved documents</div>
           </div>
         </section>
 
         {error && <div className="alert alert-error account-alert">{error}</div>}
-        {success && <div className="alert alert-success account-alert">{success}</div>}
+        {success && (
+          <div className="alert alert-success account-alert notice-alert" role="status">
+            <span>{success}</span>
+            <button className="btn btn-ghost icon-btn notice-close" type="button" onClick={() => setSuccess('')} aria-label="Dismiss notice"><X size={16} /></button>
+          </div>
+        )}
 
         {loading ? (
           <section className="surface account-loading">
@@ -147,8 +158,8 @@ export default function AccountPage() {
           <section className="account-layout">
             <form className="surface stack account-card" onSubmit={saveProfile}>
               <div>
-                <p className="section-kicker">Workspace profile</p>
-                <h2 className="panel-title">App settings</h2>
+                <p className="section-kicker">App settings</p>
+                <h2 className="panel-title">Profile</h2>
               </div>
 
               <label>
@@ -179,7 +190,7 @@ export default function AccountPage() {
                 <span className="label">Default workspace</span>
                 <select className="select" value={form.preferred_home} onChange={event => updateField('preferred_home', event.target.value)}>
                   <option value="chat">Chat first</option>
-                  <option value="documents">Document index first</option>
+                  <option value="documents">Documents first</option>
                 </select>
               </label>
 
@@ -191,7 +202,7 @@ export default function AccountPage() {
             <aside className="stack">
               <form className="surface stack account-card" onSubmit={updateEmail}>
                 <div>
-                  <p className="section-kicker">Supabase identity</p>
+                  <p className="section-kicker">Identity</p>
                   <h2 className="panel-title">Email</h2>
                 </div>
                 <label>
@@ -219,7 +230,7 @@ export default function AccountPage() {
                 <button className="btn" type="submit" disabled={identitySaving || !password}>Update password</button>
               </form>
 
-              <button className="btn btn-ghost" onClick={handleSignOut} style={{ width: '100%', justifyContent: 'flex-start' }}>
+              <button className="btn account-signout-btn" onClick={handleSignOut} style={{ width: '100%', justifyContent: 'flex-start' }}>
                 <LogOut size={16} />Sign out
               </button>
             </aside>

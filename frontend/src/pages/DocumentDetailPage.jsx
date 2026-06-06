@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Bookmark, BookmarkCheck, Bot, Calendar, Download, ExternalLink, FileText, Link as LinkIcon, MessageSquare, ShieldCheck } from 'lucide-react'
-import BrandLockup from '../components/brand/BrandLockup'
+import { useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Bookmark, BookmarkCheck, Bot, Calendar, Download, ExternalLink, FileText, Link as LinkIcon, MessageSquare, ShieldCheck, X } from 'lucide-react'
+import AppTopbar from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 
@@ -50,6 +50,12 @@ export default function DocumentDetailPage() {
     return () => { alive = false }
   }, [documentId])
 
+  useEffect(() => {
+    if (!notice) return undefined
+    const timer = window.setTimeout(() => setNotice(''), 3200)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
   const markdownPreview = useMemo(() => {
     const text = doc?.extracted_markdown?.trim() || ''
     if (!text) return ''
@@ -84,27 +90,23 @@ export default function DocumentDetailPage() {
     }
   }
 
+  const title = doc?.display_title || doc?.title || doc?.filename || 'Untitled document'
+
   return (
     <div className="app-page">
-      <header className="topbar">
-        <div className="page-grid topbar-inner">
-          <BrandLockup size="md" to="/" />
-          <nav className="nav-actions" aria-label="Primary navigation">
-            <Link className="btn btn-ghost" to="/documents"><FileText size={16} />Documents</Link>
-            <Link className="btn" to="/chat"><MessageSquare size={16} />Chat</Link>
-            <Link className="account-nav-link" to="/account" aria-label="Open account settings">
-              {user?.email || 'Account'}
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppTopbar user={user} />
 
       <main className="page-grid detail-page">
-        <button className="btn btn-ghost" onClick={() => navigate('/documents')} style={{ marginBottom: 24 }}>
+        <button className="btn btn-ghost" onClick={() => navigate('/documents')} style={{ marginBottom: 20 }}>
           <ArrowLeft size={16} />Back to index
         </button>
 
-        {notice && <div className="alert alert-success" style={{ marginBottom: 16 }}>{notice}</div>}
+        {notice && (
+          <div className="alert alert-success notice-alert" role="status" style={{ marginBottom: 16 }}>
+            <span>{notice}</span>
+            <button className="btn btn-ghost icon-btn notice-close" type="button" onClick={() => setNotice('')} aria-label="Dismiss notice"><X size={16} /></button>
+          </div>
+        )}
 
         {loading && (
           <div className="surface" style={{ padding: 24 }}>
@@ -122,16 +124,17 @@ export default function DocumentDetailPage() {
                   {doc.category && <span className="badge badge-accent">{doc.category}</span>}
                   <span className="badge"><FileText size={14} />{fileLabel(doc.file_type)}</span>
                   <span className="badge"><Calendar size={14} />{formatDate(doc.publication_date)}</span>
-                  {doc.saved_by_current_user && <span className="badge badge-amber"><BookmarkCheck size={14} />Saved</span>}
-                  {doc.embedded ? <span className="badge badge-amber"><Bot size={14} />AI indexed</span> : <span className="badge">Pending AI index</span>}
+                  {doc.saved_by_current_user && <span className="badge badge-green"><BookmarkCheck size={14} />Saved</span>}
+                  {doc.embedded ? <span className="badge badge-blue"><Bot size={14} />AI indexed</span> : <span className="badge badge-amber">Pending AI index</span>}
                 </div>
 
-                <h1 className="section-title detail-title">{doc.display_title || doc.title || doc.filename}</h1>
+                <p className="section-kicker">Document detail</p>
+                <h1 className="section-title detail-title">{title}</h1>
                 <p className="section-copy" style={{ marginTop: 16 }}>
-                  This view keeps the official NBE source visible before you use the assistant. Birr-AI can help summarize and navigate, but the source document remains the reference.
+                  Inspect the metadata, open the official NBE file, or ask Birr-AI to summarize it with source references.
                 </p>
 
-                <div className="cluster detail-actions" style={{ marginTop: 24 }}>
+                <div className="cluster detail-actions">
                   <a className="btn btn-primary" href={doc.source_url} target="_blank" rel="noopener noreferrer">
                     <Download size={16} />Open official file
                   </a>
@@ -153,7 +156,7 @@ export default function DocumentDetailPage() {
               <div className="surface detail-section">
                 <div className="split" style={{ alignItems: 'flex-start', marginBottom: 16 }}>
                   <div>
-                    <p className="section-kicker">Document Summary</p>
+                    <p className="section-kicker">Document summary</p>
                     <h2 className="panel-title">What the index knows</h2>
                   </div>
                   <ShieldCheck size={20} color="var(--accent-text)" />
@@ -161,13 +164,13 @@ export default function DocumentDetailPage() {
                 {doc.summary ? (
                   <p className="section-copy" style={{ fontSize: 15 }}>{doc.summary}</p>
                 ) : (
-                  <p className="secondary">No generated summary is available yet. Open the official file or ask Birr-AI to inspect available indexed content.</p>
+                  <p className="secondary">No generated summary is available yet. The direct NBE file remains the reference.</p>
                 )}
               </div>
 
               {markdownPreview && (
                 <div className="surface detail-section">
-                  <p className="section-kicker">Extracted Text Preview</p>
+                  <p className="section-kicker">Extracted text preview</p>
                   <pre className="markdown-preview">{markdownPreview}</pre>
                 </div>
               )}
@@ -180,7 +183,7 @@ export default function DocumentDetailPage() {
                   <a className="source-link" href={doc.source_url} target="_blank" rel="noopener noreferrer">
                     <LinkIcon size={16} />
                     <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', color: 'var(--text-primary)' }}>Official file</strong>
+                      <strong style={{ display: 'block', color: 'var(--text)' }}>Official file</strong>
                       <span className="helper-text truncate">{doc.source_host || host(doc.source_url)}</span>
                     </span>
                   </a>
@@ -188,7 +191,7 @@ export default function DocumentDetailPage() {
                     <a className="source-link" href={doc.source_page} target="_blank" rel="noopener noreferrer">
                       <ExternalLink size={16} />
                       <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', color: 'var(--text-primary)' }}>Source page</strong>
+                        <strong style={{ display: 'block', color: 'var(--text)' }}>Source page</strong>
                         <span className="helper-text truncate">{doc.source_page_host || host(doc.source_page)}</span>
                       </span>
                     </a>

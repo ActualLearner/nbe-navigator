@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Bookmark, BookmarkCheck, Bot, CalendarClock, ChevronLeft, ChevronRight, Download, FileText, Filter, RotateCcw, Search, X } from 'lucide-react'
-import BrandLockup from '../components/brand/BrandLockup'
+import { Bookmark, BookmarkCheck, Bot, CalendarClock, ChevronLeft, ChevronRight, Database, Download, FileText, Filter, RotateCcw, Search, ShieldCheck, X } from 'lucide-react'
+import AppTopbar from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 
@@ -17,9 +17,9 @@ const SORT_OPTIONS = [
 
 const RECENT_RANGES = [
   { label: 'All years', from: '', to: '', recent: '' },
-  { label: 'This week', from: '', to: '', recent: 'week' },
-  { label: 'This month', from: '', to: '', recent: 'month' },
-  { label: 'This quarter', from: '', to: '', recent: 'quarter' },
+  { label: 'Week', from: '', to: '', recent: 'week' },
+  { label: 'Month', from: '', to: '', recent: 'month' },
+  { label: 'Quarter', from: '', to: '', recent: 'quarter' },
   { label: '2026', from: '2026', to: '2026', recent: '' },
   { label: '2025+', from: '2025', to: '', recent: '' },
   { label: '2024+', from: '2024', to: '', recent: '' },
@@ -63,14 +63,14 @@ function fileType(type) {
 
 function SkeletonRows() {
   return (
-    <div className="result-list">
+    <div className="result-list" aria-label="Loading documents">
       {Array.from({ length: 8 }).map((_, index) => (
         <div key={index} className="card doc-row" style={{ animation: 'pulse 1.4s var(--ease-smooth) infinite' }}>
           <div className="doc-icon" />
           <div className="stack" style={{ gap: 8 }}>
-            <div style={{ height: 16, width: '72%', background: 'var(--bg-muted)', borderRadius: 4 }} />
-            <div style={{ height: 12, width: '90%', background: 'var(--bg-muted)', borderRadius: 4 }} />
-            <div style={{ height: 12, width: '54%', background: 'var(--bg-muted)', borderRadius: 4 }} />
+            <div style={{ height: 16, width: '72%', background: 'var(--surface-subtle)', borderRadius: 4 }} />
+            <div style={{ height: 12, width: '90%', background: 'var(--surface-subtle)', borderRadius: 4 }} />
+            <div style={{ height: 12, width: '54%', background: 'var(--surface-subtle)', borderRadius: 4 }} />
           </div>
         </div>
       ))}
@@ -91,11 +91,11 @@ function Pagination({ page, totalPages, onChange }) {
 
 function DocumentRow({ doc, onSaveToggle }) {
   const navigate = useNavigate()
+  const title = doc.display_title || doc.title || doc.filename || 'Untitled document'
 
   function askAbout(event) {
     event.preventDefault()
     event.stopPropagation()
-    const title = doc.display_title || doc.title || doc.filename
     navigate('/chat', { state: { prompt: `Summarize the NBE document "${title}" and include official source references.` } })
   }
 
@@ -106,31 +106,31 @@ function DocumentRow({ doc, onSaveToggle }) {
   }
 
   return (
-    <Link className="card card-hover doc-row" to={`/documents/${doc.id}`}>
-      <div className="doc-icon"><FileText size={20} /></div>
-      <div style={{ minWidth: 0 }}>
-        <div className="cluster doc-badges" style={{ marginBottom: 8 }}>
+    <article className="card card-hover doc-row">
+      <Link className="doc-icon" to={`/documents/${doc.id}`} aria-label={`Open ${title}`}><FileText size={20} /></Link>
+      <div className="doc-row-main">
+        <div className="cluster doc-badges">
           {doc.category && <span className="badge badge-accent">{doc.category}</span>}
           <span className="badge"><CalendarClock size={14} />{formatDate(doc.publication_date)}</span>
           <span className="badge">{fileType(doc.file_type)}</span>
-          {doc.saved_by_current_user && <span className="badge badge-amber"><BookmarkCheck size={14} />Saved</span>}
-          {doc.embedded ? <span className="badge badge-amber"><Bot size={14} />AI indexed</span> : <span className="badge">Pending AI</span>}
+          {doc.saved_by_current_user && <span className="badge badge-green"><BookmarkCheck size={14} />Saved</span>}
+          {doc.embedded ? <span className="badge badge-blue"><Bot size={14} />AI indexed</span> : <span className="badge badge-amber">Pending AI</span>}
         </div>
-        <h2 className="doc-title">{doc.display_title || doc.title || doc.filename}</h2>
-        {doc.summary ? <p className="doc-summary">{doc.summary}</p> : <p className="doc-summary muted">No summary yet. Open the detail view or ask Birr-AI to inspect available indexed text.</p>}
-        <p className="helper-text" style={{ marginTop: 8 }}>{doc.source_host || host(doc.source_url)}</p>
+        <h2 className="doc-title"><Link className="doc-title-link" to={`/documents/${doc.id}`}>{title}</Link></h2>
+        {doc.summary ? <p className="doc-summary">{doc.summary}</p> : <p className="doc-summary muted">No generated summary yet. The official file is still available.</p>}
+        <p className="helper-text" style={{ marginTop: 8 }}>{doc.source_host || host(doc.source_url)} / {doc.filename || 'download'}</p>
       </div>
-      <div className="doc-actions cluster" style={{ justifyContent: 'flex-end' }}>
+      <div className="doc-actions cluster">
         <button className={doc.saved_by_current_user ? 'btn btn-primary' : 'btn'} onClick={toggleSave} aria-label={doc.saved_by_current_user ? 'Remove saved document' : 'Save document'}>
           {doc.saved_by_current_user ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
           {doc.saved_by_current_user ? 'Saved' : 'Save'}
         </button>
         <button className="btn" onClick={askAbout}><Bot size={16} />Ask</button>
-        <a className="btn btn-primary" href={doc.source_url} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
+        <a className="btn btn-primary" href={doc.source_url} target="_blank" rel="noopener noreferrer">
           <Download size={16} />Official file
         </a>
       </div>
-    </Link>
+    </article>
   )
 }
 
@@ -184,6 +184,12 @@ export default function DocumentsPage() {
   useEffect(() => {
     setPage(1)
   }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, recent, saved, sort, yearFrom, yearTo])
+
+  useEffect(() => {
+    if (!notice) return undefined
+    const timer = window.setTimeout(() => setNotice(''), 3200)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   useEffect(() => {
     const next = new URLSearchParams()
@@ -267,68 +273,68 @@ export default function DocumentsPage() {
   }
 
   const stats = data?.document_stats
+  const embeddedStats = data?.embedded_stats
+  const shown = data?.results?.length || 0
 
   return (
     <div className="app-page">
-      <header className="topbar">
-        <div className="page-grid topbar-inner">
-          <BrandLockup size="md" to="/" />
-          <nav className="nav-actions" aria-label="Primary navigation">
-            <Link className="btn" to="/chat"><Bot size={16} />Chat</Link>
-            <Link className="account-nav-link" to="/account" aria-label="Open account settings">
-              {user?.email || 'Account'}
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppTopbar user={user} />
 
       <main className="page-grid">
-        <section style={{ padding: '32px 0 8px' }}>
-          <div className="split" style={{ alignItems: 'flex-end' }}>
+        <section className="workspace-hero">
+          <div className="workspace-title-row">
             <div className="stack" style={{ gap: 12 }}>
-              <h1 className="section-title">Search NBE documents before asking the assistant.</h1>
-              <p className="section-copy">Browse downloadable NBE files, filter by category, type, saved state, and date, then open the official source file.</p>
+              <div className="cluster">
+                <span className="badge badge-accent"><Database size={14} />Documents</span>
+                <span className="badge"><ShieldCheck size={14} />Official-source first</span>
+              </div>
+              <h1 className="section-title">Search our corpus</h1>
+              <p className="section-copy">Find NBE documents by title, source, category, file type, and year.</p>
             </div>
-            <div className="metric" style={{ minWidth: 220 }}>
-              <div className="metric-value">{data?.count?.toLocaleString?.() || '...'}</div>
-              <div className="metric-label">matching documents</div>
+            <div className="metric-row" style={{ minWidth: 520 }}>
+              <div className="metric"><div className="metric-value">{data?.count?.toLocaleString?.() || '...'}</div><div className="metric-label">matching</div></div>
+              <div className="metric"><div className="metric-value">{stats?.with_summary?.toLocaleString?.() || '...'}</div><div className="metric-label">with summaries</div></div>
+              <div className="metric"><div className="metric-value">{embeddedStats?.indexed?.toLocaleString?.() || '...'}</div><div className="metric-label">AI indexed</div></div>
+              <div className="metric"><div className="metric-value">{data?.categories?.length?.toLocaleString?.() || '...'}</div><div className="metric-label">categories</div></div>
             </div>
           </div>
         </section>
 
         <section className="document-layout">
-          <aside className="surface filter-panel stack">
+          <aside className="surface filter-panel stack" aria-label="Document filters">
             <div className="split">
               <div className="cluster"><Filter size={16} /><strong>Filters</strong></div>
-              {activeFilters > 0 && <span className="badge badge-accent">{activeFilters}</span>}
+              {activeFilters > 0 && <span className="badge badge-accent">{activeFilters} active</span>}
             </div>
 
             <label>
               <span className="label">Search</span>
               <span style={{ position: 'relative', display: 'block' }}>
-                <Search size={16} style={{ position: 'absolute', left: 12, top: 14, color: 'var(--text-tertiary)' }} />
+                <Search size={16} style={{ position: 'absolute', left: 12, top: 13, color: 'var(--text-subtle)' }} />
                 <input className="input" value={query} onChange={event => setQuery(event.target.value)} placeholder="Title, source, summary..." style={{ paddingLeft: 40, paddingRight: query ? 40 : 12 }} />
-                {query && <button className="btn btn-ghost icon-btn" onClick={() => setQuery('')} style={{ position: 'absolute', right: 4, top: 4, width: 36, minWidth: 36, minHeight: 36 }} aria-label="Clear search"><X size={16} /></button>}
+                {query && <button className="btn btn-ghost icon-btn" onClick={() => setQuery('')} style={{ position: 'absolute', right: 4, top: 4, width: 34, minWidth: 34, minHeight: 34 }} aria-label="Clear search"><X size={16} /></button>}
               </span>
             </label>
 
-            <label>
-              <span className="label">Saved</span>
-              <select className="select" value={saved} onChange={event => setSaved(event.target.value)}>
-                <option value="">All documents</option>
-                <option value="true">Saved documents</option>
-                <option value="false">Not saved</option>
-              </select>
-            </label>
+            <div className="filter-section">
+              <label>
+                <span className="label">Saved</span>
+                <select className="select" value={saved} onChange={event => setSaved(event.target.value)}>
+                  <option value="">All documents</option>
+                  <option value="true">Saved documents</option>
+                  <option value="false">Not saved</option>
+                </select>
+              </label>
 
-            <label>
-              <span className="label">Sort</span>
-              <select className="select" value={sort} onChange={event => setSort(event.target.value)}>
-                {SORT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>
+              <label>
+                <span className="label">Sort</span>
+                <select className="select" value={sort} onChange={event => setSort(event.target.value)}>
+                  {SORT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+            </div>
 
-            <div>
+            <div className="filter-section">
               <span className="label">Recent ranges</span>
               <div className="cluster">
                 {RECENT_RANGES.map(range => (
@@ -339,55 +345,59 @@ export default function DocumentsPage() {
               </div>
             </div>
 
-            <label>
-              <span className="label">Category</span>
-              <select className="select" value={category} onChange={event => setCategory(event.target.value)}>
-                <option value="">All categories</option>
-                {(data?.categories || []).map(item => <option key={item} value={item}>{item}</option>)}
-              </select>
-            </label>
-
-            <label>
-              <span className="label">File type</span>
-              <select className="select" value={fileTypeFilter} onChange={event => setFileTypeFilter(event.target.value)}>
-                {FILE_TYPE_OPTIONS.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>
-
-            <div className="year-grid">
+            <div className="filter-section">
               <label>
-                <span className="label">From</span>
-                <input className="input" type="number" value={yearFrom} onChange={event => { setRecent(''); setYearFrom(event.target.value) }} placeholder={data?.year_range?.min || 'Year'} />
+                <span className="label">Category</span>
+                <select className="select" value={category} onChange={event => setCategory(event.target.value)}>
+                  <option value="">All categories</option>
+                  {(data?.categories || []).map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
               </label>
+
               <label>
-                <span className="label">To</span>
-                <input className="input" type="number" value={yearTo} onChange={event => { setRecent(''); setYearTo(event.target.value) }} placeholder={data?.year_range?.max || 'Year'} />
+                <span className="label">File type</span>
+                <select className="select" value={fileTypeFilter} onChange={event => setFileTypeFilter(event.target.value)}>
+                  {FILE_TYPE_OPTIONS.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}
+                </select>
               </label>
+
+              <div className="year-grid">
+                <label>
+                  <span className="label">From</span>
+                  <input className="input" type="number" value={yearFrom} onChange={event => { setRecent(''); setYearFrom(event.target.value) }} placeholder={data?.year_range?.min || 'Year'} />
+                </label>
+                <label>
+                  <span className="label">To</span>
+                  <input className="input" type="number" value={yearTo} onChange={event => { setRecent(''); setYearTo(event.target.value) }} placeholder={data?.year_range?.max || 'Year'} />
+                </label>
+              </div>
             </div>
 
-            <label>
-              <span className="label">AI indexing</span>
-              <select className="select" value={embedded} onChange={event => setEmbedded(event.target.value)}>
-                <option value="">All documents</option>
-                <option value="true">AI indexed</option>
-                <option value="false">Pending AI index</option>
-              </select>
-            </label>
+            <div className="filter-section">
+              <label>
+                <span className="label">AI indexing</span>
+                <select className="select" value={embedded} onChange={event => setEmbedded(event.target.value)}>
+                  <option value="">All documents</option>
+                  <option value="true">AI indexed</option>
+                  <option value="false">Pending AI index</option>
+                </select>
+              </label>
 
-            <label>
-              <span className="label">Summary</span>
-              <select className="select" value={hasSummary} onChange={event => setHasSummary(event.target.value)}>
-                <option value="">All documents</option>
-                <option value="true">With summary</option>
-                <option value="false">Without summary</option>
-              </select>
-            </label>
+              <label>
+                <span className="label">Summary</span>
+                <select className="select" value={hasSummary} onChange={event => setHasSummary(event.target.value)}>
+                  <option value="">All documents</option>
+                  <option value="true">With summary</option>
+                  <option value="false">Without summary</option>
+                </select>
+              </label>
 
-            {stats && (
-              <div className="surface" style={{ padding: 12, background: 'var(--bg-surface)' }}>
-                <p className="helper-text">AI indexed: {stats.ai_indexed.toLocaleString()} · Summaries: {stats.with_summary.toLocaleString()}</p>
-              </div>
-            )}
+              {stats && (
+                <div className="surface surface-muted" style={{ padding: 12 }}>
+                  <p className="helper-text">Indexed: {stats.ai_indexed.toLocaleString()} / Pending: {stats.pending_ai_index.toLocaleString()}</p>
+                </div>
+              )}
+            </div>
 
             <button className="btn" onClick={clearFilters}><RotateCcw size={16} />Reset filters</button>
           </aside>
@@ -396,19 +406,24 @@ export default function DocumentsPage() {
             <div className="split surface results-header">
               <div>
                 <strong>Document results</strong>
-                <p className="helper-text">Open rows for metadata and summary, save useful records, or use the official file button directly.</p>
+                <p className="helper-text">Open metadata, save records, ask about a document, or go straight to the official file.</p>
               </div>
-              <span className="badge"><FileText size={14} />{loading ? 'Loading' : `${data?.results?.length || 0} shown`}</span>
+              <span className="badge"><FileText size={14} />{loading ? 'Loading' : `${shown} shown`}</span>
             </div>
 
-            {notice && <div className="alert alert-success">{notice}</div>}
+            {notice && (
+              <div className="alert alert-success notice-alert" role="status">
+                <span>{notice}</span>
+                <button className="btn btn-ghost icon-btn notice-close" type="button" onClick={() => setNotice('')} aria-label="Dismiss notice"><X size={16} /></button>
+              </div>
+            )}
             {error && <div className="alert alert-error">{error}</div>}
             {loading && <SkeletonRows />}
             {!loading && !error && data?.results?.length === 0 && (
               <div className="surface empty-state">
-                <FileText size={32} color="var(--text-tertiary)" />
+                <FileText size={32} color="var(--text-subtle)" />
                 <h2 style={{ marginTop: 16 }}>No documents matched</h2>
-                <p className="secondary" style={{ marginTop: 8 }}>Try a broader search term or reset the filters.</p>
+                <p className="secondary" style={{ marginTop: 8 }}>Try a broader search term, clear a range, or reset the filters.</p>
                 <button className="btn" onClick={clearFilters} style={{ marginTop: 16 }}><RotateCcw size={16} />Clear filters</button>
               </div>
             )}
