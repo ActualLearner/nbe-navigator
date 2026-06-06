@@ -1,15 +1,32 @@
 from __future__ import annotations
 
-from datetime import date
+import logging
+from datetime import timedelta
 
 from django.db.models import Max, Min, Q
-from django.http import Http404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Document
+from .models import Document, SavedDocument
 from .serializers import DocumentDetailSerializer, DocumentSerializer
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_FILE_TYPES = {
+    "pdf",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "csv",
+    "zip",
+    "html",
+    "other",
+}
 
 
 class DocumentPagination(PageNumberPagination):
@@ -19,20 +36,130 @@ class DocumentPagination(PageNumberPagination):
     page_query_param = "page"
 
 
+def _parse_bool(value: str, name: str) -> bool | None:
+    normalized = (value or "").strip().lower()
+    if not normalized:
+        return None
+    if normalized in {"true", "1", "yes"}:
+        return True
+    if normalized in {"false", "0", "no"}:
+        return False
+    raise ValidationError({name: "Use true or false."})
+
+
+def _parse_year(value: str, name: str) -> int | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        year = int(value)
+    except ValueError as exc:
+        raise ValidationError({name: "Use a four-digit year."}) from exc
+    if year < 1900 or year > timezone.now().year + 1:
+        raise ValidationError({name: "Use a realistic publication year."})
+    return year
+
+
+def _apply_file_type_filter(queryset, file_type: str):
+    if file_type == "other":
+        known = Q()
+        for extension in ALLOWED_FILE_TYPES - {"other"}:
+            known |= Q(filename__iendswith=f".{extension}") | Q(
+                source_url__iendswith=f".{extension}"
+            )
+        return queryset.exclude(known)
+    return queryset.filter(
+        Q(filename__iendswith=f".{file_type}")
+        | Q(source_url__iendswith=f".{file_type}")
+    )
+
+
+def _apply_recent_filter(queryset, recent: str):
+    if not recent:
+        return queryset
+    now = timezone.now()
+    ranges = {
+        "week": now - timedelta(days=7),
+        "month": now - timedelta(days=31),
+        "quarter": now - timedelta(days=92),
+    }
+    if recent not in ranges:
+        raise ValidationError({"recent": "Use week, month, or quarter."})
+    return queryset.filter(created_at__gte=ranges[recent])
+
+
+def _saved_lookup_for(user, documents) -> dict[int, object]:
+    if not getattr(user, "is_authenticated", False):
+        return {}
+    document_ids = [document.pk for document in documents]
+    if not document_ids:
+        return {}
+    return dict(
+        SavedDocument.objects.filter(
+            user=user, document_id__in=document_ids
+        ).values_list("document_id", "created_at")
+    )
+
+
+def _serializer_context(request, documents) -> dict:
+    return {
+        "request": request,
+        "saved_document_lookup": _saved_lookup_for(request.user, documents),
+    }
+
+
+def _stats_for(queryset) -> dict:
+    return {
+        "with_summary": queryset.exclude(summary="")
+        .exclude(summary__isnull=True)
+        .count(),
+        "with_extracted_text": queryset.exclude(extracted_markdown="")
+        .exclude(extracted_markdown__isnull=True)
+        .count(),
+        "ai_indexed": queryset.filter(embedded=True).count(),
+        "pending_ai_index": queryset.filter(embedded=False).count(),
+    }
+
+
 class DocumentIndexView(APIView):
     def get(self, request):
         query = (request.query_params.get("q") or "").strip()
         category = (request.query_params.get("category") or "").strip()
         sort = (request.query_params.get("sort") or "-created_at").strip()
-        embedded_filter = (request.query_params.get("embedded") or "").strip().lower()
-        has_summary = (request.query_params.get("has_summary") or "").strip().lower()
-        year_from = request.query_params.get("year_from", "").strip()
-        year_to = request.query_params.get("year_to", "").strip()
+        embedded_filter = _parse_bool(
+            request.query_params.get("embedded", ""), "embedded"
+        )
+        has_summary = _parse_bool(
+            request.query_params.get("has_summary", ""), "has_summary"
+        )
+        saved = _parse_bool(request.query_params.get("saved", ""), "saved")
+        year_from = _parse_year(request.query_params.get("year_from", ""), "year_from")
+        year_to = _parse_year(request.query_params.get("year_to", ""), "year_to")
+        file_type = (
+            (
+                request.query_params.get("file_type")
+                or request.query_params.get("document_type")
+                or ""
+            )
+            .strip()
+            .lower()
+        )
+        recent = (request.query_params.get("recent") or "").strip().lower()
 
-        # Build queryset with all filters applied
+        if year_from and year_to and year_from > year_to:
+            raise ValidationError({"year_to": "To year must be after from year."})
+
+        if file_type and file_type not in ALLOWED_FILE_TYPES:
+            raise ValidationError(
+                {
+                    "file_type": (
+                        "Use pdf, doc, docx, xls, xlsx, csv, zip, html, or other."
+                    )
+                }
+            )
+
         queryset = Document.objects.all()
 
-        # Text search across multiple fields
         if query:
             queryset = queryset.filter(
                 Q(title__icontains=query)
@@ -43,36 +170,33 @@ class DocumentIndexView(APIView):
                 | Q(source_url__icontains=query)
             )
 
-        # Category filter
+        if embedded_filter is True:
+            queryset = queryset.filter(embedded=True)
+        elif embedded_filter is False:
+            queryset = queryset.filter(embedded=False)
+
+        if has_summary is True:
+            queryset = queryset.exclude(summary="").exclude(summary__isnull=True)
+        elif has_summary is False:
+            queryset = queryset.filter(Q(summary="") | Q(summary__isnull=True))
+
+        if saved is True:
+            queryset = queryset.filter(saved_by__user=request.user)
+        elif saved is False:
+            queryset = queryset.exclude(saved_by__user=request.user)
+
+        if year_from:
+            queryset = queryset.filter(upload_year__gte=year_from)
+        if year_to:
+            queryset = queryset.filter(upload_year__lte=year_to)
+        if file_type:
+            queryset = _apply_file_type_filter(queryset, file_type)
+        queryset = _apply_recent_filter(queryset, recent)
+
+        category_options_queryset = queryset
         if category:
             queryset = queryset.filter(category=category)
 
-        # Embedded status filter
-        if embedded_filter == "true":
-            queryset = queryset.filter(embedded=True)
-        elif embedded_filter == "false":
-            queryset = queryset.filter(embedded=False)
-
-        # Has summary filter
-        if has_summary == "true":
-            queryset = queryset.exclude(summary="").exclude(summary__isnull=True)
-        elif has_summary == "false":
-            queryset = queryset.filter(Q(summary="") | Q(summary__isnull=True))
-
-        # Year range filter (in database, not Python)
-        if year_from:
-            try:
-                queryset = queryset.filter(upload_year__gte=int(year_from))
-            except ValueError:
-                pass
-
-        if year_to:
-            try:
-                queryset = queryset.filter(upload_year__lte=int(year_to))
-            except ValueError:
-                pass
-
-        # Validate and apply sorting
         allowed_sorts = {
             "created_at",
             "-created_at",
@@ -86,41 +210,52 @@ class DocumentIndexView(APIView):
             "-filename",
         }
         if sort not in allowed_sorts:
-            sort = "-created_at"
+            raise ValidationError({"sort": "Use a supported sort value."})
 
-        # Apply secondary sort for consistent ordering
-        if sort in {"title", "category", "filename", "upload_year"}:
+        if sort in {"upload_year", "-upload_year"}:
+            direction = "-" if sort.startswith("-") else ""
+            queryset = queryset.order_by(
+                f"{direction}upload_year",
+                f"{direction}upload_month",
+                "title",
+                "-created_at",
+            )
+        elif sort in {"title", "category", "filename"}:
             queryset = queryset.order_by(sort, "-created_at")
-        elif sort in {"created_at", "-created_at"}:
-            queryset = queryset.order_by(sort)
+        elif sort in {"-title", "-category", "-filename"}:
+            queryset = queryset.order_by(sort, "-created_at")
         else:
-            queryset = queryset.order_by(sort, "-created_at")
+            queryset = queryset.order_by(sort)
 
-        # Get contextual categories (only from filtered results)
+        queryset = queryset.distinct()
+        category_options_queryset = category_options_queryset.distinct()
+
         categories = sorted(
             set(
-                queryset.exclude(category="")
+                category_options_queryset.exclude(category="")
                 .exclude(category__isnull=True)
                 .values_list("category", flat=True)
             )
         )
 
-        # Get year range from filtered results
         year_stats = queryset.aggregate(
             min_year=Min("upload_year"),
             max_year=Max("upload_year"),
         )
-        min_year = year_stats.get("min_year")
-        max_year = year_stats.get("max_year")
 
-        # Count embedded vs unembedded in filtered results
-        embedded_count = queryset.filter(embedded=True).count()
-        unembedded_count = queryset.filter(embedded=False).count()
+        file_types = []
+        for candidate in sorted(ALLOWED_FILE_TYPES):
+            if candidate == "other":
+                continue
+            if _apply_file_type_filter(category_options_queryset, candidate).exists():
+                file_types.append(candidate)
 
-        # Apply DRF pagination
         paginator = DocumentPagination()
         paginated_queryset = paginator.paginate_queryset(queryset, request)
-        serialized = DocumentSerializer(paginated_queryset, many=True).data
+        context = _serializer_context(request, paginated_queryset)
+        serialized = DocumentSerializer(
+            paginated_queryset, many=True, context=context
+        ).data
 
         return Response(
             {
@@ -129,23 +264,30 @@ class DocumentIndexView(APIView):
                 "next": paginator.get_next_link(),
                 "previous": paginator.get_previous_link(),
                 "categories": categories,
-                "year_range": {"min": min_year, "max": max_year},
-                "embedded_stats": {
-                    "indexed": embedded_count,
-                    "pending": unembedded_count,
+                "file_types": file_types,
+                "year_range": {
+                    "min": year_stats.get("min_year"),
+                    "max": year_stats.get("max_year"),
                 },
+                "embedded_stats": {
+                    "indexed": queryset.filter(embedded=True).count(),
+                    "pending": queryset.filter(embedded=False).count(),
+                },
+                "document_stats": _stats_for(queryset),
                 "results": serialized,
             }
         )
 
 
 class DocumentDetailView(APIView):
-    def get(self, request, pk: int):
+    def get_object(self, pk: int):
         try:
-            document = Document.objects.get(pk=pk)
+            return Document.objects.get(pk=pk)
         except Document.DoesNotExist as exc:
-            raise Http404 from exc
+            raise NotFound("Document not found.") from exc
 
+    def get(self, request, pk: int):
+        document = self.get_object(pk)
         include_markdown = str(
             request.query_params.get("include_markdown", "")
         ).lower() in {
@@ -156,4 +298,71 @@ class DocumentDetailView(APIView):
         serializer_class = (
             DocumentDetailSerializer if include_markdown else DocumentSerializer
         )
-        return Response(serializer_class(document).data)
+        return Response(
+            serializer_class(
+                document, context=_serializer_context(request, [document])
+            ).data
+        )
+
+
+class SavedDocumentListView(APIView):
+    def get(self, request):
+        queryset = (
+            Document.objects.filter(saved_by__user=request.user)
+            .order_by("-saved_by__created_at", "title")
+            .distinct()
+        )
+        paginator = DocumentPagination()
+        paginated_queryset = paginator.paginate_queryset(queryset, request)
+        serialized = DocumentSerializer(
+            paginated_queryset,
+            many=True,
+            context=_serializer_context(request, paginated_queryset),
+        ).data
+        return Response(
+            {
+                "count": paginator.page.paginator.count,
+                "total_pages": paginator.page.paginator.num_pages,
+                "next": paginator.get_next_link(),
+                "previous": paginator.get_previous_link(),
+                "results": serialized,
+            }
+        )
+
+
+class SavedDocumentToggleView(APIView):
+    def _document(self, pk: int):
+        try:
+            return Document.objects.get(pk=pk)
+        except Document.DoesNotExist as exc:
+            raise NotFound("Document not found.") from exc
+
+    def post(self, request, pk: int):
+        document = self._document(pk)
+        saved, created = SavedDocument.objects.get_or_create(
+            user=request.user, document=document
+        )
+        if created:
+            logger.info("User %s saved document %s", request.user.pk, document.pk)
+        data = DocumentSerializer(
+            document,
+            context={
+                "request": request,
+                "saved_document_lookup": {document.pk: saved.created_at},
+            },
+        ).data
+        return Response(
+            data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
+
+    def delete(self, request, pk: int):
+        document = self._document(pk)
+        deleted, _ = SavedDocument.objects.filter(
+            user=request.user, document=document
+        ).delete()
+        if deleted:
+            logger.info("User %s unsaved document %s", request.user.pk, document.pk)
+        data = DocumentSerializer(
+            document, context={"request": request, "saved_document_lookup": {}}
+        ).data
+        return Response(data, status=status.HTTP_200_OK)

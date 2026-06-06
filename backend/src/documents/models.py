@@ -23,3 +23,36 @@ class Document(models.Model):
 
     def __str__(self):
         return self.title or self.filename
+
+
+class SavedDocument(models.Model):
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="saved_documents",
+    )
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.CASCADE,
+        related_name="saved_by",
+    )
+    note = models.CharField(max_length=240, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "document"],
+                name="documents_saved_unique_user_document",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["user", "-created_at"], name="documents_saved_user_idx"
+            ),
+            models.Index(fields=["document"], name="documents_saved_doc_idx"),
+        ]
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} saved {self.document}"

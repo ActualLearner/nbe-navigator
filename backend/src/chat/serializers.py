@@ -30,7 +30,9 @@ class ChatMessageInputSerializer(serializers.Serializer):
         trim_whitespace=True,
         error_messages={
             "blank": "Message must not be empty.",
-            "max_length": f"Message exceeds the {CHAT_MESSAGE_MAX_LENGTH}-character limit.",
+            "max_length": (
+                f"Message exceeds the {CHAT_MESSAGE_MAX_LENGTH}-character limit."
+            ),
         },
     )
 
@@ -44,8 +46,8 @@ class ChatMessageInputSerializer(serializers.Serializer):
 class MessageSerializer(serializers.ModelSerializer):
     class Meta:
         model = ChatMessage
-        fields = ["id", "session", "role", "content", "created_at"]
-        read_only_fields = ["id", "session", "role", "created_at"]
+        fields = ["id", "session", "role", "content", "source_urls", "created_at"]
+        read_only_fields = ["id", "session", "role", "source_urls", "created_at"]
 
 
 class SessionSerializer(serializers.ModelSerializer):

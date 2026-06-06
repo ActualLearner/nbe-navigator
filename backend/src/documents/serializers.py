@@ -1,11 +1,47 @@
+from urllib.parse import urlparse
+
 from rest_framework import serializers
 
 from .models import Document
 
 
+def _filename_from_url(url: str) -> str:
+    path = urlparse(url or "").path.rstrip("/")
+    return path.rsplit("/", 1)[-1] if path else ""
+
+
+def _extension_for(obj) -> str:
+    name = (obj.filename or _filename_from_url(obj.source_url)).lower()
+    if "." not in name:
+        return ""
+    return name.rsplit(".", 1)[-1]
+
+
+def _host(url: str) -> str:
+    host = urlparse(url or "").hostname or ""
+    return host.removeprefix("www.")
+
+
 class DocumentSerializer(serializers.ModelSerializer):
+    display_title = serializers.SerializerMethodField()
     publication_date = serializers.SerializerMethodField()
     file_type = serializers.SerializerMethodField()
+    file_extension = serializers.SerializerMethodField()
+    source_host = serializers.SerializerMethodField()
+    source_page_host = serializers.SerializerMethodField()
+    has_summary = serializers.SerializerMethodField()
+    has_extracted_text = serializers.SerializerMethodField()
+    saved_by_current_user = serializers.SerializerMethodField()
+    saved_at = serializers.SerializerMethodField()
+    metadata = serializers.SerializerMethodField()
+
+    def get_display_title(self, obj) -> str:
+        return (
+            obj.title
+            or obj.filename
+            or _filename_from_url(obj.source_url)
+            or "Untitled document"
+        )
 
     def get_publication_date(self, obj) -> str | None:
         if obj.upload_year and obj.upload_month:
@@ -15,28 +51,75 @@ class DocumentSerializer(serializers.ModelSerializer):
         return None
 
     def get_file_type(self, obj) -> str:
-        name = (obj.filename or "").lower()
-        if name.endswith(".pdf"):
-            return "pdf"
-        if name.endswith((".html", ".htm")):
+        extension = _extension_for(obj)
+        if extension in {"pdf", "doc", "docx", "xls", "xlsx", "csv", "zip"}:
+            return extension
+        if extension in {"html", "htm"}:
             return "html"
-        if name.endswith(".docx"):
-            return "docx"
         return "other"
+
+    def get_file_extension(self, obj) -> str:
+        return _extension_for(obj)
+
+    def get_source_host(self, obj) -> str:
+        return _host(obj.source_url)
+
+    def get_source_page_host(self, obj) -> str:
+        return _host(obj.source_page)
+
+    def get_has_summary(self, obj) -> bool:
+        return bool((obj.summary or "").strip())
+
+    def get_has_extracted_text(self, obj) -> bool:
+        return bool((obj.extracted_markdown or "").strip())
+
+    def _saved_lookup(self):
+        return self.context.get("saved_document_lookup") or {}
+
+    def get_saved_by_current_user(self, obj) -> bool:
+        return obj.pk in self._saved_lookup()
+
+    def get_saved_at(self, obj) -> str | None:
+        value = self._saved_lookup().get(obj.pk)
+        return value.isoformat() if value else None
+
+    def get_metadata(self, obj) -> dict:
+        return {
+            "display_title": self.get_display_title(obj),
+            "publication_year": obj.upload_year,
+            "publication_month": obj.upload_month,
+            "source_host": self.get_source_host(obj),
+            "source_page_host": self.get_source_page_host(obj),
+            "file_extension": self.get_file_extension(obj),
+            "has_summary": self.get_has_summary(obj),
+            "has_extracted_text": self.get_has_extracted_text(obj),
+            "is_ai_indexed": bool(obj.embedded),
+        }
 
     class Meta:
         model = Document
         fields = [
             "id",
+            "display_title",
             "title",
             "filename",
             "category",
+            "upload_year",
+            "upload_month",
             "publication_date",
             "file_type",
+            "file_extension",
             "source_url",
+            "source_host",
             "source_page",
+            "source_page_host",
             "summary",
+            "has_summary",
+            "has_extracted_text",
             "embedded",
+            "saved_by_current_user",
+            "saved_at",
+            "metadata",
             "created_at",
             "updated_at",
         ]

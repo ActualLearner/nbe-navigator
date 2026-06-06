@@ -18,6 +18,14 @@ from django.db import models
 class User(models.Model):
     supabase_id = models.UUIDField(unique=True, db_index=True)
     email = models.EmailField(blank=True)
+    full_name = models.CharField(max_length=160, blank=True)
+    organization = models.CharField(max_length=160, blank=True)
+    role = models.CharField(max_length=120, blank=True)
+    preferred_home = models.CharField(
+        max_length=20,
+        choices=[("chat", "Chat"), ("documents", "Documents")],
+        default="chat",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen_at = models.DateTimeField(auto_now=True)
