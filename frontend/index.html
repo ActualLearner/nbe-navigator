@@ -4,9 +4,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NBE Navigator</title>
+  <script>
+    (() => {
+      const storageKey = 'birr-ai-theme'
+      const saved = localStorage.getItem(storageKey)
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+      const theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light')
+      document.documentElement.dataset.theme = theme
+      document.documentElement.style.colorScheme = theme
+    })()
+  </script>
+  <title>Birr-AI | NBE Document Navigator</title>
   <meta name="description"
-    content="AI-powered legal research for Ethiopian FinTechs. Instantly navigate NBE directives, regulations, and compliance requirements." />
+    content="Source-backed retrieval for public National Bank of Ethiopia documents. Search direct downloads, ask cited questions, and keep official files close." />
   <link rel="icon" type="image/png" sizes="290x290" href="/brand/N_logo_290x290.png" />
   <link rel="shortcut icon" href="/brand/N_logo_290x290.png" />
   <link rel="manifest" href="/brand/site.webmanifest" />

@@ -1,5 +1,5 @@
-import { Bot, Check, Copy, ExternalLink, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { Check, Copy, ExternalLink, Link as LinkIcon, PanelRightOpen, Trash2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import BrandMark from './brand/BrandMark'
 
 export default function MessageList({ messages, loading, sending, onDeleteMessage }) {
@@ -28,6 +28,7 @@ export default function MessageList({ messages, loading, sending, onDeleteMessag
 function Message({ message, onDelete }) {
   const isHuman = message.role === 'human'
   const [copied, setCopied] = useState(false)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const urls = message.source_urls || []
 
   async function copyMessage() {
@@ -40,40 +41,85 @@ function Message({ message, onDelete }) {
     <div className={isHuman ? 'message-row message-row-human' : 'message-row'}>
       {!isHuman && <BrandMark size="sm" />}
       <div style={{ display: 'grid', gap: 8, justifyItems: isHuman ? 'end' : 'start', maxWidth: '100%' }}>
-        <article className="message-bubble" style={message.error ? { borderColor: 'hsl(2, 24%, 28%)', color: 'hsl(2, 42%, 74%)' } : null}>
+        <article className="message-bubble" style={message.error ? { borderColor: 'var(--red-border)', background: 'var(--red-soft)', color: 'var(--red)' } : null}>
           {isHuman ? <p style={{ whiteSpace: 'pre-wrap' }}>{message.content}</p> : message.streaming && !message.content ? <TypingDots /> : <AiContent content={message.content || ''} />}
-          {!isHuman && urls.length > 0 && (
-            <div className="source-list">
-              {urls.map((url, index) => (
-                <a className="source-link" key={`${url}-${index}`} href={url} target="_blank" rel="noopener noreferrer">
-                  <span className="badge badge-accent" style={{ minWidth: 28, justifyContent: 'center', padding: 0 }}>{index + 1}</span>
-                  <span style={{ minWidth: 0, flex: 1 }}>
-                    <strong style={{ display: 'block', color: 'var(--text-primary)' }}>Official source</strong>
-                    <span className="helper-text" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sourceHost(url)}</span>
-                  </span>
-                  <ExternalLink size={14} />
-                </a>
-              ))}
-            </div>
-          )}
         </article>
         {!message.streaming && (
-          <div className="cluster" style={{ gap: 4 }}>
-            <button className="btn btn-ghost" onClick={copyMessage} style={{ minHeight: 32, padding: '0 8px' }}>
+          <div className="message-actions">
+            <button className="btn btn-ghost compact-action" onClick={copyMessage}>
               {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy'}
             </button>
-            <button className="btn btn-ghost btn-danger" onClick={onDelete} style={{ minHeight: 32, padding: '0 8px' }}>
+            {!isHuman && urls.length > 0 && (
+              <button className="btn btn-ghost compact-action" onClick={() => setSourcesOpen(true)}>
+                <PanelRightOpen size={14} />Sources <span className="badge action-count">{urls.length}</span>
+              </button>
+            )}
+            <button className="btn btn-ghost btn-danger compact-action" onClick={onDelete}>
               <Trash2 size={14} />Delete
             </button>
           </div>
         )}
       </div>
+      {sourcesOpen && <SourceDrawer urls={urls} onClose={() => setSourcesOpen(false)} />}
     </div>
   )
 }
 
 function sourceHost(url) {
   try { return new URL(url).hostname.replace('www.', '') } catch { return url }
+}
+
+function sourcePath(url) {
+  try {
+    const parsed = new URL(url)
+    return `${parsed.pathname}${parsed.search}` || parsed.hostname
+  } catch {
+    return url
+  }
+}
+
+function SourceDrawer({ urls, onClose }) {
+  useEffect(() => {
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [onClose])
+
+  return (
+    <div className="source-drawer-shell" role="dialog" aria-modal="true" aria-label="Message sources">
+      <button className="source-drawer-backdrop" type="button" aria-label="Close sources" onClick={onClose} />
+      <aside className="source-drawer">
+        <header className="source-drawer-header">
+          <div className="cluster" style={{ gap: 8 }}>
+            <span className="source-drawer-icon"><LinkIcon size={16} /></span>
+            <div>
+              <h2 className="source-drawer-title">Sources</h2>
+              <p className="helper-text">{urls.length} official {urls.length === 1 ? 'link' : 'links'}</p>
+            </div>
+          </div>
+          <button className="btn btn-ghost icon-btn" type="button" onClick={onClose} aria-label="Close sources">
+            <X size={18} />
+          </button>
+        </header>
+
+        <div className="source-drawer-list">
+          {urls.map((url, index) => (
+            <a className="source-drawer-link" key={`${url}-${index}`} href={url} target="_blank" rel="noopener noreferrer">
+              <span className="badge badge-accent source-number">{index + 1}</span>
+              <span className="source-drawer-link-body">
+                <strong>Official source</strong>
+                <span>{sourceHost(url)}</span>
+                <code>{sourcePath(url)}</code>
+              </span>
+              <ExternalLink size={16} />
+            </a>
+          ))}
+        </div>
+      </aside>
+    </div>
+  )
 }
 
 function AiContent({ content }) {
@@ -110,7 +156,7 @@ function AiContent({ content }) {
         code.push(lines[index])
         index += 1
       }
-      nodes.push(<pre key={index} style={{ whiteSpace: 'pre-wrap', overflow: 'auto', padding: 12, border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--bg-base)', color: 'var(--text-secondary)' }}>{code.join('\n')}</pre>)
+      nodes.push(<pre key={index} style={{ whiteSpace: 'pre-wrap', overflow: 'auto', padding: 12, border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--code-preview-bg)', color: 'var(--code-preview-text)' }}>{code.join('\n')}</pre>)
     } else if (line.trim()) {
       nodes.push(<p key={index} style={{ margin: '4px 0', lineHeight: 1.7 }}>{renderInline(line)}</p>)
     } else if (nodes.length) {
@@ -125,7 +171,7 @@ function AiContent({ content }) {
 function renderInline(text) {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>
-    if (part.startsWith('`') && part.endsWith('`')) return <code key={index} style={{ padding: '2px 4px', borderRadius: 4, background: 'var(--bg-muted)', color: 'var(--accent-text)' }}>{part.slice(1, -1)}</code>
+    if (part.startsWith('`') && part.endsWith('`')) return <code key={index} style={{ padding: '2px 4px', borderRadius: 4, background: 'var(--accent-soft)', color: 'var(--accent-text)' }}>{part.slice(1, -1)}</code>
     return part
   })
 }
@@ -142,7 +188,7 @@ function ThinkingIndicator() {
 function TypingDots() {
   return (
     <span className="cluster" style={{ gap: 4, minHeight: 24 }}>
-      {[0, 1, 2].map(i => <span key={i} style={{ width: 6, height: 6, borderRadius: 999, background: 'var(--text-tertiary)', animation: `pulse 1.2s var(--ease-smooth) ${i * 160}ms infinite` }} />)}
+      {[0, 1, 2].map(i => <span key={i} style={{ width: 6, height: 6, borderRadius: 999, background: 'var(--text-subtle)', animation: `pulse 1.2s var(--ease-smooth) ${i * 160}ms infinite` }} />)}
     </span>
   )
 }
