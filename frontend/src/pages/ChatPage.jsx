@@ -1,10 +1,11 @@
 import { Bot, Menu, PanelLeftOpen, ShieldCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import Composer from '../components/Composer'
 import MessageList from '../components/MessageList'
 import Sidebar from '../components/Sidebar'
 import WelcomeScreen from '../components/WelcomeScreen'
+import { AppNav } from '../components/AppTopbar'
 import BrandLockup from '../components/brand/BrandLockup'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
@@ -30,6 +31,7 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false)
   const [sessionsLoading, setSessionsLoading] = useState(true)
   const [sending, setSending] = useState(false)
+  const [profileName, setProfileName] = useState('')
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 980)
   const [prefill, setPrefill] = useState(location.state?.prompt || '')
@@ -42,6 +44,14 @@ export default function ChatPage() {
       .then(data => setSessions(Array.isArray(data) ? data : (data.results || [])))
       .catch(console.error)
       .finally(() => setSessionsLoading(false))
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    api.account.get()
+      .then(data => { if (alive) setProfileName(data.full_name || '') })
+      .catch(console.error)
+    return () => { alive = false }
   }, [])
 
   useEffect(() => {
@@ -186,20 +196,16 @@ export default function ChatPage() {
           <div className="cluster" style={{ minWidth: 0 }}>
             {(narrow || !sidebarOpen) && <button className="btn btn-ghost icon-btn" onClick={openNavigation} aria-label={narrow ? 'Open navigation' : 'Expand sidebar'}>{narrow ? <Menu size={18} /> : <PanelLeftOpen size={18} />}</button>}
             {narrow && <BrandLockup size="sm" to="/" />}
-            <div style={{ minWidth: 0 }}>
-              <p style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession?.name || 'Document navigator'}</p>
-              <p className="helper-text">Ask, inspect source links, then verify with official NBE files.</p>
+            <div className="chat-header-title">
+              <p style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession?.name || 'New chat'}</p>
+              <p className="helper-text">Ask, inspect citations, open official NBE files.</p>
             </div>
           </div>
-          <nav className="nav-actions" aria-label="Chat actions">
-            <Link className="account-nav-link" to="/account" aria-label="Open account settings">
-              {user?.email || 'Account'}
-            </Link>
-          </nav>
+          <AppNav user={user} className="nav-actions app-header-nav" />
         </header>
 
         <div className="message-scroll">
-          {!activeId && messages.length === 0 ? <WelcomeScreen onSend={sendMessage} /> : <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} />}
+          {!activeId && messages.length === 0 ? <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} /> : <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} />}
           <div ref={bottomRef} />
         </div>
 
