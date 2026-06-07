@@ -6,7 +6,6 @@ import MessageList from '../components/MessageList'
 import Sidebar from '../components/Sidebar'
 import WelcomeScreen from '../components/WelcomeScreen'
 import { AppNav } from '../components/AppTopbar'
-import BrandLockup from '../components/brand/BrandLockup'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 
@@ -195,7 +194,6 @@ export default function ChatPage() {
         <header className="chat-header">
           <div className="cluster" style={{ minWidth: 0 }}>
             {(narrow || !sidebarOpen) && <button className="btn btn-ghost icon-btn" onClick={openNavigation} aria-label={narrow ? 'Open navigation' : 'Expand sidebar'}>{narrow ? <Menu size={18} /> : <PanelLeftOpen size={18} />}</button>}
-            {narrow && <BrandLockup size="sm" to="/" />}
             <div className="chat-header-title">
               <p style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession?.name || 'New chat'}</p>
               <p className="helper-text">Ask, inspect citations, open official NBE files.</p>
