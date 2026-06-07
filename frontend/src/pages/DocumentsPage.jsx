@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Bookmark, BookmarkCheck, Bot, CalendarClock, ChevronLeft, ChevronRight, Database, Download, FileText, Filter, RotateCcw, Search, ShieldCheck, X } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Bot, CalendarClock, ChevronLeft, ChevronRight, Database, Download, FileText, Filter, RotateCcw, Search, ShieldCheck, SlidersHorizontal, X } from 'lucide-react'
 import AppTopbar from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
@@ -153,6 +153,7 @@ export default function DocumentsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [savingIds, setSavingIds] = useState(new Set())
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const debouncedQuery = useDebounce(query, 280)
 
   const fetchDocuments = useCallback(() => {
@@ -291,7 +292,7 @@ export default function DocumentsPage() {
               <h1 className="section-title">Search our corpus</h1>
               <p className="section-copy">Find NBE documents by title, source, category, file type, and year.</p>
             </div>
-            <div className="metric-row" style={{ minWidth: 520 }}>
+            <div className="metric-row workspace-metrics">
               <div className="metric"><div className="metric-value">{data?.count?.toLocaleString?.() || '...'}</div><div className="metric-label">matching</div></div>
               <div className="metric"><div className="metric-value">{stats?.with_summary?.toLocaleString?.() || '...'}</div><div className="metric-label">with summaries</div></div>
               <div className="metric"><div className="metric-value">{embeddedStats?.indexed?.toLocaleString?.() || '...'}</div><div className="metric-label">AI indexed</div></div>
@@ -300,8 +301,20 @@ export default function DocumentsPage() {
           </div>
         </section>
 
+        <button
+          type="button"
+          className="btn filters-toggle"
+          aria-expanded={filtersOpen}
+          aria-controls="document-filters"
+          onClick={() => setFiltersOpen(value => !value)}
+        >
+          <SlidersHorizontal size={16} />
+          {filtersOpen ? 'Hide filters' : 'Show filters'}
+          {activeFilters > 0 && <span className="badge badge-accent">{activeFilters}</span>}
+        </button>
+
         <section className="document-layout">
-          <aside className="surface filter-panel stack" aria-label="Document filters">
+          <aside id="document-filters" className={filtersOpen ? 'surface filter-panel stack filter-panel-open' : 'surface filter-panel stack'} aria-label="Document filters">
             <div className="split">
               <div className="cluster"><Filter size={16} /><strong>Filters</strong></div>
               {activeFilters > 0 && <span className="badge badge-accent">{activeFilters} active</span>}

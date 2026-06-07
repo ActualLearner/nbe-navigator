@@ -136,7 +136,7 @@ export default function AccountPage() {
             <h1 className="section-title">Account settings</h1>
             <p className="section-copy">Update your profile, default workspace, email, and password.</p>
           </div>
-          <div className="metric" style={{ minWidth: 220 }}>
+          <div className="metric account-hero-metric">
             <div className="metric-value">{accountStats?.saved_documents?.toLocaleString?.() ?? '...'}</div>
             <div className="metric-label">saved documents</div>
           </div>
