@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Bot, CalendarClock, CheckCircle2, Download, FileSearch, FileText, Link as LinkIcon, MessageSquare, Search, ShieldCheck } from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
 import ThemeToggle from '../components/ThemeToggle'
+import MobileNavMenu from '../components/MobileNavMenu'
 
 const SAMPLE_DOCS = [
   { title: 'Payment instrument issuer requirements', category: 'Directive', date: 'Recent', state: 'Cited' },
@@ -42,12 +43,24 @@ export default function LandingPage() {
       <header className="topbar landing-topbar">
         <div className="page-grid topbar-inner">
           <BrandLockup size="md" to="/" />
-          <nav className="topbar-nav landing-nav" aria-label="Primary navigation">
-            <Link className="topbar-nav-link" to="/documents"><FileText size={16} />Documents</Link>
-            <Link className="topbar-nav-link" to="/auth">Sign in</Link>
-            <Link className="btn btn-primary topbar-primary-action" to="/auth"><Bot size={16} />Open workspace</Link>
-            <ThemeToggle />
-          </nav>
+          <div className="nav-cluster">
+            <nav className="topbar-nav landing-nav nav-desktop" aria-label="Primary navigation">
+              <Link className="topbar-nav-link" to="/documents"><FileText size={16} />Documents</Link>
+              <Link className="topbar-nav-link" to="/auth">Sign in</Link>
+              <Link className="btn btn-primary topbar-primary-action" to="/auth"><Bot size={16} />Open workspace</Link>
+              <ThemeToggle />
+            </nav>
+            <MobileNavMenu className="nav-mobile" label="Open navigation">
+              <Link className="mobile-nav-link" to="/documents" role="menuitem"><FileText size={16} />Documents</Link>
+              <Link className="mobile-nav-link" to="/auth" role="menuitem">Sign in</Link>
+              <div className="mobile-nav-divider" />
+              <Link className="btn btn-primary mobile-nav-cta" to="/auth" role="menuitem"><Bot size={16} />Open workspace</Link>
+              <div className="mobile-nav-row">
+                <span className="helper-text mono">Theme</span>
+                <ThemeToggle />
+              </div>
+            </MobileNavMenu>
+          </div>
         </div>
       </header>
 
