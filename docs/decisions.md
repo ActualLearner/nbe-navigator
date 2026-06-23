@@ -90,11 +90,31 @@ later scheduled run.
 
 ## 9. Question Routing
 
-Decision: Use a constrained backend orchestrator for question routing instead of a free-form autonomous agent for MVP.
+Decision: Use a constrained backend orchestrator built from **composable
+capabilities** — not a single-path router, and not a free-form autonomous agent.
 
-Reason: The product needs predictable routing between metadata queries, semantic retrieval, and scoped document follow-ups. A constrained router is easier to test, safer around database access, and more transparent than a general-purpose agent.
+Reason: A single-path router (pick one of: metadata / semantic / scoped) is too
+rigid, because real questions combine needs — "how many recent FX directives are
+there, and what do they require?" is a count *and* a date filter *and* a content
+question simultaneously. So the orchestrator extracts independent signals and
+lets the corresponding deterministic retrievers *stack* into one context bundle,
+then runs a single generation step over it.
 
-If an agent is introduced later, it should be limited to narrow tools such as semantic retrieval and structured document lookup.
+Hard rule: **deterministic code owns the data; the LLM owns the language.**
+Counts, availability, and document lists are answered by Django ORM queries
+(`COUNT(*)`, `filter(...)`) — never by asking a model to count or decide which
+documents exist. The LLM only synthesises prose and rephrases follow-ups. This
+keeps the answers exact and the routing testable, and deliberately avoids the
+"send every sub-problem to an LLM" anti-pattern.
+
+Implementation: `chat/services/question_signals.py` (pure-Python signal
+extraction), `chat/services/structured_retrieval.py` (ORM-backed facts), and
+`chat/services/rag_chain.py` (the orchestrator). A constrained orchestrator
+remains easier to test, safer around database access, and more transparent than
+a general-purpose agent.
+
+If an agent is introduced later, it should be limited to narrow tools such as
+semantic retrieval and structured document lookup.
 
 ## 10. ETL Orchestration
 

@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -21,6 +21,17 @@ UPLOAD_PATH_RE = re.compile(r"/uploads/(?P<year>\d{4})/(?P<month>\d{2})/")
 
 # NBE website sometimes uses /files/<slug>/ detail pages
 FILES_DETAIL_RE = re.compile(r"^https?://nbe\.gov\.et/files/[^/]+/?$")
+
+# Many NBE category pages render results through the "Search & Filter Pro"
+# WordPress plugin with infinite-scroll pagination. The visible "load more"
+# behaviour is just a server request for the next page: appending ?sf_paged=N
+# to the seed URL returns the next batch of documents. Past the final page the
+# plugin renders this marker instead of results.
+SF_PAGED_PARAM = "sf_paged"
+NOTHING_FOUND_MARKER = "Nothing Found"
+# Safety cap so a misbehaving page can never spin the harvester forever. NBE
+# categories have well under this many pages of ~9 results each.
+MAX_PAGES_PER_SEED = 50
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +144,20 @@ def extract_upload_path_date(url: str) -> tuple[int | None, int | None]:
 
 def is_pdf_link(href: str) -> bool:
     return urlparse(href).path.lower().endswith(".pdf")
+
+
+def seed_page_url(base_url: str, page: int) -> str:
+    """Return the URL for a given Search & Filter Pro result page.
+
+    Page 1 is the bare seed URL (so non-paginated pages behave exactly as
+    before); later pages append ?sf_paged=N, preserving any existing query.
+    """
+    if page <= 1:
+        return base_url
+    parts = urlsplit(base_url)
+    query = dict(parse_qsl(parts.query))
+    query[SF_PAGED_PARAM] = str(page)
+    return urlunsplit(parts._replace(query=urlencode(query)))
 
 
 def discover_pdf_links(
@@ -309,9 +334,17 @@ def harvest_pdf_seed(
     *,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
+    max_pages: int = MAX_PAGES_PER_SEED,
 ) -> tuple[PdfHarvestSummary, list[PendingPdf]]:
     """
-    Scrape one seed page and register Document records.
+    Scrape one seed category — across all of its result pages — and register
+    Document records.
+
+    Paginated NBE categories (Search & Filter Pro infinite-scroll) are walked
+    one ?sf_paged=N page at a time. Discovery stops when a page renders the
+    "Nothing Found" marker, when a page surfaces no links not already seen on an
+    earlier page (this also terminates non-paginated pages, which simply ignore
+    the param and re-serve page 1), or when ``max_pages`` is reached.
 
     Returns a summary and the documents that still need a PDF download and
     markdown extraction. Downloads happen later so only one temp PDF exists at
@@ -321,13 +354,59 @@ def harvest_pdf_seed(
     summary = PdfHarvestSummary()
     pending: list[PendingPdf] = []
 
-    response = http.get(seed.url, timeout=timeout)
-    response.raise_for_status()
-    summary.pages_visited += 1
+    direct_pdfs: list[DiscoveredPdf] = []
+    detail_pages: list[tuple[str, str]] = []
+    seen_pdf_urls: set[str] = set()
+    seen_detail_urls: set[str] = set()
 
-    direct_pdfs, detail_pages = discover_pdf_links(
-        response.text, seed.url, seed.category
-    )
+    for page in range(1, max_pages + 1):
+        page_url = seed_page_url(seed.url, page)
+        if page > 1:
+            time.sleep(INTER_REQUEST_DELAY)
+
+        try:
+            response = http.get(page_url, timeout=timeout)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            logger.warning("Failed to fetch %s", page_url, exc_info=True)
+            summary.errors.append(f"{page_url}: {exc}")
+            break
+
+        summary.pages_visited += 1
+
+        if NOTHING_FOUND_MARKER in response.text:
+            # Past the final page of a paginated category.
+            break
+
+        page_direct, page_detail = discover_pdf_links(
+            response.text, page_url, seed.category
+        )
+
+        new_links = 0
+        for pdf in page_direct:
+            if pdf.source_url in seen_pdf_urls:
+                continue
+            seen_pdf_urls.add(pdf.source_url)
+            direct_pdfs.append(pdf)
+            new_links += 1
+        for detail_url, link_text in page_detail:
+            if detail_url in seen_detail_urls:
+                continue
+            seen_detail_urls.add(detail_url)
+            detail_pages.append((detail_url, link_text))
+            new_links += 1
+
+        if new_links == 0:
+            # An empty category, or a non-paginated page re-serving the same
+            # content for ?sf_paged=N — nothing more to discover.
+            break
+    else:
+        logger.warning(
+            "Reached max_pages=%d while harvesting %s; stopping.",
+            max_pages,
+            seed.url,
+        )
+        summary.errors.append(f"{seed.url}: hit max_pages={max_pages} cap")
 
     for detail_url, link_text in detail_pages:
         summary.pages_visited += 1
@@ -340,9 +419,15 @@ def harvest_pdf_seed(
             logger.warning("No PDF found on detail page %s", detail_url)
             summary.errors.append(f"{detail_url}: no PDF found on detail page")
 
-    summary.pdf_links_found += len(direct_pdfs)
-
+    registered_urls: set[str] = set()
     for pdf in direct_pdfs:
+        # A direct link and a detail page can resolve to the same PDF; register
+        # each source_url once.
+        if pdf.source_url in registered_urls:
+            continue
+        registered_urls.add(pdf.source_url)
+        summary.pdf_links_found += 1
+
         document, created = register_document(pdf)
 
         if created:

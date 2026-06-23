@@ -171,6 +171,7 @@ class ChatEndpoint(AsyncAPIView):
                     answer = str(event["answer"])
                     session_name = event.get("session_name")
                     source_urls = event.get("source_urls", [])
+                    documents = event.get("documents", [])
 
                     ai_message = await session.messages.acreate(
                         role=ChatMessage.Role.AI,
@@ -184,6 +185,7 @@ class ChatEndpoint(AsyncAPIView):
 
                     response_data = MessageSerializer(ai_message).data
                     response_data["source_urls"] = source_urls
+                    response_data["documents"] = documents
                     response_data["session_name"] = session_name
                     response_data["done"] = True
                     response_data["content"] = answer
