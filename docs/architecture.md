@@ -175,13 +175,47 @@ This section is intentionally conceptual. Exact fields belong in the data model 
 
 The chat system should support multiple question types.
 
-Question routing should be handled by a constrained backend orchestrator rather than a free-form autonomous agent for MVP. The router should classify the question, then dispatch to structured metadata queries, semantic retrieval, or scoped document answers.
+Chat is handled by a **constrained backend orchestrator**, not a free-form
+autonomous agent (decision #9). Crucially, the orchestrator does **not** pick a
+single path per question. Real questions combine needs — *"How many recent
+directives on foreign exchange are there, and what do they require?"* is at once
+a count, a category filter, a date window, and a content question. So the
+orchestrator works in **composable capabilities** rather than mutually-exclusive
+routes:
+
+1. **Deterministic signal extraction** (no LLM) inspects the question and sets
+   independent flags: count, availability, list, recency window, category, and
+   whether content explanation is wanted.
+2. **Each flagged capability runs its own deterministic retriever and the
+   results stack into one context bundle:**
+   - *Structured metadata* (counts, availability, document lists, date/category
+     filters) is answered by plain Django ORM queries against `Document` —
+     never by asking a model to count or guess.
+   - *Semantic retrieval* over pgvector chunks supplies document text for
+     content questions.
+3. **A single generation step** synthesises the answer over the stacked context.
+   The LLM only writes prose and rephrases follow-ups; it never computes counts
+   or decides which documents exist. Sources are collected from whichever
+   retrievers actually contributed.
+
+Semantic retrieval is skipped only when a question is purely structural (e.g. a
+bare "how many documents do you have?"), so a count never drags in irrelevant
+excerpts or wastes an embedding call.
+
+This division — **deterministic code owns the data, the LLM owns the language** —
+keeps the system testable and predictable, and avoids the trap of routing every
+sub-problem through a model. Implemented in `chat/services/`:
+`question_signals.py` (analysis), `structured_retrieval.py` (ORM facts), and
+`rag_chain.py` (the orchestrator).
 
 If an agent is introduced later, it should use only narrowly scoped tools such as:
 
 - Semantic retrieval over chunks.
 - Structured document metadata lookup.
 - Scoped document filtering for follow-up questions.
+
+The question types below describe the *capabilities* the orchestrator composes,
+not five separate code paths.
 
 ### 9.1 Content Questions / RAG
 

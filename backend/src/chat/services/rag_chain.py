@@ -1,20 +1,75 @@
+"""Composable chat orchestrator (Birr AI).
+
+This is a *constrained orchestrator* (architecture §9, decision #9), not a
+free-form agent. For each question it runs a fixed pipeline:
+
+1. Deterministic signal extraction (``question_signals``) — no LLM.
+2. Run the deterministic retrievers the signals imply. These *compose*: a
+   single question can need structured metadata facts (counts / availability /
+   document lists, answered by plain ORM) **and** semantic chunk retrieval at
+   the same time.
+3. A single generation step synthesises the answer over the stacked context.
+   The LLM only writes prose and rephrases follow-ups — it never counts or
+   decides which documents exist.
+
+The structured facts and the retrieved chunks are both placed in the prompt;
+sources are collected from whichever retrievers actually contributed.
+"""
+
 import re
 from collections.abc import AsyncIterator
 
+from asgiref.sync import sync_to_async
 from core.vector_store import VectorAdapter, get_vector_store
-from langchain_classic.chains import (
-    create_history_aware_retriever,
-    create_retrieval_chain,
-)
-from langchain_classic.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.messages import BaseMessage
+from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.runnables import RunnableLambda
 from langchain_groq import ChatGroq
+
+from .question_signals import analyze_question
+from .structured_retrieval import StructuredContext, build_structured_context
+
+_REPHRASE_SYSTEM = (
+    "Given a chat history and the latest user question, formulate a standalone "
+    "question. Do NOT answer it, just rewrite it."
+)
+
+_BASE_SYSTEM = (
+    "You are 'Birr AI', a legal copilot for Ethiopian FinTechs navigating "
+    "National Bank of Ethiopia (NBE) documents.\n"
+    "Two kinds of grounding may appear below:\n"
+    "1. STRUCTURED DOCUMENT FACTS — exact counts, dates, and document lists "
+    "pulled directly from the document database. Trust these for any question "
+    "about how many documents exist, whether a document is available, or which "
+    "documents match a category or date. Never invent or recompute counts.\n"
+    "2. Context — excerpts retrieved from document text. Use these to explain "
+    "content.\n"
+    "Answer using ONLY the information below. If neither source answers the "
+    "question, say so plainly. When you reference specific documents, name them "
+    "and let the caller surface their links.\n\n"
+    "STRUCTURED DOCUMENT FACTS:\n{structured_facts}\n\n"
+    "Context:\n{context}"
+)
+
+_TITLE_INSTRUCTION = (
+    "\n\nAt the very end of your response, on a new line, add a 4-7 word title "
+    "for this conversation inside <n></n> tags.\n\n"
+    "The title must include specific keywords or phrases from the user's message. "
+    "Preserve important wording instead of generalizing.\n\n"
+    "Avoid generic summaries. Do not rewrite into broad topics—keep it tied to the "
+    "exact phrasing and details of this request.\n\n"
+    "Reflect the user's intent (e.g. debugging, setup, comparison).\n\n"
+    "Include at least one concrete technical term, number, or constraint "
+    "from the user's message.\n\n"
+    "Example: <n>Foreign Exchange Directive March 2024</n>"
+)
+
+_NO_STRUCTURED_FACTS = "(none — this question does not target document metadata)"
+_NO_CONTEXT = "(no document excerpts were retrieved for this question)"
 
 
 class RagChatBot:
-    """Async RAG service. Always instantiate via `await RagChatBot.create()`."""
+    """Async chat orchestrator. Always instantiate via ``await RagChatBot.create()``."""
 
     def __init__(self, vector_store: VectorAdapter, llm: ChatGroq):
         self.vector_store = vector_store
@@ -32,56 +87,45 @@ class RagChatBot:
         llm = ChatGroq(model=model_name, temperature=temperature)
         return cls(vector_store, llm)
 
-    def _build_chain(self, is_new_session: bool = False):
-        rephrase_prompt = ChatPromptTemplate.from_messages(
+    # ── Retrieval helpers ─────────────────────────────────────────────────────
+
+    async def _standalone_question(
+        self, question: str, history: list[BaseMessage]
+    ) -> str:
+        """Rewrite a follow-up into a standalone question using chat history."""
+        if not history:
+            return question
+        prompt = ChatPromptTemplate.from_messages(
             [
-                (
-                    "system",
-                    "Given a chat history and the latest user question, "
-                    "formulate a standalone question. Do NOT answer it, just rewrite it.",
-                ),
+                ("system", _REPHRASE_SYSTEM),
                 MessagesPlaceholder("chat_history"),
                 ("human", "{input}"),
             ]
         )
+        chain = prompt | self.llm | StrOutputParser()
+        return await chain.ainvoke({"input": question, "chat_history": history})
 
-        _safe_retriever = (
-            RunnableLambda(lambda x: x.content if hasattr(x, "content") else str(x))
-            | self.retriever
-        )
+    async def _retrieve(self, query: str) -> list:
+        """Fetch relevant chunks, tolerating sync/async retriever interfaces."""
+        retriever = self.retriever
+        if hasattr(retriever, "ainvoke"):
+            return await retriever.ainvoke(query)
+        if hasattr(retriever, "aget_relevant_documents"):
+            return await retriever.aget_relevant_documents(query)
+        return await sync_to_async(retriever.get_relevant_documents)(query)
 
-        history_aware_retriever = create_history_aware_retriever(
-            self.llm, _safe_retriever, rephrase_prompt
-        )
+    @staticmethod
+    def _doc_text(doc: object) -> str:
+        if hasattr(doc, "page_content"):
+            return doc.page_content or ""
+        if isinstance(doc, dict):
+            return doc.get("text") or doc.get("page_content") or ""
+        return str(doc)
 
-        system_message = (
-            "You are 'Birr AI', a legal copilot for Ethiopian FinTechs. "
-            "Answer ONLY using the context below.\n\nContext: {context}"
-        )
-
-        if is_new_session:
-            system_message += (
-                "\n\nAt the very end of your response, on a new line, add a 4-7 word title "
-                "for this conversation inside <n></n> tags.\n\n"
-                "The title must include specific keywords or phrases from the user's message. "
-                "Preserve important wording instead of generalizing.\n\n"
-                "Avoid generic summaries. Do not rewrite into broad topics—keep it tied to the "
-                "exact phrasing and details of this request.\n\n"
-                "Reflect the user's intent (e.g. debugging, setup, comparison).\n\n"
-                "Include at least one concrete technical term, number, or constraint from the user's message.\n\n"
-                "Example: <n>Docker ECS Exit Code 137 Crash</n>"
-            )
-
-        qa_prompt = ChatPromptTemplate.from_messages(
-            [
-                ("system", system_message),
-                MessagesPlaceholder("chat_history"),
-                ("human", "{input}"),
-            ]
-        )
-
-        question_answer_chain = create_stuff_documents_chain(self.llm, qa_prompt)
-        return create_retrieval_chain(history_aware_retriever, question_answer_chain)
+    @classmethod
+    def _format_docs(cls, docs: list) -> str:
+        parts = [cls._doc_text(d) for d in docs if cls._doc_text(d).strip()]
+        return "\n\n".join(parts) if parts else _NO_CONTEXT
 
     @staticmethod
     def _collect_source_urls(context: object) -> list[str]:
@@ -108,59 +152,135 @@ class RagChatBot:
 
         return urls
 
+    # ── Context assembly ──────────────────────────────────────────────────────
+
+    async def _gather_context(
+        self, question: str, history: list[BaseMessage]
+    ) -> tuple[StructuredContext | None, list]:
+        """Run the deterministic retrievers the question's signals imply.
+
+        These compose: structured metadata and semantic chunks can both be
+        gathered for one question. Semantic retrieval is skipped only when the
+        question is purely structural (e.g. a bare count), to avoid pulling
+        irrelevant excerpts and wasting an embedding call.
+        """
+        signals = analyze_question(question)
+
+        structured: StructuredContext | None = None
+        if signals.has_structured_intent:
+            structured = await sync_to_async(build_structured_context)(signals)
+
+        docs: list = []
+        if signals.is_content_question or not signals.has_structured_intent:
+            standalone = await self._standalone_question(question, history)
+            docs = await self._retrieve(standalone)
+
+        return structured, docs
+
+    def _qa_prompt(self, is_new_session: bool) -> ChatPromptTemplate:
+        system = _BASE_SYSTEM + (_TITLE_INSTRUCTION if is_new_session else "")
+        return ChatPromptTemplate.from_messages(
+            [
+                ("system", system),
+                MessagesPlaceholder("chat_history"),
+                ("human", "{input}"),
+            ]
+        )
+
+    def _merge_sources(
+        self, structured: StructuredContext | None, docs: list
+    ) -> list[str]:
+        urls: list[str] = []
+        seen: set[str] = set()
+        # Structured matches first — they are the precise answer to navigation
+        # questions; chunk sources follow for content grounding.
+        for url in (structured.source_urls() if structured else []) + (
+            self._collect_source_urls(docs)
+        ):
+            if url and url not in seen:
+                seen.add(url)
+                urls.append(url)
+        return urls
+
+    @staticmethod
+    def _documents_payload(structured: StructuredContext | None) -> list[dict]:
+        if not structured:
+            return []
+        return [
+            {
+                "id": doc.id,
+                "title": doc.title,
+                "category": doc.category,
+                "publication_date": doc.publication_label,
+                "source_url": doc.source_url,
+            }
+            for doc in structured.matched_documents
+        ]
+
+    @staticmethod
+    def _split_title(answer: str, is_new_session: bool) -> tuple[str, str | None]:
+        if not is_new_session:
+            return answer, None
+        match = re.search(r"<n>(.*?)</n>", answer, re.IGNORECASE)
+        if not match:
+            return answer, None
+        title = match.group(1).strip()
+        cleaned = re.sub(r"\s*<n>.*?</n>", "", answer, flags=re.IGNORECASE).strip()
+        return cleaned, title
+
+    def _chain_inputs(
+        self,
+        question: str,
+        history: list[BaseMessage],
+        structured: StructuredContext | None,
+        docs: list,
+    ) -> dict:
+        return {
+            "input": question,
+            "chat_history": history,
+            "structured_facts": (
+                structured.as_prompt_block() if structured else _NO_STRUCTURED_FACTS
+            ),
+            "context": self._format_docs(docs),
+        }
+
+    # ── Public API ────────────────────────────────────────────────────────────
+
     async def ask(
         self, question: str, history: list[BaseMessage]
     ) -> tuple[str, str | None, list[str]]:
-        chain = self._build_chain(is_new_session=len(history) == 0)
-        response = await chain.ainvoke({"input": question, "chat_history": history})
-
-        answer: str = response["answer"]
-        source_urls = self._collect_source_urls(response.get("context"))
-        session_name: str | None = None
-
-        if len(history) == 0:
-            match = re.search(r"<n>(.*?)</n>", answer, re.IGNORECASE)
-            if match:
-                session_name = match.group(1).strip()
-                answer = re.sub(
-                    r"\s*<n>.*?</n>", "", answer, flags=re.IGNORECASE
-                ).strip()
-
-        return answer, session_name, source_urls
+        is_new_session = len(history) == 0
+        structured, docs = await self._gather_context(question, history)
+        chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
+        answer = await chain.ainvoke(
+            self._chain_inputs(question, history, structured, docs)
+        )
+        answer, session_name = self._split_title(answer, is_new_session)
+        return answer, session_name, self._merge_sources(structured, docs)
 
     async def stream_answer(
         self, question: str, history: list[BaseMessage]
     ) -> AsyncIterator[dict[str, object]]:
-        chain = self._build_chain(is_new_session=len(history) == 0)
+        is_new_session = len(history) == 0
+        structured, docs = await self._gather_context(question, history)
+
+        chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
+        inputs = self._chain_inputs(question, history, structured, docs)
+
         answer_parts: list[str] = []
-        context = None
-
-        async for chunk in chain.astream({"input": question, "chat_history": history}):
-            if "context" in chunk:
-                context = chunk["context"]
-
-            token = chunk.get("answer")
+        async for token in chain.astream(inputs):
             if not token:
                 continue
-
             answer_parts.append(token)
             yield {"token": token}
 
         answer = "".join(answer_parts)
-        source_urls = self._collect_source_urls(context)
-        session_name: str | None = None
-
-        if len(history) == 0:
-            match = re.search(r"<n>(.*?)</n>", answer, re.IGNORECASE)
-            if match:
-                session_name = match.group(1).strip()
-                answer = re.sub(
-                    r"\s*<n>.*?</n>", "", answer, flags=re.IGNORECASE
-                ).strip()
+        answer, session_name = self._split_title(answer, is_new_session)
 
         yield {
             "done": True,
             "answer": answer,
             "session_name": session_name,
-            "source_urls": source_urls,
+            "source_urls": self._merge_sources(structured, docs),
+            "documents": self._documents_payload(structured),
         }

@@ -1,8 +1,16 @@
 import uuid
+from datetime import date
 
+from asgiref.sync import async_to_sync
 from chat.models import ChatMessage, ChatSession
 from chat.serializers import MessageSerializer
+from chat.services.question_signals import analyze_question
+from chat.services.rag_chain import RagChatBot
+from chat.services.structured_retrieval import build_structured_context
 from django.test import TestCase
+from documents.models import Document
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 from users.models import User
 
 
@@ -20,3 +28,145 @@ class ChatMessageSourceTests(TestCase):
         data = MessageSerializer(message).data
 
         self.assertEqual(data["source_urls"], ["https://nbe.gov.et/files/source.pdf"])
+
+
+# A fixed "today" keeps relative date phrases deterministic in tests.
+_TODAY = date(2026, 6, 23)
+
+
+class QuestionSignalsTests(TestCase):
+    def test_pure_count_is_not_a_content_question(self):
+        s = analyze_question("How many documents do you have?", today=_TODAY)
+        self.assertTrue(s.wants_count)
+        self.assertFalse(s.is_content_question)
+        self.assertTrue(s.has_structured_intent)
+
+    def test_count_with_content_marker_stays_content_question(self):
+        s = analyze_question(
+            "How many directives are there and what do they require?", today=_TODAY
+        )
+        self.assertTrue(s.wants_count)
+        self.assertIn("Directives", s.categories)
+        # "what ... require" is a content marker → semantic retrieval should run.
+        self.assertTrue(s.is_content_question)
+
+    def test_availability_and_category_detection(self):
+        s = analyze_question(
+            "Do you have any public notices about mobile money?", today=_TODAY
+        )
+        self.assertTrue(s.wants_availability)
+        self.assertIn("Public Notice", s.categories)
+
+    def test_last_month_window(self):
+        s = analyze_question(
+            "How many documents were released last month?", today=_TODAY
+        )
+        self.assertIsNotNone(s.date_window)
+        self.assertEqual(
+            (s.date_window.start_year, s.date_window.start_month), (2026, 5)
+        )
+        self.assertEqual((s.date_window.end_year, s.date_window.end_month), (2026, 5))
+
+    def test_this_quarter_window_capped_at_current_month(self):
+        s = analyze_question("Which directives came out this quarter?", today=_TODAY)
+        self.assertEqual(s.date_window.start_month, 4)  # Q2 starts in April
+        self.assertEqual(s.date_window.end_month, 6)  # capped at June (today)
+
+    def test_explicit_year(self):
+        s = analyze_question("Show me regulations from 2023", today=_TODAY)
+        self.assertEqual(s.date_window.start_year, 2023)
+        self.assertEqual(s.date_window.end_year, 2023)
+
+    def test_plain_content_question_has_no_structured_intent(self):
+        s = analyze_question(
+            "What are the minimum capital requirements for payment issuers?",
+            today=_TODAY,
+        )
+        self.assertFalse(s.has_structured_intent)
+        self.assertTrue(s.is_content_question)
+
+
+class StructuredRetrievalTests(TestCase):
+    def _make(self, **kwargs):
+        defaults = dict(filename="d.pdf", title="Doc", category="Directives")
+        defaults.update(kwargs)
+        # source_url must be unique per row.
+        defaults.setdefault(
+            "source_url", f"https://nbe.gov.et/files/{uuid.uuid4().hex}.pdf"
+        )
+        return Document.objects.create(**defaults)
+
+    def test_counts_only_matching_category_and_window(self):
+        self._make(category="Directives", upload_year=2026, upload_month=5, title="A")
+        self._make(category="Directives", upload_year=2026, upload_month=5, title="B")
+        self._make(category="Directives", upload_year=2026, upload_month=3, title="Old")
+        self._make(category="Regulation", upload_year=2026, upload_month=5, title="Reg")
+
+        signals = analyze_question(
+            "How many directives were released last month?", today=_TODAY
+        )
+        ctx = build_structured_context(signals)
+
+        # Last month = May 2026, category Directives → only A and B.
+        self.assertEqual(ctx.total_count, 2)
+        titles = {d.title for d in ctx.matched_documents}
+        self.assertEqual(titles, {"A", "B"})
+        self.assertIn("May 2026", ctx.as_prompt_block())
+
+    def test_empty_match_reports_zero(self):
+        self._make(category="Directives", upload_year=2020, upload_month=1)
+        signals = analyze_question(
+            "Do you have any guidelines from 2023?", today=_TODAY
+        )
+        ctx = build_structured_context(signals)
+        self.assertTrue(ctx.is_empty)
+        self.assertIn("No documents", ctx.as_prompt_block())
+
+
+class OrchestratorWiringTests(TestCase):
+    """End-to-end wiring with a fake LLM and the in-memory vector adapter."""
+
+    def _bot(self, reply: str) -> RagChatBot:
+        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+
+        # vector_store is unused for pure-count questions; pass a stub retriever.
+        class _Store:
+            def as_retriever(self, **kwargs):
+                class _R:
+                    def get_relevant_documents(self, query):
+                        return []
+
+                return _R()
+
+        return RagChatBot(_Store(), llm)
+
+    def test_count_question_returns_structured_documents_and_skips_retrieval(self):
+        Document.objects.create(
+            filename="x.pdf",
+            title="Directive X",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/x.pdf",
+            upload_year=2026,
+            upload_month=5,
+        )
+        bot = self._bot("There is 1 directive from last month.")
+
+        events = list(
+            _drain(bot.stream_answer("How many directives last month?", history=[]))
+        )
+        done = events[-1]
+
+        self.assertTrue(done["done"])
+        # Structured documents surfaced for the navigation UI.
+        self.assertEqual(len(done["documents"]), 1)
+        self.assertEqual(done["documents"][0]["title"], "Directive X")
+        self.assertEqual(done["source_urls"], ["https://nbe.gov.et/files/x.pdf"])
+
+
+def _drain(async_gen):
+    """Collect an async generator into a list synchronously for tests."""
+
+    async def _collect():
+        return [item async for item in async_gen]
+
+    return async_to_sync(_collect)()

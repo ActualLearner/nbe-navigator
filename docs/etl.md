@@ -52,12 +52,30 @@ The harvest stage reads the 11 configured seeds from
 
 `documents.services.pdf_harvester.harvest_pdf_seed` is discovery-only:
 
-1. Fetch the seed page.
+1. Walk every result page of the seed (see *Pagination* below).
 2. Discover direct PDF links.
 3. Follow NBE `/files/<slug>/` detail pages when needed to find embedded PDF
    links.
 4. Register or update `Document` rows using `source_url` as the unique key.
 5. Return pending PDF metadata for documents that still need Markdown.
+
+### Pagination
+
+Most category pages render their lists through the **Search & Filter Pro**
+WordPress plugin with infinite-scroll pagination: only the first ~9 results are
+in the initial HTML, and "load more" is an AJAX request for the next page.
+`harvest_pdf_seed` walks all pages by appending `?sf_paged=N` to the seed URL,
+fetching `1, 2, 3, …` until one of these stops it:
+
+- the page contains the `"Nothing Found"` end-of-results marker,
+- a page surfaces no links unseen on an earlier page (this also handles
+  non-paginated seeds, which ignore the param and re-serve page 1), or
+- the `MAX_PAGES_PER_SEED` safety cap is reached.
+
+This is plain server-rendered pagination over `requests` — no headless browser —
+so it preserves the free-runner memory profile (see
+[ADR 0002](adr/0002-paginated-harvest.md)). Discovery now sees the full category
+(e.g. ~207 directives) instead of only the first page.
 
 It does not download PDFs. Downloading belongs to
 `documents.services.etl.harvest_and_extract_seed`, which processes one pending
