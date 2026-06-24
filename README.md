@@ -16,8 +16,8 @@
 NBE Navigator is a RAG (Retrieval-Augmented Generation) chatbot platform that lets you ask plain-English questions about [National Bank of Ethiopia](https://www.nbe.gov.et/) directives. The conversational assistant exposed by the project is called Birr AI. Instead of digging through dense PDF documents, founders, compliance officers, and engineers can query the system like a knowledgeable colleague.
 
 ```
-POST /api/chat/
-{ "session_id": 1, "message": "What is the minimum capital requirement for a payment institution?" }
+POST /api/sessions/<uuid>/messages/ask/
+{ "content": "What is the minimum capital requirement for a payment institution?" }
 ```
 
 **Status:** Work in progress — core RAG pipeline, document index, and nightly synchronous ETL are implemented. Multi-tenancy is planned.
@@ -93,9 +93,12 @@ documents.
 ### 4. Query the API
 
 ```bash
-curl -X POST http://localhost:8000/api/chat/ \
+# Streams a Server-Sent Events response. Requires a Supabase bearer token and an
+# existing session UUID (create one via POST /api/sessions/).
+curl -N -X POST http://localhost:8000/api/sessions/<uuid>/messages/ask/ \
   -H "Content-Type: application/json" \
-  -d '{"session_id": 1, "message": "What is the FX limit for payment institutions?"}'
+  -H "Authorization: Bearer <supabase-access-token>" \
+  -d '{"content": "What is the FX limit for payment institutions?"}'
 ```
 
 ---
@@ -121,7 +124,6 @@ frontend/
 ├── Dockerfile                       # Production static frontend image
 └── .env.example
 docker-compose.yml                   # Local full-stack dev
-docker-compose.prod.yml              # Production-style backend + frontend
 docs/
 ├── prd.md                           # Product Requirements Document (PRD)
 ├── architecture.md                  # Architecture overview

@@ -1,11 +1,4 @@
 services:
-  redis:
-    image: redis:7-alpine
-    container_name: nbe_redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-
   postgres:
     image: pgvector/pgvector:pg16
     container_name: nbe_postgres
@@ -34,8 +27,6 @@ services:
     volumes:
       - ./backend/src:/app/src
     depends_on:
-      redis:
-        condition: service_started
       postgres:
         condition: service_healthy
     container_name: nbe_backend
