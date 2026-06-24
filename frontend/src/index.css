@@ -621,13 +621,11 @@ a {
 .select {
   appearance: none;
   cursor: pointer;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-subtle) 50%),
-    linear-gradient(135deg, var(--text-subtle) 50%, transparent 50%);
-  background-position: calc(100% - 18px) 18px, calc(100% - 13px) 18px;
-  background-size: 5px 5px, 5px 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a978f' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right var(--space-3) center;
+  background-size: 16px 16px;
   background-repeat: no-repeat;
-  padding-right: 34px;
+  padding-right: 38px;
 }
 
 .label {
@@ -679,7 +677,7 @@ a {
   color: var(--text);
   font-size: 34px;
   font-weight: 760;
-  letter-spacing: 0;
+  letter-spacing: -0.02em;
   line-height: 1.12;
 }
 
@@ -693,6 +691,7 @@ a {
 .panel-title {
   color: var(--text);
   font-size: 20px;
+  letter-spacing: -0.012em;
   line-height: 1.25;
 }
 
@@ -731,6 +730,7 @@ a {
 
 .brand-name {
   font-weight: 800;
+  letter-spacing: -0.01em;
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -765,8 +765,9 @@ a {
   color: var(--text);
   font-size: 58px;
   font-weight: 820;
-  letter-spacing: 0;
+  letter-spacing: -0.032em;
   line-height: 1.02;
+  text-wrap: balance;
 }
 
 .hero-subtitle {
@@ -1146,6 +1147,7 @@ a {
 
 .auth-title {
   font-size: 30px;
+  letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
@@ -1350,6 +1352,101 @@ a {
   box-shadow: none;
 }
 
+.message-docs {
+  width: 100%;
+  max-width: min(760px, 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.message-docs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-2) var(--space-3);
+}
+
+.message-docs-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.message-doc {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-3);
+  color: inherit;
+}
+
+.message-doc:first-of-type {
+  border-top: 0;
+}
+
+.message-doc-index {
+  min-width: 24px;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+}
+
+.message-doc-main {
+  min-width: 0;
+}
+
+.message-doc-title {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.message-doc-title:hover {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
+.message-doc-meta {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+
+.message-doc-meta .dot {
+  width: 3px;
+  height: 3px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+}
+
+.message-doc-open {
+  width: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+
 .message-actions {
   display: flex;
   align-items: center;
@@ -1415,6 +1512,7 @@ a {
 
 .welcome-title {
   font-size: 34px;
+  letter-spacing: -0.022em;
   line-height: 1.12;
 }
 

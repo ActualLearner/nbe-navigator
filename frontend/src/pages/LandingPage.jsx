@@ -80,14 +80,6 @@ export default function LandingPage() {
                 </p>
               </div>
 
-              <div className="cluster" aria-label="Product primitives">
-                <span className="badge">Documents</span>
-                <span className="badge">Categories</span>
-                <span className="badge">Summaries</span>
-                <span className="badge">Citations</span>
-                <span className="badge">Your sessions</span>
-              </div>
-
               <div className="cluster">
                 <button className="btn btn-primary" onClick={() => navigate('/auth')}><MessageSquare size={16} />Get started</button>
                 <button className="btn" onClick={() => navigate('/documents')}><Search size={16} />Read the index</button>

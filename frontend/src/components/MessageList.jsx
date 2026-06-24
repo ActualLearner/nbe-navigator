@@ -1,5 +1,6 @@
-import { Check, Copy, ExternalLink, Link as LinkIcon, PanelRightOpen, Trash2, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, FileText, Library, Link as LinkIcon, PanelRightOpen, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import BrandMark from './brand/BrandMark'
 
 export default function MessageList({ messages, loading, sending, onDeleteMessage }) {
@@ -30,6 +31,7 @@ function Message({ message, onDelete }) {
   const [copied, setCopied] = useState(false)
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const urls = message.source_urls || []
+  const documents = (!isHuman && Array.isArray(message.documents) ? message.documents : []).filter(doc => doc && doc.id)
 
   async function copyMessage() {
     await navigator.clipboard.writeText(message.content || '')
@@ -44,6 +46,7 @@ function Message({ message, onDelete }) {
         <article className="message-bubble" style={message.error ? { borderColor: 'var(--red-border)', background: 'var(--red-soft)', color: 'var(--red)' } : null}>
           {isHuman ? <p style={{ whiteSpace: 'pre-wrap' }}>{message.content}</p> : message.streaming && !message.content ? <TypingDots /> : <AiContent content={message.content || ''} />}
         </article>
+        {!message.streaming && documents.length > 0 && <MatchedDocuments documents={documents} />}
         {!message.streaming && (
           <div className="message-actions">
             <button className="btn btn-ghost compact-action" onClick={copyMessage}>
@@ -62,6 +65,43 @@ function Message({ message, onDelete }) {
       </div>
       {sourcesOpen && <SourceDrawer urls={urls} onClose={() => setSourcesOpen(false)} />}
     </div>
+  )
+}
+
+function MatchedDocuments({ documents }) {
+  return (
+    <section className="message-docs" aria-label="Matching documents">
+      <header className="message-docs-header">
+        <span className="message-docs-label"><Library size={14} />Matching documents</span>
+        <span className="badge">{documents.length}</span>
+      </header>
+      {documents.map((doc, index) => (
+        <div className="message-doc" key={doc.id}>
+          <span className="badge badge-accent message-doc-index">{index + 1}</span>
+          <span className="message-doc-main">
+            <Link className="message-doc-title" to={`/documents/${doc.id}`} title={doc.title}>
+              {doc.title || 'Untitled document'}
+            </Link>
+            <span className="message-doc-meta">
+              {doc.category && <span>{doc.category}</span>}
+              {doc.category && doc.publication_date && <span className="dot" />}
+              {doc.publication_date && <span>{doc.publication_date}</span>}
+            </span>
+          </span>
+          {doc.source_url && (
+            <a
+              className="btn btn-ghost icon-btn message-doc-open"
+              href={doc.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open official file for ${doc.title || 'document'}`}
+            >
+              <FileText size={16} />
+            </a>
+          )}
+        </div>
+      ))}
+    </section>
   )
 }
 
