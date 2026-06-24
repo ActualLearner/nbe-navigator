@@ -126,7 +126,7 @@ export default function AccountPage() {
         <section className="mb-8 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <Badge variant="secondary" className="mb-3 font-mono font-normal">Workspace profile</Badge>
-            <h1 className="font-serif text-4xl tracking-tight">Account settings</h1>
+            <h1 className="font-display text-4xl">Account settings</h1>
             <p className="mt-2 text-muted-foreground">Update your profile, default workspace, email, and password.</p>
           </div>
           <Card className="px-5 py-4">

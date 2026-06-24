@@ -39,6 +39,7 @@ export default function ChatPage() {
   const [prefill, setPrefill] = useState(location.state?.prompt || '')
   const bottomRef = useRef(null)
   const skipNextLoadRef = useRef(null)
+  const sendingRef = useRef(false)
   const activeId = sessionId || null
 
   useEffect(() => {
@@ -126,25 +127,30 @@ export default function ChatPage() {
   }
 
   async function sendMessage(content) {
-    const trimmed = content.trim()
-    if (!trimmed || sending) return
+    const trimmed = String(content || '').trim()
+    if (!trimmed || sendingRef.current) return
+
+    sendingRef.current = true
+    setSending(true)
     setPrefill('')
 
     let currentSessionId = activeId
-    if (!currentSessionId) {
-      const session = await api.sessions.create()
-      setSessions(prev => [session, ...prev])
-      currentSessionId = session.id
-      skipNextLoadRef.current = session.id
-      navigate(`/chat/${session.id}`, { replace: true })
-    }
-
-    const human = { id: `tmp-${Date.now()}`, role: 'human', content: trimmed, created_at: new Date().toISOString() }
-    const streamingId = `stream-${Date.now()}`
-    setMessages(prev => [...prev, human, { id: streamingId, role: 'ai', content: '', streaming: true, created_at: new Date().toISOString() }])
-    setSending(true)
+    let streamingId = ''
 
     try {
+      if (!currentSessionId) {
+        const session = await api.sessions.create()
+        setSessions(prev => [session, ...prev])
+        currentSessionId = session.id
+        skipNextLoadRef.current = session.id
+        navigate(`/chat/${session.id}`, { replace: true })
+      }
+
+      const timestamp = Date.now()
+      const human = { id: `tmp-${timestamp}`, role: 'human', content: trimmed, created_at: new Date().toISOString() }
+      streamingId = `stream-${timestamp}`
+      setMessages(prev => [...prev, human, { id: streamingId, role: 'ai', content: '', streaming: true, created_at: new Date().toISOString() }])
+
       const aiMessage = await api.messages.ask(currentSessionId, trimmed, token => {
         setMessages(prev => prev.map(message => message.id === streamingId ? { ...message, content: `${message.content}${token}` } : message))
       })
@@ -153,8 +159,18 @@ export default function ChatPage() {
         setSessions(prev => prev.map(session => session.id === currentSessionId ? { ...session, name: aiMessage.session_name } : session))
       }
     } catch (error) {
-      setMessages(prev => prev.filter(message => message.id !== streamingId).concat({ id: `err-${Date.now()}`, role: 'ai', content: error.message || 'The assistant had trouble answering. Please try again.', error: true, created_at: new Date().toISOString() }))
+      const fallback = streamingId
+        ? 'The assistant had trouble answering. Please try again.'
+        : 'Could not start the chat. Please try again.'
+      setMessages(prev => prev.filter(message => message.id !== streamingId).concat({
+        id: `err-${Date.now()}`,
+        role: 'ai',
+        content: error.message || fallback,
+        error: true,
+        created_at: new Date().toISOString(),
+      }))
     } finally {
+      sendingRef.current = false
       setSending(false)
     }
   }
@@ -187,14 +203,14 @@ export default function ChatPage() {
 
       {narrow && (
         <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
-          <SheetContent side="left" className="w-[300px] p-0">
+          <SheetContent side="left" className="w-[300px] p-0" showClose={false}>
             <Sidebar {...sidebarProps} variant="drawer" onClose={() => setMobileSidebarOpen(false)} />
           </SheetContent>
         </Sheet>
       )}
 
       <main className="flex min-h-0 flex-col">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b bg-background/80 px-4 backdrop-blur">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background/80 px-4 backdrop-blur">
           <div className="flex min-w-0 items-center gap-2">
             {(narrow || !sidebarOpen) && (
               <Button variant="ghost" size="icon" onClick={openNavigation} aria-label={narrow ? 'Open navigation' : 'Expand sidebar'}>
@@ -212,7 +228,7 @@ export default function ChatPage() {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
             {!activeId && messages.length === 0 ? (
-              <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} />
+              <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} sending={sending} />
             ) : (
               <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} />
             )}

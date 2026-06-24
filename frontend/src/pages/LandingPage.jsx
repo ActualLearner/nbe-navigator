@@ -60,7 +60,7 @@ export default function LandingPage() {
     <div className="min-h-dvh bg-background">
       {/* Topbar */}
       <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-        <div className="container flex h-16 items-center justify-between gap-4">
+        <div className="flex h-14 items-center justify-between gap-4 px-4">
           <BrandLockup size="md" to="/" />
           <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary">
             <Button variant="ghost" asChild>
@@ -96,12 +96,7 @@ export default function LandingPage() {
       <main>
         {/* Hero */}
         <section className="container flex flex-col items-center pt-20 pb-14 text-center sm:pt-28">
-          <span className="mb-6 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 font-mono text-xs text-muted-foreground">
-            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-            Source-backed retrieval · National Bank of Ethiopia
-          </span>
-
-          <h1 className="max-w-3xl text-balance font-serif text-5xl leading-[1.05] tracking-tight sm:text-6xl md:text-7xl">
+          <h1 className="max-w-3xl text-balance font-display text-5xl leading-[1.05] sm:text-6xl md:text-7xl">
             Navigate every NBE document by talking to it.
           </h1>
 
@@ -172,7 +167,7 @@ export default function LandingPage() {
           <div className="container py-20">
             <div className="mb-12 max-w-2xl">
               <p className="mb-3 font-mono text-xs uppercase tracking-wider text-primary">Why Birr AI</p>
-              <h2 className="font-serif text-3xl tracking-tight sm:text-4xl">
+              <h2 className="font-display text-3xl sm:text-4xl">
                 NBE search is fragmented. This puts it in one calm workspace.
               </h2>
             </div>
@@ -195,7 +190,7 @@ export default function LandingPage() {
           <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
             <div>
               <p className="mb-3 font-mono text-xs uppercase tracking-wider text-primary">Start anywhere</p>
-              <h2 className="font-serif text-3xl tracking-tight sm:text-4xl">Start broad. Drill down. Verify.</h2>
+              <h2 className="font-display text-3xl sm:text-4xl">Start broad. Drill down. Verify.</h2>
               <p className="mt-4 max-w-md text-muted-foreground">
                 Ask about the whole collection, then jump into the document index or the
                 official files when the answer starts to matter.
@@ -220,7 +215,7 @@ export default function LandingPage() {
         <section className="border-t bg-muted/20">
           <div className="container flex flex-col items-start justify-between gap-6 py-16 sm:flex-row sm:items-center">
             <div className="max-w-xl">
-              <h2 className="font-serif text-2xl tracking-tight sm:text-3xl">
+              <h2 className="font-display text-2xl sm:text-3xl">
                 Cited answers are useful. Official documents still win.
               </h2>
               <p className="mt-3 text-sm text-muted-foreground">

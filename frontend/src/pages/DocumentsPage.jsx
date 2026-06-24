@@ -374,8 +374,7 @@ export default function DocumentsPage() {
       <AppTopbar user={user} />
       <main className="container py-8">
         <section className="mb-8">
-          <Badge variant="secondary" className="mb-3 gap-1.5 font-mono font-normal"><FileText className="h-3 w-3" />Document index</Badge>
-          <h1 className="font-serif text-4xl tracking-tight">Search the corpus</h1>
+          <h1 className="font-display text-4xl">Search the corpus</h1>
           <p className="mt-2 max-w-xl text-muted-foreground">Find NBE documents by title, source, category, file type, and year.</p>
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {metrics.map(m => (

@@ -29,8 +29,8 @@ function deskClass({ isActive }) {
 
 export function AppNav({ className }) {
   return (
-    <div className={cn('flex items-center gap-1', className)}>
-      <nav className="hidden items-center gap-1 md:flex" aria-label="Primary navigation">
+    <div className={cn('flex shrink-0 items-center gap-1', className)}>
+      <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} className={deskClass}>
             <Icon className="h-4 w-4" />
@@ -40,7 +40,7 @@ export function AppNav({ className }) {
         <ThemeToggle className="ml-1" />
       </nav>
 
-      <div className="flex items-center gap-1 md:hidden">
+      <div className="flex items-center gap-1 lg:hidden">
         <ThemeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -74,8 +74,8 @@ export function AppNav({ className }) {
 export default function AppTopbar() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-      <div className="container flex h-16 items-center justify-between gap-4">
-        <BrandLockup size="md" to="/" />
+      <div className="flex h-14 items-center justify-between gap-4 px-4">
+        <BrandLockup size="md" to="/" className="min-w-0" />
         <AppNav />
       </div>
     </header>

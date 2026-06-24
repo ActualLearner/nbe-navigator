@@ -91,8 +91,9 @@
     text-rendering: optimizeLegibility;
   }
 
-  .font-serif {
-    letter-spacing: -0.01em;
+  /* Display treatment: one type family (DM Sans) across the app, no serif. */
+  .font-display {
+    @apply font-sans font-semibold;
   }
 
   ::selection {

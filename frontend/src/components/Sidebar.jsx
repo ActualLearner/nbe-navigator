@@ -40,7 +40,7 @@ export default function Sidebar({
 
   return (
     <aside className="flex h-full min-h-0 flex-col bg-card">
-      <div className="flex h-16 items-center justify-between gap-2 border-b px-4">
+      <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
         <BrandLockup size="sm" to="/" showSubtitle={false} />
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Collapse sidebar">
           <PanelLeftClose className="h-4 w-4" />

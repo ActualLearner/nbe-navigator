@@ -197,7 +197,7 @@ function SourceDrawer({ urls, open, onOpenChange }) {
 
 function AiContent({ content }) {
   return (
-    <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-headings:tracking-tight prose-p:leading-relaxed prose-pre:bg-muted prose-pre:text-foreground prose-code:rounded prose-code:bg-accent prose-code:px-1 prose-code:py-0.5 prose-code:text-accent-foreground prose-code:before:content-[''] prose-code:after:content-[''] prose-a:text-primary">
+    <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-p:leading-relaxed prose-pre:bg-muted prose-pre:text-foreground prose-code:rounded prose-code:bg-accent prose-code:px-1 prose-code:py-0.5 prose-code:text-accent-foreground prose-code:before:content-[''] prose-code:after:content-[''] prose-a:text-primary">
       <ReactMarkdown>{content}</ReactMarkdown>
     </div>
   )

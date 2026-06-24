@@ -14,9 +14,9 @@ export default function BrandLockup({ size = 'md', to = '/', showSubtitle = true
     <>
       <BrandMark size={tokens.mark} />
       <span className="grid min-w-0 leading-none">
-        <span className={cn('font-serif tracking-tight text-foreground', tokens.name)}>Birr AI</span>
+        <span className={cn('font-display text-foreground', tokens.name)}>Birr AI</span>
         {showSubtitle && (
-          <span className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+          <span className="mt-0 truncate font-mono text-[11px] text-muted-foreground">
             NBE document navigator
           </span>
         )}
@@ -24,7 +24,7 @@ export default function BrandLockup({ size = 'md', to = '/', showSubtitle = true
     </>
   )
 
-  const classes = cn('inline-flex min-w-0 items-center gap-2.5 no-underline', className)
+  const classes = cn('inline-flex min-w-0 items-center gap-2 no-underline', className)
 
   if (!to) return <span className={classes}>{content}</span>
 

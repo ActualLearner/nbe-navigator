@@ -11,7 +11,6 @@ export default {
     extend: {
       fontFamily: {
         sans: ['DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        serif: ['Instrument Serif', 'ui-serif', 'Georgia', 'serif'],
         mono: ['DM Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       colors: {

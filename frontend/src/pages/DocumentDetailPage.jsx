@@ -123,7 +123,7 @@ export default function DocumentDetailPage() {
                       : <Badge variant="outline" className="font-mono font-normal text-muted-foreground">Pending AI index</Badge>}
                   </div>
 
-                  <h1 className="font-serif text-3xl leading-tight tracking-tight sm:text-4xl">{title}</h1>
+                  <h1 className="font-display text-3xl leading-tight sm:text-4xl">{title}</h1>
                   <p className="mt-4 max-w-prose text-muted-foreground">
                     Inspect the metadata, open the official NBE file, or ask Birr AI to summarize it with source references.
                   </p>

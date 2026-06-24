@@ -129,7 +129,7 @@ export default function AuthPage() {
       <div className="w-full max-w-[400px]">
         <div className="mb-6 flex flex-col items-center text-center">
           <BrandLockup size="lg" to="/" showSubtitle={false} />
-          <h1 className="mt-5 font-serif text-3xl tracking-tight">{MODE_LABELS[mode]}</h1>
+          <h1 className="mt-5 font-display text-3xl">{MODE_LABELS[mode]}</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">{SUBTITLES[mode]}</p>
         </div>
 

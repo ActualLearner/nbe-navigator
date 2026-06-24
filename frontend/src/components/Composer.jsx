@@ -53,7 +53,7 @@ export default function Composer({ onSend, sending, initialValue = '' }) {
         </Button>
       </div>
       <p className="mt-2 text-center text-xs text-muted-foreground">
-        Enter to send · Shift+Enter for a new line · verify important answers against official NBE links
+        Enter to send · Shift+Enter for a new line
       </p>
     </div>
   )
