@@ -1,40 +1,41 @@
 import { Moon, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
 
 const STORAGE_KEY = 'birr-ai-theme'
 
-function preferredTheme() {
-  if (typeof window === 'undefined') return 'light'
-  const saved = window.localStorage.getItem(STORAGE_KEY)
-  if (saved === 'dark' || saved === 'light') return saved
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+function currentTheme() {
+  if (typeof document === 'undefined') return 'light'
+  return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
 }
 
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme
+  document.documentElement.classList.toggle('dark', theme === 'dark')
   document.documentElement.style.colorScheme = theme
+  window.localStorage.setItem(STORAGE_KEY, theme)
 }
 
 export default function ThemeToggle({ className = '' }) {
-  const [theme, setTheme] = useState(preferredTheme)
+  // Initial value comes from the no-flash script in index.html.
+  const [theme, setTheme] = useState(currentTheme)
 
   useEffect(() => {
     applyTheme(theme)
-    window.localStorage.setItem(STORAGE_KEY, theme)
   }, [theme])
 
-  const nextTheme = theme === 'dark' ? 'light' : 'dark'
-  const label = `Switch to ${nextTheme} mode`
+  const next = theme === 'dark' ? 'light' : 'dark'
 
   return (
-    <button
-      className={`btn icon-btn theme-toggle ${className}`.trim()}
-      type="button"
-      onClick={() => setTheme(nextTheme)}
-      aria-label={label}
-      title={label}
+    <Button
+      variant="ghost"
+      size="icon"
+      className={className}
+      onClick={() => setTheme(next)}
+      aria-label={`Switch to ${next} mode`}
+      title={`Switch to ${next} mode`}
     >
-      {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-    </button>
+      <Sun className="hidden h-4 w-4 dark:block" />
+      <Moon className="h-4 w-4 dark:hidden" />
+    </Button>
   )
 }

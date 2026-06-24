@@ -1,211 +1,246 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Bot, CalendarClock, CheckCircle2, Download, FileSearch, FileText, Link as LinkIcon, MessageSquare, Search, ShieldCheck } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  FileText,
+  Library,
+  Link as LinkIcon,
+  Menu,
+  MessageSquare,
+  Search,
+} from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
 import ThemeToggle from '../components/ThemeToggle'
-import MobileNavMenu from '../components/MobileNavMenu'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
-const SAMPLE_DOCS = [
-  { title: 'Payment instrument issuer requirements', category: 'Directive', date: 'Recent', state: 'Cited' },
-  { title: 'Foreign exchange public notices', category: 'Notice', date: 'Recent', state: 'Official file' },
-  { title: 'Microfinance supervision material', category: 'Regulation', date: 'Archive', state: 'Indexed' },
-]
-
-const FLOWS = [
+const FEATURES = [
   {
     icon: MessageSquare,
     title: 'Ask with context',
-    text: 'Query the collection for rules, summaries, counts, recent releases, and follow-up questions.',
+    text: 'Query the collection for rules, summaries, counts, and recent releases — with follow-ups that remember the thread.',
   },
   {
-    icon: FileSearch,
+    icon: Search,
     title: 'Search the index',
-    text: 'Filter direct NBE downloads by category, type, saved state, AI index state, and publication year.',
+    text: 'Filter direct NBE downloads by category, file type, saved state, and publication year in one fast view.',
   },
   {
     icon: LinkIcon,
     title: 'Keep citations close',
-    text: 'Every serious path points back to the official file or source page before you rely on the answer.',
+    text: 'Every serious answer points back to the official file or source page before you rely on it.',
   },
 ]
 
 const PROMPTS = [
   'Show me the most recent public notices.',
+  'How many directives were published in 2024?',
   'Which documents mention mobile money?',
-  'Summarize the latest directive about foreign exchange.',
-  'How many NBE documents were published in 2024?',
+  'Summarize the latest directive on foreign exchange.',
+]
+
+const PREVIEW_DOCS = [
+  { title: 'Payment instrument issuer requirements', meta: 'Directive · 2024' },
+  { title: 'Foreign exchange public notice', meta: 'Public Notice · 2024' },
+  { title: 'Mobile money interoperability guideline', meta: 'Guideline · 2023' },
 ]
 
 export default function LandingPage() {
   const navigate = useNavigate()
 
   return (
-    <div className="app-page">
-      <header className="topbar landing-topbar">
-        <div className="page-grid topbar-inner">
+    <div className="min-h-dvh bg-background">
+      {/* Topbar */}
+      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
+        <div className="flex h-14 items-center justify-between gap-4 px-4">
           <BrandLockup size="md" to="/" />
-          <div className="nav-cluster">
-            <nav className="topbar-nav landing-nav nav-desktop" aria-label="Primary navigation">
-              <Link className="topbar-nav-link" to="/documents"><FileText size={16} />Documents</Link>
-              <Link className="topbar-nav-link" to="/auth">Sign in</Link>
-              <Link className="btn btn-primary topbar-primary-action" to="/auth"><Bot size={16} />Open workspace</Link>
-              <ThemeToggle />
-            </nav>
-            <MobileNavMenu className="nav-mobile" label="Open navigation">
-              <Link className="mobile-nav-link" to="/documents" role="menuitem"><FileText size={16} />Documents</Link>
-              <Link className="mobile-nav-link" to="/auth" role="menuitem">Sign in</Link>
-              <div className="mobile-nav-divider" />
-              <Link className="btn btn-primary mobile-nav-cta" to="/auth" role="menuitem"><Bot size={16} />Open workspace</Link>
-              <div className="mobile-nav-row">
-                <span className="helper-text mono">Theme</span>
-                <ThemeToggle />
-              </div>
-            </MobileNavMenu>
+          <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary">
+            <Button variant="ghost" asChild>
+              <Link to="/documents"><FileText className="h-4 w-4" />Documents</Link>
+            </Button>
+            <Button variant="ghost" asChild>
+              <Link to="/auth">Sign in</Link>
+            </Button>
+            <Button asChild>
+              <Link to="/auth">Open workspace</Link>
+            </Button>
+            <ThemeToggle className="ml-1" />
+          </nav>
+          <div className="flex items-center gap-1 sm:hidden">
+            <ThemeToggle />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="Open navigation">
+                  <Menu className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem asChild><Link to="/documents">Documents</Link></DropdownMenuItem>
+                <DropdownMenuItem asChild><Link to="/auth">Sign in</Link></DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild><Link to="/auth">Open workspace</Link></DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </header>
 
       <main>
-        <section className="hero page-grid">
-          <div className="hero-layout">
-            <div className="hero-copy">
-              <div className="cluster">
-                <span className="badge badge-accent"><ShieldCheck size={14} />Source-backed retrieval</span>
-                <span className="badge"><CalendarClock size={14} />NBE documents</span>
-              </div>
+        {/* Hero */}
+        <section className="container flex flex-col items-center pt-20 pb-14 text-center sm:pt-28">
+          <h1 className="max-w-3xl text-balance font-display text-5xl leading-[1.05] sm:text-6xl md:text-7xl">
+            Navigate every NBE document by talking to it.
+          </h1>
 
-              <div className="stack" style={{ gap: 20 }}>
-                <h1 className="hero-title">Source-backed retrieval for NBE documents.</h1>
-                <p className="hero-subtitle">
-                  Birr-AI gives you a workspace for National Bank of Ethiopia documents: search direct downloads, ask cited questions, save useful records, and keep the official source one click away.
-                </p>
-              </div>
+          <p className="mt-6 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+            Birr AI is a workspace for National Bank of Ethiopia documents. Search direct
+            downloads, ask cited questions, and keep the official source one click away.
+          </p>
 
-              <div className="cluster" aria-label="Product primitives">
-                <span className="badge">Documents</span>
-                <span className="badge">Categories</span>
-                <span className="badge">Summaries</span>
-                <span className="badge">Citations</span>
-                <span className="badge">Your sessions</span>
-              </div>
+          <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
+            <Button size="lg" className="w-full sm:w-auto" onClick={() => navigate('/auth')}>
+              Get started <ArrowRight className="h-4 w-4" />
+            </Button>
+            <Button size="lg" variant="outline" className="w-full sm:w-auto" onClick={() => navigate('/documents')}>
+              <Search className="h-4 w-4" /> Read the index
+            </Button>
+          </div>
 
-              <div className="cluster">
-                <button className="btn btn-primary" onClick={() => navigate('/auth')}><MessageSquare size={16} />Get started</button>
-                <button className="btn" onClick={() => navigate('/documents')}><Search size={16} />Read the index</button>
-              </div>
+          <p className="mt-5 text-xs text-muted-foreground">
+            Not an official NBE product · Not legal advice · Always links to the source
+          </p>
+        </section>
 
-              <p className="helper-text" style={{ maxWidth: 680 }}>
-                Not an official NBE product. Not legal advice. The whole point is to get you back to the source faster.
-              </p>
+        {/* Product preview */}
+        <section className="container pb-20">
+          <Card className="mx-auto max-w-3xl overflow-hidden p-0">
+            <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2.5">
+              <span className="inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
+                <span className="h-2 w-2 rounded-full bg-primary/70" /> Birr AI
+              </span>
+              <span className="font-mono text-xs text-muted-foreground">sources visible</span>
             </div>
-
-            <div className="workflow-panel" aria-label="Birr-AI product preview">
-              <div className="workflow-panel-header">
-                <span className="badge badge-accent"><Bot size={14} />Birr-AI</span>
-                <span className="helper-text mono">sources visible</span>
+            <div className="space-y-4 p-5">
+              <div className="ml-auto max-w-[80%] rounded-lg rounded-br-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">
+                Show me the most recent public notices and link the official files.
               </div>
-              <div className="workflow-grid">
-                <aside className="workflow-rail stack" aria-label="Workspace navigation preview">
-                  <button className="btn btn-primary" style={{ justifyContent: 'flex-start' }}><MessageSquare size={16} />Ask a question</button>
-                  <button className="btn" style={{ justifyContent: 'flex-start' }}><FileText size={16} />Documents</button>
-                  <button className="btn" style={{ justifyContent: 'flex-start' }}><Download size={16} />Official files</button>
-                  <div className="surface" style={{ padding: 12 }}>
-                    <p className="section-kicker">Start with</p>
-                    <code className="mono">Show recent public notices</code>
-                  </div>
-                </aside>
-
-                <div className="workflow-main stack">
-                  <div className="surface" style={{ padding: 16 }}>
-                    <p className="helper-text" style={{ marginBottom: 8 }}>Question</p>
-                    <p style={{ color: 'var(--text)', fontWeight: 760 }}>Show me the most recent public notices and link the official files.</p>
-                  </div>
-
-                  <div className="surface surface-muted" style={{ padding: 16 }}>
-                    <div className="cluster" style={{ marginBottom: 12 }}>
-                      <span className="badge badge-green"><CheckCircle2 size={14} />Cited answer</span>
-                      <span className="badge"><LinkIcon size={14} />3 sources</span>
+              <div className="max-w-[88%] space-y-3 rounded-lg rounded-bl-sm border bg-muted/30 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--success)/0.12)] px-2 py-0.5 font-mono text-[11px] text-[hsl(var(--success))]">
+                    <CheckCircle2 className="h-3 w-3" /> Cited answer
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                    <Library className="h-3 w-3" /> 3 documents
+                  </span>
+                </div>
+                <p className="text-sm leading-relaxed text-foreground/90">
+                  Here are the most recent public notices in the index. Review the official
+                  files before relying on any interpretation for operations or compliance.
+                </p>
+                <div className="space-y-1.5 pt-1">
+                  {PREVIEW_DOCS.map((doc) => (
+                    <div key={doc.title} className="flex items-center gap-3 rounded-md border bg-card px-3 py-2">
+                      <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-semibold">{doc.title}</span>
+                        <span className="font-mono text-[11px] text-muted-foreground">{doc.meta}</span>
+                      </span>
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                     </div>
-                    <p className="secondary">
-                      I found recent NBE public notice entries in the index. Review the official files before using any interpretation for operations, legal, or compliance decisions.
-                    </p>
-                    <div className="source-list">
-                      {SAMPLE_DOCS.map((doc) => (
-                        <div className="source-link" key={doc.title}>
-                          <FileText size={16} />
-                          <span style={{ minWidth: 0 }}>
-                            <strong style={{ display: 'block', color: 'var(--text)' }}>{doc.title}</strong>
-                            <span className="helper-text">{doc.category} / {doc.date} / {doc.state}</span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="metric-grid">
-                    <div className="metric"><div className="metric-value">Search</div><div className="metric-label">title, source, summary</div></div>
-                    <div className="metric"><div className="metric-value">Filter</div><div className="metric-label">category and year</div></div>
-                    <div className="metric"><div className="metric-value">Verify</div><div className="metric-label">official links</div></div>
-                  </div>
+                  ))}
                 </div>
               </div>
             </div>
+          </Card>
+        </section>
+
+        {/* Features */}
+        <section className="border-t bg-muted/20">
+          <div className="container py-20">
+            <div className="mb-12 max-w-2xl">
+              <p className="mb-3 font-mono text-xs uppercase tracking-wider text-primary">Why Birr AI</p>
+              <h2 className="font-display text-3xl sm:text-4xl">
+                NBE search is fragmented. This puts it in one calm workspace.
+              </h2>
+            </div>
+            <div className="grid gap-6 sm:grid-cols-3">
+              {FEATURES.map(({ icon: Icon, title, text }) => (
+                <div key={title} className="rounded-lg border bg-card p-6">
+                  <div className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="mb-2 text-lg font-semibold">{title}</h3>
+                  <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
-        <section className="page-grid" style={{ padding: '0 0 64px' }}>
-          <div className="split" style={{ alignItems: 'flex-end', marginBottom: 24 }}>
+        {/* Prompts */}
+        <section className="container py-20">
+          <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
             <div>
-              <p className="section-kicker">fixing document discovery</p>
-              <h2 className="section-title">NBE search is fragmented. So we started putting it in one serious workspace.</h2>
+              <p className="mb-3 font-mono text-xs uppercase tracking-wider text-primary">Start anywhere</p>
+              <h2 className="font-display text-3xl sm:text-4xl">Start broad. Drill down. Verify.</h2>
+              <p className="mt-4 max-w-md text-muted-foreground">
+                Ask about the whole collection, then jump into the document index or the
+                official files when the answer starts to matter.
+              </p>
             </div>
-            <Link className="btn" to="/auth">Open workspace <ArrowRight size={16} /></Link>
-          </div>
-          <div className="feature-grid">
-            {FLOWS.map(({ icon: Icon, title, text }) => (
-              <article className="card feature-item card-hover" key={title}>
-                <div className="feature-icon"><Icon size={20} /></div>
-                <h3 style={{ fontSize: 18, marginBottom: 8 }}>{title}</h3>
-                <p className="secondary">{text}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section style={{ borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
-          <div className="page-grid" style={{ padding: '48px 0' }}>
-            <div className="split" style={{ alignItems: 'flex-start' }}>
-              <div className="stack" style={{ maxWidth: 560 }}>
-                <p className="section-kicker">Example prompts</p>
-                <h2 className="section-title" style={{ fontSize: 32 }}>Start broad. Drill down. Verify.</h2>
-                <p className="section-copy">Ask about the collection, then jump into the document index or official files when the answer gets important.</p>
-              </div>
-              <div className="stack" style={{ width: 'min(100%, 520px)' }}>
-                {PROMPTS.map(prompt => (
-                  <button key={prompt} className="btn" style={{ justifyContent: 'space-between', minHeight: 48 }} onClick={() => navigate('/auth')}>
-                    <span>{prompt}</span><ArrowRight size={16} />
-                  </button>
-                ))}
-              </div>
+            <div className="space-y-2.5">
+              {PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  onClick={() => navigate('/auth')}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3.5 text-left text-sm transition-all hover:border-primary/40 hover:bg-accent/40"
+                >
+                  <span>{prompt}</span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                </button>
+              ))}
             </div>
           </div>
         </section>
 
-        <section className="page-grid" style={{ padding: '64px 0' }}>
-          <div className="surface" style={{ padding: 32 }}>
-            <div className="split" style={{ alignItems: 'center' }}>
-              <div className="stack" style={{ gap: 12 }}>
-                <p className="section-kicker">Verification boundary</p>
-                <h2 style={{ fontSize: 28 }}>Cited answers are useful. Official documents still win.</h2>
-                <p className="section-copy" style={{ fontSize: 15 }}>Birr-AI helps people find and understand public NBE materials. It does not replace lawyers, compliance officers, or official interpretation.</p>
-              </div>
-              <div className="cluster">
-                <Link className="btn btn-primary" to="/auth"><Bot size={16} />Use Birr-AI</Link>
-                <Link className="btn" to="/documents"><Download size={16} />Find official files</Link>
-              </div>
+        {/* Closing */}
+        <section className="border-t bg-muted/20">
+          <div className="container flex flex-col items-start justify-between gap-6 py-16 sm:flex-row sm:items-center">
+            <div className="max-w-xl">
+              <h2 className="font-display text-2xl sm:text-3xl">
+                Cited answers are useful. Official documents still win.
+              </h2>
+              <p className="mt-3 text-sm text-muted-foreground">
+                Birr AI helps people find and understand public NBE materials. It does not
+                replace lawyers, compliance officers, or official interpretation.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
+              <Button size="lg" asChild>
+                <Link to="/auth">Use Birr AI <ArrowRight className="h-4 w-4" /></Link>
+              </Button>
+              <Button size="lg" variant="outline" asChild>
+                <Link to="/documents">Find official files</Link>
+              </Button>
             </div>
           </div>
         </section>
       </main>
+
+      <footer className="border-t">
+        <div className="container flex flex-col items-center justify-between gap-3 py-8 text-sm text-muted-foreground sm:flex-row">
+          <BrandLockup size="sm" to="/" showSubtitle={false} />
+          <p>Source-backed retrieval for NBE documents.</p>
+        </div>
+      </footer>
     </div>
   )
 }

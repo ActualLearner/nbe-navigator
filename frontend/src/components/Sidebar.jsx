@@ -1,27 +1,35 @@
 import { BookmarkCheck, MessageSquarePlus, MoreHorizontal, PanelLeftClose, Pencil, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import BrandLockup from './brand/BrandLockup'
 
-export default function Sidebar({ sessions, activeId, loading, onSelect, onNew, onDelete, onRename, onClose, variant = 'desktop' }) {
-  const [menuId, setMenuId] = useState(null)
+export default function Sidebar({
+  sessions,
+  activeId,
+  loading,
+  onSelect,
+  onNew,
+  onDelete,
+  onRename,
+  onClose,
+  variant = 'desktop',
+}) {
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
-  const menuRef = useRef(null)
-
-  useEffect(() => {
-    if (!menuId) return
-    function close(event) {
-      if (menuRef.current && !menuRef.current.contains(event.target)) setMenuId(null)
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [menuId])
 
   function beginRename(session) {
     setRenamingId(session.id)
     setRenameValue(session.name || '')
-    setMenuId(null)
   }
 
   function submitRename(id) {
@@ -31,41 +39,102 @@ export default function Sidebar({ sessions, activeId, loading, onSelect, onNew, 
   }
 
   return (
-    <aside className={variant === 'drawer' ? 'chat-sidebar chat-sidebar-drawer' : 'chat-sidebar'}>
-      <div className="split sidebar-header">
-        <BrandLockup size="sm" to="/" />
-        <button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Collapse sidebar">
-          <PanelLeftClose size={16} />
-        </button>
+    <aside className="flex h-full min-h-0 flex-col bg-card">
+      <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
+        <BrandLockup size="sm" to="/" showSubtitle={false} />
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Collapse sidebar">
+          <PanelLeftClose className="h-4 w-4" />
+        </Button>
       </div>
 
-      <div className="stack sidebar-actions">
-        <button className="btn btn-primary" onClick={onNew} style={{ width: '100%', justifyContent: 'flex-start' }}><MessageSquarePlus size={16} />New chat</button>
-        <Link className="btn" to="/documents?saved=true" onClick={onClose} style={{ width: '100%', justifyContent: 'flex-start' }}><BookmarkCheck size={16} />Saved documents</Link>
+      <div className="space-y-2 p-3">
+        <Button className="w-full justify-start" onClick={onNew}>
+          <MessageSquarePlus className="h-4 w-4" /> New chat
+        </Button>
+        <Button variant="outline" className="w-full justify-start" asChild>
+          <Link to="/documents?saved=true" onClick={onClose}>
+            <BookmarkCheck className="h-4 w-4" /> Saved documents
+          </Link>
+        </Button>
       </div>
 
-      <div className="sidebar-session-list">
-        <p className="helper-text mono" style={{ padding: '8px 8px' }}>Recent sessions</p>
-        {loading && Array.from({ length: 5 }).map((_, index) => <div key={index} className="card" style={{ height: 40, marginBottom: 8, animation: 'pulse 1.4s var(--ease-smooth) infinite' }} />)}
-        {!loading && sessions.length === 0 && <p className="helper-text" style={{ padding: 16 }}>No conversations yet.</p>}
-        {!loading && sessions.map(session => (
-          <div key={session.id} className={activeId === session.id ? 'card sidebar-session sidebar-session-active' : 'card sidebar-session'}>
-            <button className="btn btn-ghost" onClick={() => { onSelect(session.id); if (variant === 'drawer') onClose?.() }} style={{ width: '100%', justifyContent: 'flex-start', minHeight: 40, paddingRight: 40 }}>
-              {renamingId === session.id ? (
-                <input className="input" value={renameValue} onChange={event => setRenameValue(event.target.value)} onBlur={() => submitRename(session.id)} onKeyDown={event => { if (event.key === 'Enter') submitRename(session.id); if (event.key === 'Escape') setRenamingId(null); event.stopPropagation() }} autoFocus style={{ minHeight: 28, padding: '4px 8px' }} onClick={event => event.stopPropagation()} />
-              ) : (
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session.name || 'Untitled session'}</span>
-              )}
-            </button>
-            <button className="btn btn-ghost icon-btn" onClick={(event) => { event.stopPropagation(); setMenuId(menuId === session.id ? null : session.id) }} aria-label="Session actions" style={{ position: 'absolute', right: 4, top: 4, width: 32, minWidth: 32, minHeight: 32 }}><MoreHorizontal size={16} /></button>
-            {menuId === session.id && (
-              <div ref={menuRef} className="surface" style={{ position: 'absolute', right: 4, top: 40, zIndex: 20, minWidth: 148, padding: 4 }}>
-                <button className="btn btn-ghost" onClick={() => beginRename(session)} style={{ width: '100%', justifyContent: 'flex-start', minHeight: 36 }}><Pencil size={14} />Rename</button>
-                <button className="btn btn-ghost btn-danger" onClick={() => { onDelete(session.id); setMenuId(null) }} style={{ width: '100%', justifyContent: 'flex-start', minHeight: 36 }}><Trash2 size={14} />Delete</button>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <p className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+          Recent sessions
+        </p>
+
+        {loading &&
+          Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="mb-1.5 h-9 w-full" />
+          ))}
+
+        {!loading && sessions.length === 0 && (
+          <p className="px-2 py-4 text-sm text-muted-foreground">No conversations yet.</p>
+        )}
+
+        {!loading &&
+          sessions.map((session) => {
+            const isActive = activeId === session.id
+            return (
+              <div
+                key={session.id}
+                className={cn(
+                  'group relative mb-0.5 rounded-md transition-colors',
+                  isActive ? 'bg-accent' : 'hover:bg-secondary/60'
+                )}
+              >
+                {renamingId === session.id ? (
+                  <Input
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onBlur={() => submitRename(session.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') submitRename(session.id)
+                      if (e.key === 'Escape') setRenamingId(null)
+                    }}
+                    autoFocus
+                    className="h-9"
+                  />
+                ) : (
+                  <>
+                    <button
+                      onClick={() => {
+                        onSelect(session.id)
+                        if (variant === 'drawer') onClose?.()
+                      }}
+                      className={cn(
+                        'flex h-9 w-full items-center truncate rounded-md px-3 pr-9 text-left text-sm transition-colors',
+                        isActive ? 'font-medium text-foreground' : 'text-muted-foreground'
+                      )}
+                    >
+                      <span className="truncate">{session.name || 'Untitled session'}</span>
+                    </button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-background hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                          aria-label="Session actions"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-40">
+                        <DropdownMenuItem onClick={() => beginRename(session)}>
+                          <Pencil className="h-4 w-4" /> Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive"
+                          onClick={() => onDelete(session.id)}
+                        >
+                          <Trash2 className="h-4 w-4" /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </>
+                )}
               </div>
-            )}
-          </div>
-        ))}
+            )
+          })}
       </div>
     </aside>
   )

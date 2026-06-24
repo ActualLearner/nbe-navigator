@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Bookmark, BookmarkCheck, Bot, Calendar, Download, ExternalLink, FileText, Link as LinkIcon, MessageSquare, ShieldCheck, X } from 'lucide-react'
+import {
+  ArrowLeft, Bookmark, BookmarkCheck, Bot, Calendar, Download, ExternalLink,
+  FileText, Link as LinkIcon, MessageSquare, ShieldCheck,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import AppTopbar from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 
 function formatDate(value) {
   if (!value) return 'Unknown date'
@@ -11,20 +19,16 @@ function formatDate(value) {
   if (!month) return year
   return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 }
-
 function host(url, fallback = 'NBE source') {
   try { return new URL(url).hostname.replace('www.', '') } catch { return fallback }
 }
-
-function fileLabel(type) {
-  return (type || 'file').toUpperCase()
-}
+function fileLabel(type) { return (type || 'file').toUpperCase() }
 
 function MetadataItem({ label, value }) {
   return (
-    <div>
-      <dt className="helper-text">{label}</dt>
-      <dd className="metadata-value">{value || 'Unknown'}</dd>
+    <div className="flex flex-col gap-0.5">
+      <dt className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="break-words text-sm text-foreground">{value || 'Unknown'}</dd>
     </div>
   )
 }
@@ -37,12 +41,10 @@ export default function DocumentDetailPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let alive = true
-    setLoading(true)
-    setError('')
+    setLoading(true); setError('')
     api.documents.get(documentId, { includeMarkdown: true })
       .then(data => { if (alive) setDoc(data) })
       .catch(err => { if (alive) setError(getErrorMessage(err, 'Could not load this document.')) })
@@ -50,16 +52,10 @@ export default function DocumentDetailPage() {
     return () => { alive = false }
   }, [documentId])
 
-  useEffect(() => {
-    if (!notice) return undefined
-    const timer = window.setTimeout(() => setNotice(''), 3200)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-
   const markdownPreview = useMemo(() => {
     const text = doc?.extracted_markdown?.trim() || ''
     if (!text) return ''
-    return text.length > 1800 ? `${text.slice(0, 1800)}...` : text
+    return text.length > 1800 ? `${text.slice(0, 1800)}…` : text
   }, [doc])
 
   function askAboutDoc(kind = 'summary') {
@@ -73,18 +69,16 @@ export default function DocumentDetailPage() {
 
   async function toggleSave() {
     if (!doc || saving) return
-    setSaving(true)
-    setError('')
-    setNotice('')
+    setSaving(true); setError('')
     const wasSaved = doc.saved_by_current_user
     setDoc(prev => ({ ...prev, saved_by_current_user: !wasSaved }))
     try {
       const updated = wasSaved ? await api.documents.unsave(doc.id) : await api.documents.save(doc.id)
       setDoc(prev => ({ ...prev, ...updated, extracted_markdown: prev.extracted_markdown }))
-      setNotice(wasSaved ? 'Document removed from saved documents.' : 'Document saved.')
+      toast.success(wasSaved ? 'Removed from saved documents.' : 'Document saved.')
     } catch (err) {
       setDoc(prev => ({ ...prev, saved_by_current_user: wasSaved }))
-      setError(getErrorMessage(err, 'Could not update saved document.'))
+      toast.error(getErrorMessage(err, 'Could not update saved document.'))
     } finally {
       setSaving(false)
     }
@@ -93,138 +87,139 @@ export default function DocumentDetailPage() {
   const title = doc?.display_title || doc?.title || doc?.filename || 'Untitled document'
 
   return (
-    <div className="app-page">
+    <div className="min-h-dvh bg-background">
       <AppTopbar user={user} />
-
-      <main className="page-grid detail-page">
-        <button className="btn btn-ghost" onClick={() => navigate('/documents')} style={{ marginBottom: 20 }}>
-          <ArrowLeft size={16} />Back to index
-        </button>
-
-        {notice && (
-          <div className="alert alert-success notice-alert" role="status" style={{ marginBottom: 16 }}>
-            <span>{notice}</span>
-            <button className="btn btn-ghost icon-btn notice-close" type="button" onClick={() => setNotice('')} aria-label="Dismiss notice"><X size={16} /></button>
-          </div>
-        )}
+      <main className="container py-8">
+        <Button variant="ghost" className="mb-5 -ml-2" onClick={() => navigate('/documents')}>
+          <ArrowLeft className="h-4 w-4" />Back to index
+        </Button>
 
         {loading && (
-          <div className="surface" style={{ padding: 24 }}>
-            <p className="secondary">Loading document metadata...</p>
+          <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+            <div className="space-y-4">
+              <Skeleton className="h-48 w-full rounded-lg" />
+              <Skeleton className="h-32 w-full rounded-lg" />
+            </div>
+            <Skeleton className="h-64 w-full rounded-lg" />
           </div>
         )}
 
-        {error && !loading && <div className="alert alert-error">{error}</div>}
+        {error && !loading && (
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
+        )}
 
         {doc && !loading && (
-          <div className="detail-grid">
-            <section className="stack">
-              <div className="surface detail-hero-card">
-                <div className="cluster" style={{ marginBottom: 16 }}>
-                  {doc.category && <span className="badge badge-accent">{doc.category}</span>}
-                  <span className="badge"><FileText size={14} />{fileLabel(doc.file_type)}</span>
-                  <span className="badge"><Calendar size={14} />{formatDate(doc.publication_date)}</span>
-                  {doc.saved_by_current_user && <span className="badge badge-green"><BookmarkCheck size={14} />Saved</span>}
-                  {doc.embedded ? <span className="badge badge-blue"><Bot size={14} />AI indexed</span> : <span className="badge badge-amber">Pending AI index</span>}
-                </div>
-
-                <p className="section-kicker">Document detail</p>
-                <h1 className="section-title detail-title">{title}</h1>
-                <p className="section-copy" style={{ marginTop: 16 }}>
-                  Inspect the metadata, open the official NBE file, or ask Birr-AI to summarize it with source references.
-                </p>
-
-                <div className="cluster detail-actions">
-                  <a className="btn btn-primary" href={doc.source_url} target="_blank" rel="noopener noreferrer">
-                    <Download size={16} />Open official file
-                  </a>
-                  <button className={doc.saved_by_current_user ? 'btn btn-primary' : 'btn'} onClick={toggleSave} disabled={saving}>
-                    {doc.saved_by_current_user ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-                    {saving ? 'Updating...' : doc.saved_by_current_user ? 'Saved' : 'Save'}
-                  </button>
-                  {doc.source_page && (
-                    <a className="btn" href={doc.source_page} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink size={16} />Source page
-                    </a>
-                  )}
-                  <button className="btn" onClick={() => askAboutDoc('summary')}>
-                    <Bot size={16} />Summarize in chat
-                  </button>
-                </div>
-              </div>
-
-              <div className="surface detail-section">
-                <div className="split" style={{ alignItems: 'flex-start', marginBottom: 16 }}>
-                  <div>
-                    <p className="section-kicker">Document summary</p>
-                    <h2 className="panel-title">What the index knows</h2>
+          <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-start">
+            <div className="space-y-6">
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="mb-4 flex flex-wrap items-center gap-1.5">
+                    {doc.category && <Badge variant="secondary">{doc.category}</Badge>}
+                    <Badge variant="outline" className="gap-1 font-mono font-normal"><FileText className="h-3 w-3" />{fileLabel(doc.file_type)}</Badge>
+                    <Badge variant="outline" className="gap-1 font-mono font-normal"><Calendar className="h-3 w-3" />{formatDate(doc.publication_date)}</Badge>
+                    {doc.saved_by_current_user && <Badge className="gap-1 bg-[hsl(var(--success))] text-[hsl(var(--success-foreground))] hover:bg-[hsl(var(--success))]"><BookmarkCheck className="h-3 w-3" />Saved</Badge>}
+                    {doc.embedded
+                      ? <Badge variant="outline" className="gap-1 font-mono font-normal text-primary"><Bot className="h-3 w-3" />AI indexed</Badge>
+                      : <Badge variant="outline" className="font-mono font-normal text-muted-foreground">Pending AI index</Badge>}
                   </div>
-                  <ShieldCheck size={20} color="var(--accent-text)" />
-                </div>
-                {doc.summary ? (
-                  <p className="section-copy" style={{ fontSize: 15 }}>{doc.summary}</p>
-                ) : (
-                  <p className="secondary">No generated summary is available yet. The direct NBE file remains the reference.</p>
-                )}
-              </div>
+
+                  <h1 className="font-display text-3xl leading-tight sm:text-4xl">{title}</h1>
+                  <p className="mt-4 max-w-prose text-muted-foreground">
+                    Inspect the metadata, open the official NBE file, or ask Birr AI to summarize it with source references.
+                  </p>
+
+                  <div className="mt-6 flex flex-wrap gap-2">
+                    <Button asChild>
+                      <a href={doc.source_url} target="_blank" rel="noopener noreferrer"><Download className="h-4 w-4" />Open official file</a>
+                    </Button>
+                    <Button variant={doc.saved_by_current_user ? 'default' : 'outline'} onClick={toggleSave} disabled={saving}>
+                      {doc.saved_by_current_user ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
+                      {saving ? 'Updating…' : doc.saved_by_current_user ? 'Saved' : 'Save'}
+                    </Button>
+                    {doc.source_page && (
+                      <Button variant="outline" asChild>
+                        <a href={doc.source_page} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" />Source page</a>
+                      </Button>
+                    )}
+                    <Button variant="outline" onClick={() => askAboutDoc('summary')}><Bot className="h-4 w-4" />Summarize in chat</Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex-row items-start justify-between space-y-0">
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-wide text-primary">Document summary</p>
+                    <CardTitle className="mt-1 text-xl">What the index knows</CardTitle>
+                  </div>
+                  <ShieldCheck className="h-5 w-5 text-primary" />
+                </CardHeader>
+                <CardContent>
+                  {doc.summary
+                    ? <p className="leading-relaxed text-foreground/90">{doc.summary}</p>
+                    : <p className="text-muted-foreground">No generated summary is available yet. The direct NBE file remains the reference.</p>}
+                </CardContent>
+              </Card>
 
               {markdownPreview && (
-                <div className="surface detail-section">
-                  <p className="section-kicker">Extracted text preview</p>
-                  <pre className="markdown-preview">{markdownPreview}</pre>
-                </div>
+                <Card>
+                  <CardHeader>
+                    <p className="font-mono text-[11px] uppercase tracking-wide text-primary">Extracted text preview</p>
+                  </CardHeader>
+                  <CardContent>
+                    <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-4 text-sm leading-relaxed text-foreground/90">{markdownPreview}</pre>
+                  </CardContent>
+                </Card>
               )}
-            </section>
+            </div>
 
-            <aside className="stack">
-              <div className="surface detail-side-card">
-                <p className="section-kicker">Verification</p>
-                <div className="source-list">
-                  <a className="source-link" href={doc.source_url} target="_blank" rel="noopener noreferrer">
-                    <LinkIcon size={16} />
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', color: 'var(--text)' }}>Official file</strong>
-                      <span className="helper-text truncate">{doc.source_host || host(doc.source_url)}</span>
+            <aside className="space-y-6">
+              <Card>
+                <CardHeader><p className="font-mono text-[11px] uppercase tracking-wide text-primary">Verification</p></CardHeader>
+                <CardContent className="grid gap-2">
+                  <a className="flex items-center gap-3 rounded-md border bg-muted/30 p-3 transition-colors hover:bg-accent/40" href={doc.source_url} target="_blank" rel="noopener noreferrer">
+                    <LinkIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">Official file</span>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">{doc.source_host || host(doc.source_url)}</span>
                     </span>
                   </a>
                   {doc.source_page && (
-                    <a className="source-link" href={doc.source_page} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink size={16} />
-                      <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', color: 'var(--text)' }}>Source page</strong>
-                        <span className="helper-text truncate">{doc.source_page_host || host(doc.source_page)}</span>
+                    <a className="flex items-center gap-3 rounded-md border bg-muted/30 p-3 transition-colors hover:bg-accent/40" href={doc.source_page} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">Source page</span>
+                        <span className="block truncate font-mono text-[11px] text-muted-foreground">{doc.source_page_host || host(doc.source_page)}</span>
                       </span>
                     </a>
                   )}
-                </div>
-              </div>
+                </CardContent>
+              </Card>
 
-              <div className="surface detail-side-card">
-                <p className="section-kicker">Ask Birr-AI</p>
-                <div className="stack" style={{ gap: 8 }}>
-                  <button className="btn" onClick={() => askAboutDoc('summary')} style={{ justifyContent: 'flex-start' }}>
-                    <MessageSquare size={16} />Summarize this document
-                  </button>
-                  <button className="btn" onClick={() => askAboutDoc('compare')} style={{ justifyContent: 'flex-start' }}>
-                    <Bot size={16} />Find related documents
-                  </button>
-                </div>
-              </div>
+              <Card>
+                <CardHeader><p className="font-mono text-[11px] uppercase tracking-wide text-primary">Ask Birr AI</p></CardHeader>
+                <CardContent className="grid gap-2">
+                  <Button variant="outline" className="justify-start" onClick={() => askAboutDoc('summary')}><MessageSquare className="h-4 w-4" />Summarize this document</Button>
+                  <Button variant="outline" className="justify-start" onClick={() => askAboutDoc('compare')}><Bot className="h-4 w-4" />Find related documents</Button>
+                </CardContent>
+              </Card>
 
-              <div className="surface detail-side-card">
-                <p className="section-kicker">Metadata</p>
-                <dl className="stack metadata-list">
-                  <MetadataItem label="Filename" value={doc.filename} />
-                  <MetadataItem label="Category" value={doc.category || 'Uncategorized'} />
-                  <MetadataItem label="Publication date" value={formatDate(doc.publication_date)} />
-                  <MetadataItem label="File type" value={fileLabel(doc.file_type)} />
-                  <MetadataItem label="Source host" value={doc.source_host || host(doc.source_url)} />
-                  <MetadataItem label="AI indexed" value={doc.embedded ? 'Yes' : 'Pending'} />
-                  <MetadataItem label="Summary" value={doc.has_summary ? 'Available' : 'Not available'} />
-                  <MetadataItem label="Extracted text" value={doc.has_extracted_text ? 'Available' : 'Not available'} />
-                  <MetadataItem label="Updated" value={doc.updated_at ? new Date(doc.updated_at).toLocaleString() : 'Unknown'} />
-                </dl>
-              </div>
+              <Card>
+                <CardHeader><p className="font-mono text-[11px] uppercase tracking-wide text-primary">Metadata</p></CardHeader>
+                <CardContent>
+                  <dl className="grid gap-3">
+                    <MetadataItem label="Filename" value={doc.filename} />
+                    <MetadataItem label="Category" value={doc.category || 'Uncategorized'} />
+                    <MetadataItem label="Publication date" value={formatDate(doc.publication_date)} />
+                    <MetadataItem label="File type" value={fileLabel(doc.file_type)} />
+                    <MetadataItem label="Source host" value={doc.source_host || host(doc.source_url)} />
+                    <MetadataItem label="AI indexed" value={doc.embedded ? 'Yes' : 'Pending'} />
+                    <MetadataItem label="Summary" value={doc.has_summary ? 'Available' : 'Not available'} />
+                    <MetadataItem label="Extracted text" value={doc.has_extracted_text ? 'Available' : 'Not available'} />
+                    <MetadataItem label="Updated" value={doc.updated_at ? new Date(doc.updated_at).toLocaleString() : 'Unknown'} />
+                  </dl>
+                </CardContent>
+              </Card>
             </aside>
           </div>
         )}
