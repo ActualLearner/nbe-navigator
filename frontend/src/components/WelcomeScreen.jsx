@@ -17,24 +17,32 @@ export default function WelcomeScreen({ onSend, user, profileName = '' }) {
   const firstName = firstNameFromProfile(profileName, user)
 
   return (
-    <div className="message-stack welcome-chat">
-      <div className="welcome-heading">
-        <h1 className="welcome-title">{firstName ? 'Welcome back, ' + firstName : 'Welcome back'}</h1>
-        <p className="welcome-copy">What do you want to look up today?</p>
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 py-10">
+      <div className="text-center">
+        <h1 className="font-serif text-4xl tracking-tight sm:text-5xl">
+          {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+        </h1>
+        <p className="mt-3 text-muted-foreground">What do you want to look up today?</p>
       </div>
 
-      <div className="welcome-prompts">
+      <div className="grid gap-3 sm:grid-cols-2">
         {PROMPTS.map(({ Icon, text }) => (
-          <button key={text} className="card card-hover welcome-prompt" onClick={() => onSend(text)}>
-            <span className="feature-icon" style={{ width: 36, height: 36, marginBottom: 12 }}><Icon size={18} /></span>
-            <span style={{ display: 'block', color: 'var(--text)', fontWeight: 700 }}>{text}</span>
+          <button
+            key={text}
+            onClick={() => onSend(text)}
+            className="group flex items-start gap-3 rounded-lg border bg-card p-4 text-left transition-all hover:border-primary/40 hover:bg-accent/40"
+          >
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+              <Icon className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-medium leading-relaxed">{text}</span>
           </button>
         ))}
       </div>
 
-      <div className="alert" style={{ color: 'var(--text-muted)' }}>
-        Birr-AI helps navigate public NBE materials. It is not legal advice or an official NBE interpretation.
-      </div>
+      <p className="rounded-lg border bg-muted/30 px-4 py-3 text-center text-sm text-muted-foreground">
+        Birr AI helps navigate public NBE materials. It is not legal advice or an official NBE interpretation.
+      </p>
     </div>
   )
 }

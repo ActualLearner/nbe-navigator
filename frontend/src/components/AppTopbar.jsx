@@ -1,44 +1,82 @@
 import { NavLink } from 'react-router-dom'
-import { Bot, FileText, UserCircle } from 'lucide-react'
+import { Bot, FileText, Menu, UserCircle } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import BrandLockup from './brand/BrandLockup'
 import ThemeToggle from './ThemeToggle'
-import MobileNavMenu from './MobileNavMenu'
 
-function NavItems({ linkClass = 'topbar-nav-link' }) {
-  return (
-    <>
-      <NavLink className={linkClass} to="/chat" role="menuitem"><Bot size={16} />Chat</NavLink>
-      <NavLink className={linkClass} to="/documents" role="menuitem"><FileText size={16} />Documents</NavLink>
-      <NavLink className={linkClass} to="/account" role="menuitem"><UserCircle size={16} />Account</NavLink>
-    </>
+const NAV_ITEMS = [
+  { to: '/chat', label: 'Chat', icon: Bot },
+  { to: '/documents', label: 'Documents', icon: FileText },
+  { to: '/account', label: 'Account', icon: UserCircle },
+]
+
+function deskClass({ isActive }) {
+  return cn(
+    'inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors',
+    isActive
+      ? 'bg-secondary text-foreground'
+      : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
   )
 }
 
-export function AppNav({ className = 'topbar-nav' }) {
+export function AppNav({ className }) {
   return (
-    <div className="nav-cluster">
-      <nav className={`${className} nav-desktop`} aria-label="Primary navigation">
-        <NavItems />
-        <ThemeToggle />
+    <div className={cn('flex items-center gap-1', className)}>
+      <nav className="hidden items-center gap-1 md:flex" aria-label="Primary navigation">
+        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} className={deskClass}>
+            <Icon className="h-4 w-4" />
+            {label}
+          </NavLink>
+        ))}
+        <ThemeToggle className="ml-1" />
       </nav>
-      <MobileNavMenu className="nav-mobile" label="Open navigation">
-        <NavItems linkClass="mobile-nav-link" />
-        <div className="mobile-nav-divider" />
-        <div className="mobile-nav-row">
-          <span className="helper-text mono">Theme</span>
-          <ThemeToggle />
-        </div>
-      </MobileNavMenu>
+
+      <div className="flex items-center gap-1 md:hidden">
+        <ThemeToggle />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon" aria-label="Open navigation">
+              <Menu className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              <DropdownMenuItem key={to} asChild>
+                <NavLink to={to} className="cursor-pointer gap-2">
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </NavLink>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <a href="https://nbe.gov.et" target="_blank" rel="noopener noreferrer" className="cursor-pointer gap-2">
+                <FileText className="h-4 w-4" />
+                NBE website
+              </a>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   )
 }
 
-export default function AppTopbar({ user }) {
+export default function AppTopbar() {
   return (
-    <header className="topbar app-topbar">
-      <div className="page-grid topbar-inner">
+    <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
+      <div className="container flex h-16 items-center justify-between gap-4">
         <BrandLockup size="md" to="/" />
-        <AppNav user={user} />
+        <AppNav />
       </div>
     </header>
   )

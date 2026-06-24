@@ -1,5 +1,6 @@
-import { Send, Loader2 } from 'lucide-react'
+import { Loader2, Send } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 
 export default function Composer({ onSend, sending, initialValue = '' }) {
   const [value, setValue] = useState(initialValue)
@@ -35,22 +36,25 @@ export default function Composer({ onSend, sending, initialValue = '' }) {
   const canSend = Boolean(value.trim()) && !sending
 
   return (
-    <div>
-      <div className="composer">
+    <div className="mx-auto w-full max-w-3xl">
+      <div className="flex items-end gap-2 rounded-xl border bg-card p-2 shadow-sm transition-colors focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-ring">
         <textarea
           ref={textareaRef}
           value={value}
-          onChange={event => setValue(event.target.value)}
+          onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask about NBE documents, recent releases, source links, summaries..."
+          placeholder="Ask about NBE documents, recent releases, source links, summaries…"
           rows={1}
           disabled={sending}
+          className="max-h-[36vh] min-h-[28px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:opacity-60"
         />
-        <button className="btn btn-primary icon-btn" onClick={submit} disabled={!canSend} aria-label="Send message">
-          {sending ? <Loader2 className="spin" size={16} /> : <Send size={16} />}
-        </button>
+        <Button size="icon" onClick={submit} disabled={!canSend} aria-label="Send message" className="shrink-0">
+          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        </Button>
       </div>
-      <p className="helper-text" style={{ textAlign: 'center', marginTop: 8 }}>Enter to send / Shift+Enter for a new line / verify important answers against official NBE links</p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">
+        Enter to send · Shift+Enter for a new line · verify important answers against official NBE links
+      </p>
     </div>
   )
 }

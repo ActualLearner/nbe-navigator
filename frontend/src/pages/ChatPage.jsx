@@ -8,11 +8,14 @@ import WelcomeScreen from '../components/WelcomeScreen'
 import { AppNav } from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent } from '@/components/ui/sheet'
 
 function useIsNarrow() {
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 980)
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 768)
   useEffect(() => {
-    const update = () => setNarrow(window.innerWidth < 980)
+    const update = () => setNarrow(window.innerWidth < 768)
     window.addEventListener('resize', update)
     return () => window.removeEventListener('resize', update)
   }, [])
@@ -32,7 +35,7 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false)
   const [profileName, setProfileName] = useState('')
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 980)
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768)
   const [prefill, setPrefill] = useState(location.state?.prompt || '')
   const bottomRef = useRef(null)
   const skipNextLoadRef = useRef(null)
@@ -157,63 +160,75 @@ export default function ChatPage() {
   }
 
   const activeSession = sessions.find(session => session.id === activeId)
+  const showSidebar = sidebarOpen && !narrow
+
+  const sidebarProps = {
+    sessions,
+    activeId,
+    loading: sessionsLoading,
+    onSelect: id => navigate(`/chat/${id}`),
+    onNew: newSession,
+    onDelete: deleteSession,
+    onRename: renameSession,
+  }
 
   return (
-    <div className={sidebarOpen && !narrow ? 'chat-shell app-page' : 'chat-shell chat-shell-collapsed app-page'}>
-      {!narrow && sidebarOpen && (
-        <Sidebar
-          sessions={sessions}
-          activeId={activeId}
-          loading={sessionsLoading}
-          onSelect={id => navigate(`/chat/${id}`)}
-          onNew={newSession}
-          onDelete={deleteSession}
-          onRename={renameSession}
-          onClose={() => setSidebarOpen(false)}
-        />
+    <div
+      className={cn(
+        'grid h-dvh overflow-hidden bg-background',
+        showSidebar ? 'grid-cols-[280px_1fr]' : 'grid-cols-1'
       )}
-
-      {narrow && mobileSidebarOpen && (
-        <div className="mobile-sidebar-overlay" role="dialog" aria-modal="true" aria-label="Chat navigation">
-          <Sidebar
-            sessions={sessions}
-            activeId={activeId}
-            loading={sessionsLoading}
-            onSelect={id => navigate(`/chat/${id}`)}
-            onNew={newSession}
-            onDelete={deleteSession}
-            onRename={renameSession}
-            onClose={() => setMobileSidebarOpen(false)}
-            variant="drawer"
-          />
-          <button className="mobile-sidebar-backdrop" aria-label="Close sidebar" onClick={() => setMobileSidebarOpen(false)} />
+    >
+      {showSidebar && (
+        <div className="min-h-0 border-r">
+          <Sidebar {...sidebarProps} onClose={() => setSidebarOpen(false)} />
         </div>
       )}
 
-      <main className="chat-main">
-        <header className="chat-header">
-          <div className="cluster" style={{ minWidth: 0 }}>
-            {(narrow || !sidebarOpen) && <button className="btn btn-ghost icon-btn" onClick={openNavigation} aria-label={narrow ? 'Open navigation' : 'Expand sidebar'}>{narrow ? <Menu size={18} /> : <PanelLeftOpen size={18} />}</button>}
-            <div className="chat-header-title">
-              <p style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeSession?.name || 'New chat'}</p>
-              <p className="helper-text">Ask, inspect citations, open official NBE files.</p>
+      {narrow && (
+        <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+          <SheetContent side="left" className="w-[300px] p-0">
+            <Sidebar {...sidebarProps} variant="drawer" onClose={() => setMobileSidebarOpen(false)} />
+          </SheetContent>
+        </Sheet>
+      )}
+
+      <main className="flex min-h-0 flex-col">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b bg-background/80 px-4 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2">
+            {(narrow || !sidebarOpen) && (
+              <Button variant="ghost" size="icon" onClick={openNavigation} aria-label={narrow ? 'Open navigation' : 'Expand sidebar'}>
+                {narrow ? <Menu className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
+              </Button>
+            )}
+            <div className="min-w-0">
+              <p className="truncate font-medium">{activeSession?.name || 'New chat'}</p>
+              <p className="truncate text-xs text-muted-foreground">Ask, inspect citations, open official NBE files.</p>
             </div>
           </div>
-          <AppNav user={user} className="nav-actions app-header-nav" />
+          <AppNav />
         </header>
 
-        <div className="message-scroll">
-          {!activeId && messages.length === 0 ? <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} /> : <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} />}
-          <div ref={bottomRef} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+            {!activeId && messages.length === 0 ? (
+              <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} />
+            ) : (
+              <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} />
+            )}
+            <div ref={bottomRef} />
+          </div>
         </div>
 
-        <div className="composer-wrap">
+        <div className="shrink-0 border-t bg-background/80 px-4 py-4 backdrop-blur">
           {prefill && (
-            <div className="message-stack" style={{ marginBottom: 12 }}>
-              <div className="alert" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
-                <span className="cluster"><ShieldCheck size={16} />Prompt loaded from document context.</span>
-                <button className="btn btn-primary" onClick={() => sendMessage(prefill)}><Bot size={16} />Ask now</button>
-              </div>
+            <div className="mx-auto mb-3 flex w-full max-w-3xl items-center justify-between gap-3 rounded-lg border bg-accent/40 px-4 py-2.5 text-sm">
+              <span className="flex items-center gap-2 text-muted-foreground">
+                <ShieldCheck className="h-4 w-4" /> Prompt loaded from document context.
+              </span>
+              <Button size="sm" onClick={() => sendMessage(prefill)}>
+                <Bot className="h-4 w-4" /> Ask now
+              </Button>
             </div>
           )}
           <Composer onSend={sendMessage} sending={sending} initialValue={prefill} />

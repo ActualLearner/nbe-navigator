@@ -1,30 +1,35 @@
 import { Link } from 'react-router-dom'
+import { cn } from '@/lib/utils'
 import BrandMark from './BrandMark'
 
 const SIZES = {
-  sm: { mark: 'sm', title: 14, subtitle: 11 },
-  md: { mark: 'md', title: 16, subtitle: 12 },
-  lg: { mark: 'lg', title: 22, subtitle: 13 },
+  sm: { mark: 'sm', name: 'text-base' },
+  md: { mark: 'md', name: 'text-lg' },
+  lg: { mark: 'lg', name: 'text-xl' },
 }
 
-export default function BrandLockup({ size = 'md', to = '/', showSubtitle = true, style, className }) {
+export default function BrandLockup({ size = 'md', to = '/', showSubtitle = true, className }) {
   const tokens = SIZES[size] || SIZES.md
   const content = (
     <>
       <BrandMark size={tokens.mark} />
-      <span style={{ display: 'grid', minWidth: 0 }}>
-        <span className="brand-name" style={{ fontSize: tokens.title }}>Birr-AI</span>
-        {showSubtitle && <span className="brand-subtitle" style={{ fontSize: tokens.subtitle }}>NBE document navigator</span>}
+      <span className="grid min-w-0 leading-none">
+        <span className={cn('font-serif tracking-tight text-foreground', tokens.name)}>Birr AI</span>
+        {showSubtitle && (
+          <span className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+            NBE document navigator
+          </span>
+        )}
       </span>
     </>
   )
 
-  if (!to) {
-    return <span className={className ? `brand-lockup ${className}` : 'brand-lockup'} style={style}>{content}</span>
-  }
+  const classes = cn('inline-flex min-w-0 items-center gap-2.5 no-underline', className)
+
+  if (!to) return <span className={classes}>{content}</span>
 
   return (
-    <Link className={className ? `brand-lockup ${className}` : 'brand-lockup'} style={style} to={to} aria-label="Birr-AI home">
+    <Link className={classes} to={to} aria-label="Birr AI home">
       {content}
     </Link>
   )

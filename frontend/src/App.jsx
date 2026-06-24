@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Loader2 } from 'lucide-react'
 import { useAuth } from './hooks/useAuth'
+import { Toaster } from '@/components/ui/sonner'
 import AccountPage from './pages/AccountPage'
 import AuthPage from './pages/AuthPage'
 import ChatPage from './pages/ChatPage'
@@ -9,8 +11,8 @@ import LandingPage from './pages/LandingPage'
 
 function LoadingScreen() {
   return (
-    <div className="app-page" style={{ display: 'grid', placeItems: 'center' }}>
-      <div className="brand-mark spin" style={{ borderTopColor: 'var(--accent)' }} />
+    <div className="grid min-h-dvh place-items-center bg-background">
+      <Loader2 className="h-6 w-6 animate-spin text-primary" />
     </div>
   )
 }
@@ -34,6 +36,7 @@ export default function App() {
         <Route path="/account" element={<PrivateRoute><AccountPage /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <Toaster position="bottom-right" />
     </BrowserRouter>
   )
 }
