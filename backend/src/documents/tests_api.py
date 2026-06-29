@@ -103,6 +103,50 @@ class DocumentCanonicalRouteTests(TestCase):
         self.assertEqual(response.data["source_url"], document.source_url)
 
 
+class DocumentPublicAccessTests(TestCase):
+    """Read endpoints are public (for SEO/prerendering); writes stay gated."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()  # no authentication
+        self.document = Document.objects.create(
+            filename="public.pdf",
+            title="Public Directive",
+            source_url="https://nbe.gov.et/files/public.pdf",
+            category="Directives",
+            upload_year=2026,
+            upload_month=3,
+            summary="Public summary",
+            embedded=True,
+        )
+
+    def test_anonymous_can_list_documents(self):
+        response = self.client.get("/api/documents/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertFalse(response.data["results"][0]["saved_by_current_user"])
+
+    def test_anonymous_can_view_document_detail(self):
+        response = self.client.get(f"/api/documents/{self.document.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["title"], "Public Directive")
+        self.assertFalse(response.data["saved_by_current_user"])
+
+    def test_anonymous_cannot_save_document(self):
+        response = self.client.post(f"/api/documents/{self.document.pk}/save/")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.document.saved_by.count(), 0)
+
+    def test_anonymous_cannot_list_saved_documents(self):
+        response = self.client.get("/api/documents/saved/")
+
+        self.assertEqual(response.status_code, 401)
+
+
 class SavedDocumentApiTests(TestCase):
     def setUp(self):
         from rest_framework.test import APIClient

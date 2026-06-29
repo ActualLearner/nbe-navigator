@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -122,6 +123,11 @@ def _stats_for(queryset) -> dict:
 
 
 class DocumentIndexView(APIView):
+    # Public read: the document corpus is shared, indexable content. Anonymous
+    # requests resolve to AnonymousUser (auth returns None for no token) and
+    # _saved_lookup_for() returns {} for them, so saved_by_current_user=false.
+    permission_classes = [AllowAny]
+
     def get(self, request):
         query = (request.query_params.get("q") or "").strip()
         category = (request.query_params.get("category") or "").strip()
@@ -280,6 +286,9 @@ class DocumentIndexView(APIView):
 
 
 class DocumentDetailView(APIView):
+    # Public read (see DocumentIndexView). Saving still requires auth below.
+    permission_classes = [AllowAny]
+
     def get_object(self, pk: int):
         try:
             return Document.objects.get(pk=pk)
