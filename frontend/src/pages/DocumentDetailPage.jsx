@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft, Bookmark, BookmarkCheck, Bot, Calendar, Download, ExternalLink,
   FileText, Link as LinkIcon, MessageSquare, ShieldCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import AppTopbar from '../components/AppTopbar'
+import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
+import { getDocumentById, documentDescription } from '../data/documents'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -37,20 +39,30 @@ export default function DocumentDetailPage() {
   const { user } = useAuth()
   const { documentId } = useParams()
   const navigate = useNavigate()
-  const [doc, setDoc] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const location = useLocation()
+  // Seed from the build-time snapshot so the prerendered HTML (and the first
+  // client render) shows real content; the client effect then loads full
+  // detail (extracted text, per-user saved state) and merges it in.
+  const seed = getDocumentById(documentId)
+  const [doc, setDoc] = useState(seed)
+  const [loading, setLoading] = useState(!seed)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let alive = true
-    setLoading(true); setError('')
+    if (!seed) setLoading(true)
+    setError('')
     api.documents.get(documentId, { includeMarkdown: true })
-      .then(data => { if (alive) setDoc(data) })
-      .catch(err => { if (alive) setError(getErrorMessage(err, 'Could not load this document.')) })
+      .then(data => { if (alive) setDoc(prev => ({ ...prev, ...data })) })
+      .catch(err => {
+        // Keep the snapshot content visible if we have it; only surface a hard
+        // error when there is nothing to show.
+        if (alive && !seed) setError(getErrorMessage(err, 'Could not load this document.'))
+      })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [documentId])
+  }, [documentId, seed])
 
   const markdownPreview = useMemo(() => {
     const text = doc?.extracted_markdown?.trim() || ''
@@ -69,6 +81,11 @@ export default function DocumentDetailPage() {
 
   async function toggleSave() {
     if (!doc || saving) return
+    if (!user) {
+      // Saving requires an account — send to auth and return here afterwards.
+      navigate('/auth', { state: { from: location.pathname } })
+      return
+    }
     setSaving(true); setError('')
     const wasSaved = doc.saved_by_current_user
     setDoc(prev => ({ ...prev, saved_by_current_user: !wasSaved }))
@@ -85,16 +102,32 @@ export default function DocumentDetailPage() {
   }
 
   const title = doc?.display_title || doc?.title || doc?.filename || 'Untitled document'
+  const jsonLd = doc && {
+    '@context': 'https://schema.org',
+    '@type': 'CreativeWork',
+    name: title,
+    ...(doc.category ? { genre: doc.category } : {}),
+    ...(doc.publication_date ? { datePublished: doc.publication_date } : {}),
+    ...(doc.source_url ? { url: doc.source_url } : {}),
+    publisher: { '@type': 'Organization', name: 'National Bank of Ethiopia' },
+  }
 
   return (
     <div className="min-h-dvh bg-background">
+      <Seo
+        title={`${title} · Birr AI`}
+        description={documentDescription(doc)}
+        path={`/documents/${documentId}`}
+        type="article"
+        jsonLd={jsonLd}
+      />
       <AppTopbar user={user} />
       <main className="container py-8">
         <Button variant="ghost" className="mb-5 -ml-2" onClick={() => navigate('/documents')}>
           <ArrowLeft className="h-4 w-4" />Back to index
         </Button>
 
-        {loading && (
+        {loading && !doc && (
           <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
             <div className="space-y-4">
               <Skeleton className="h-48 w-full rounded-lg" />
@@ -104,11 +137,11 @@ export default function DocumentDetailPage() {
           </div>
         )}
 
-        {error && !loading && (
+        {error && !doc && (
           <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
         )}
 
-        {doc && !loading && (
+        {doc && (
           <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-start">
             <div className="space-y-6">
               <Card>

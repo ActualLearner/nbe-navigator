@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { Bot, FileText, Menu, UserCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,46 @@ function deskClass({ isActive }) {
   )
 }
 
-export function AppNav({ className }) {
+export function AppNav({ user, className }) {
+  // Signed-in visitors get the full workspace nav; signed-out visitors (who can
+  // now reach the public document pages) get the same sign-in nav as the
+  // landing page, so the two surfaces stay consistent.
+  if (!user) {
+    return (
+      <div className={cn('flex shrink-0 items-center gap-1', className)}>
+        <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary navigation">
+          <Button variant="ghost" asChild>
+            <NavLink to="/documents">Documents</NavLink>
+          </Button>
+          <Button variant="ghost" asChild>
+            <Link to="/auth">Sign in</Link>
+          </Button>
+          <Button asChild>
+            <Link to="/auth">Open workspace</Link>
+          </Button>
+          <ThemeToggle className="ml-1" />
+        </nav>
+
+        <div className="flex items-center gap-1 sm:hidden">
+          <ThemeToggle />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label="Open navigation">
+                <Menu className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem asChild><NavLink to="/documents" className="cursor-pointer">Documents</NavLink></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/auth" className="cursor-pointer">Sign in</Link></DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><Link to="/auth" className="cursor-pointer">Open workspace</Link></DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className={cn('flex shrink-0 items-center gap-1', className)}>
       <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
@@ -57,13 +96,6 @@ export function AppNav({ className }) {
                 </NavLink>
               </DropdownMenuItem>
             ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <a href="https://nbe.gov.et" target="_blank" rel="noopener noreferrer" className="cursor-pointer gap-2">
-                <FileText className="h-4 w-4" />
-                NBE website
-              </a>
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -71,12 +103,12 @@ export function AppNav({ className }) {
   )
 }
 
-export default function AppTopbar() {
+export default function AppTopbar({ user }) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
       <div className="flex h-14 items-center justify-between gap-4 px-4">
         <BrandLockup size="md" to="/" className="min-w-0" />
-        <AppNav />
+        <AppNav user={user} />
       </div>
     </header>
   )

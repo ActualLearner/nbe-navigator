@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
 import ThemeToggle from '../components/ThemeToggle'
+import Seo from '../components/Seo'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -58,13 +59,24 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-dvh bg-background">
+      <Seo
+        title="Birr AI · Navigate NBE documents by talking to them"
+        description="Birr AI is a workspace for public National Bank of Ethiopia documents. Search direct downloads, ask cited questions, and keep the official source one click away."
+        path="/"
+        jsonLd={{
+          '@context': 'https://schema.org',
+          '@type': 'WebSite',
+          name: 'Birr AI',
+          description: 'Search and explore public National Bank of Ethiopia documents.',
+        }}
+      />
       {/* Topbar */}
       <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
         <div className="flex h-14 items-center justify-between gap-4 px-4">
           <BrandLockup size="md" to="/" />
           <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary">
             <Button variant="ghost" asChild>
-              <Link to="/documents"><FileText className="h-4 w-4" />Documents</Link>
+              <Link to="/documents">Documents</Link>
             </Button>
             <Button variant="ghost" asChild>
               <Link to="/auth">Sign in</Link>

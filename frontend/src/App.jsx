@@ -1,7 +1,9 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Outlet } from 'react-router-dom'
+import { Head } from 'vite-react-ssg'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from './hooks/useAuth'
 import { Toaster } from '@/components/ui/sonner'
+import { documentPaths } from './data/documents'
 import AccountPage from './pages/AccountPage'
 import AuthPage from './pages/AuthPage'
 import ChatPage from './pages/ChatPage'
@@ -23,20 +25,44 @@ function PrivateRoute({ children }) {
   return user ? children : <Navigate to="/auth" replace />
 }
 
-export default function App() {
+function RootLayout() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/auth" element={<AuthPage />} />
-        <Route path="/chat" element={<PrivateRoute><ChatPage /></PrivateRoute>} />
-        <Route path="/chat/:sessionId" element={<PrivateRoute><ChatPage /></PrivateRoute>} />
-        <Route path="/documents" element={<PrivateRoute><DocumentsPage /></PrivateRoute>} />
-        <Route path="/documents/:documentId" element={<PrivateRoute><DocumentDetailPage /></PrivateRoute>} />
-        <Route path="/account" element={<PrivateRoute><AccountPage /></PrivateRoute>} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+    <>
+      {/* Default head; per-route <Seo> overrides title/description where present. */}
+      <Head>
+        <title>Birr AI · NBE Document Navigator</title>
+        <meta
+          name="description"
+          content="Search and explore public National Bank of Ethiopia documents — directives, proclamations, regulations and notices — with direct links to the official source files."
+        />
+      </Head>
+      <Outlet />
       <Toaster position="bottom-right" />
-    </BrowserRouter>
+    </>
   )
 }
+
+// Route table consumed by vite-react-ssg (see main.jsx). Public routes ('/',
+// '/documents', '/documents/:documentId') are prerendered to static HTML for
+// SEO; the document detail route enumerates concrete paths from the build-time
+// snapshot via getStaticPaths. Auth-gated routes stay client-rendered.
+export const routes = [
+  {
+    element: <RootLayout />,
+    children: [
+      { index: true, element: <LandingPage />, entry: 'src/pages/LandingPage.jsx' },
+      { path: '/auth', element: <AuthPage />, entry: 'src/pages/AuthPage.jsx' },
+      { path: '/chat', element: <PrivateRoute><ChatPage /></PrivateRoute> },
+      { path: '/chat/:sessionId', element: <PrivateRoute><ChatPage /></PrivateRoute> },
+      { path: '/documents', element: <DocumentsPage />, entry: 'src/pages/DocumentsPage.jsx' },
+      {
+        path: '/documents/:documentId',
+        element: <DocumentDetailPage />,
+        entry: 'src/pages/DocumentDetailPage.jsx',
+        getStaticPaths: () => documentPaths,
+      },
+      { path: '/account', element: <PrivateRoute><AccountPage /></PrivateRoute> },
+      { path: '*', element: <Navigate to="/" replace /> },
+    ],
+  },
+]

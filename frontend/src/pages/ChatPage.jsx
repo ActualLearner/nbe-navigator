@@ -222,7 +222,7 @@ export default function ChatPage() {
               <p className="truncate text-xs text-muted-foreground">Ask, inspect citations, open official NBE files.</p>
             </div>
           </div>
-          <AppNav />
+          <AppNav user={user} />
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">

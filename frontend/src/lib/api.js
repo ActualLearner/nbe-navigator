@@ -80,6 +80,35 @@ async function getToken() {
   return session.access_token
 }
 
+// Returns the access token if a session exists, otherwise null — never throws.
+// Used for public endpoints so anonymous visitors can read while logged-in
+// users still get their per-user fields (e.g. saved_by_current_user).
+async function getOptionalToken() {
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    return session?.access_token ?? null
+  } catch {
+    return null
+  }
+}
+
+async function publicRequest(path, options = {}) {
+  const token = await getOptionalToken()
+  const res = await fetch(`${BASE}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
+  })
+  const data = await readResponseBody(res)
+  if (!res.ok) {
+    throw buildRequestError(res.status, data)
+  }
+  return data
+}
+
 async function request(path, options = {}) {
   const token = await getToken()
   const res = await fetch(`${BASE}${path}`, {
@@ -198,10 +227,11 @@ export const api = {
     }),
   },
   documents: {
-    list: (params = {}) => request(withQuery('/api/documents/', params)),
+    // Public reads (anonymous-friendly); saving still requires auth.
+    list: (params = {}) => publicRequest(withQuery('/api/documents/', params)),
     saved: (params = {}) => request(withQuery('/api/documents/saved/', params)),
     get: (id, { includeMarkdown = false } = {}) =>
-      request(withQuery(`/api/documents/${id}/`, { include_markdown: includeMarkdown ? 'true' : '' })),
+      publicRequest(withQuery(`/api/documents/${id}/`, { include_markdown: includeMarkdown ? 'true' : '' })),
     save: (id) => request(`/api/documents/${id}/save/`, { method: 'POST' }),
     unsave: (id) => request(`/api/documents/${id}/save/`, { method: 'DELETE' }),
   },

@@ -6,8 +6,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import AppTopbar from '../components/AppTopbar'
+import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
+import { allDocuments } from '../data/documents'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -44,6 +46,17 @@ const FILE_TYPE_OPTIONS = [
   { value: 'xlsx', label: 'XLSX' }, { value: 'xls', label: 'XLS' }, { value: 'csv', label: 'CSV' },
   { value: 'zip', label: 'ZIP' }, { value: 'other', label: 'Other' },
 ]
+
+const SEED_PAGE_SIZE = 24
+// Snapshot-backed initial results so the prerendered /documents HTML lists real
+// documents (newest first). The client refetches live data (filters, per-user
+// saved state, AI-index flags) on mount.
+const SEED_DATA = {
+  results: allDocuments.slice(0, SEED_PAGE_SIZE),
+  count: allDocuments.length,
+  total_pages: Math.max(1, Math.ceil(allDocuments.length / SEED_PAGE_SIZE)),
+  categories: [...new Set(allDocuments.map((d) => d.category).filter(Boolean))].sort(),
+}
 
 function useDebounce(value, delay) {
   const [debounced, setDebounced] = useState(value)
@@ -149,6 +162,7 @@ function DocumentRow({ doc, onSaveToggle }) {
 
 export default function DocumentsPage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState(searchParams.get('q') || '')
   const [category, setCategory] = useState(searchParams.get('category') || '')
@@ -161,8 +175,8 @@ export default function DocumentsPage() {
   const [yearFrom, setYearFrom] = useState(searchParams.get('year_from') || '')
   const [yearTo, setYearTo] = useState(searchParams.get('year_to') || '')
   const [page, setPage] = useState(Number(searchParams.get('page') || 1))
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState(SEED_DATA)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [savingIds, setSavingIds] = useState(new Set())
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -208,6 +222,11 @@ export default function DocumentsPage() {
   function applyRecent(range) { setRecent(range.recent); setYearFrom(range.from); setYearTo(range.to) }
 
   async function toggleSave(doc) {
+    if (!user) {
+      // Saving requires an account — send to auth, returning here afterwards.
+      navigate('/auth', { state: { from: '/documents' } })
+      return
+    }
     if (savingIds.has(doc.id)) return
     setSavingIds(prev => new Set(prev).add(doc.id))
     setError('')
@@ -371,6 +390,11 @@ export default function DocumentsPage() {
 
   return (
     <div className="min-h-dvh bg-background">
+      <Seo
+        title="NBE Document Index · Birr AI"
+        description="Browse and search the public National Bank of Ethiopia document corpus — directives, proclamations, regulations and notices — with direct links to the official source files."
+        path="/documents"
+      />
       <AppTopbar user={user} />
       <main className="container py-8">
         <section className="mb-8">
@@ -423,7 +447,7 @@ export default function DocumentsPage() {
             </Card>
 
             {error && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-            {loading && <SkeletonRows />}
+            {loading && !data && <SkeletonRows />}
             {!loading && !error && data?.results?.length === 0 && (
               <Card className="flex flex-col items-center py-16 text-center">
                 <FileText className="h-8 w-8 text-muted-foreground" />
@@ -432,7 +456,7 @@ export default function DocumentsPage() {
                 <Button variant="outline" className="mt-4" onClick={clearFilters}><RotateCcw className="h-4 w-4" />Clear filters</Button>
               </Card>
             )}
-            {!loading && !error && data?.results?.length > 0 && (
+            {data?.results?.length > 0 && (
               <>
                 <div className="space-y-3">
                   {data.results.map(doc => <DocumentRow key={doc.id} doc={doc} onSaveToggle={toggleSave} />)}
