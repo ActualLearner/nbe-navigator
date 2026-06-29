@@ -1,0 +1,15 @@
+# robots.txt for NBE Navigator
+# Public, indexable routes: /, /documents, /documents/:id
+# Auth-gated routes are disallowed below.
+
+User-agent: *
+Allow: /
+Disallow: /chat
+Disallow: /account
+Disallow: /auth
+
+# NOTE TO DEPLOYER: The Sitemap directive requires an ABSOLUTE URL, and this
+# file is static (Vite copies it verbatim, so env vars are NOT interpolated).
+# Replace the host below with your real VITE_SITE_URL origin before deploying,
+# e.g. https://birr-ai.app/sitemap.xml
+Sitemap: https://REPLACE_WITH_SITE_URL/sitemap.xml

@@ -14,9 +14,9 @@
       document.documentElement.style.colorScheme = theme
     })()
   </script>
-  <title>Birr-AI | NBE Document Navigator</title>
-  <meta name="description"
-    content="Source-backed retrieval for public National Bank of Ethiopia documents. Search direct downloads, ask cited questions, and keep official files close." />
+  <!-- Title and description are managed per-route via the <Seo>/<Head> component
+       (react-helmet-async) so the prerendered HTML gets unique, page-specific tags.
+       A default is provided in RootLayout (src/App.jsx) for routes without <Seo>. -->
   <link rel="icon" type="image/png" sizes="290x290" href="/brand/N_logo_290x290.png" />
   <link rel="shortcut icon" href="/brand/N_logo_290x290.png" />
   <link rel="manifest" href="/brand/site.webmanifest" />

@@ -94,6 +94,9 @@ build/
 out/
 storybook-static/
 
+# Generated at build (prebuild) — embeds the env-specific VITE_SITE_URL origin.
+frontend/public/sitemap.xml
+
 # ------------------------------
 # Tests / Coverage
 # ------------------------------
