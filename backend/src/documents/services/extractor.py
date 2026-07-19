@@ -3,7 +3,8 @@ Extract NBE PDFs into cleaned markdown text.
 
 Two entry points:
     extract_pdf_to_text(pdf_path: Path) -> str   — from a file on disk (ETL use)
-    extract_bytes_to_text(pdf_bytes: bytes) -> str — from in-memory bytes (compatibility)
+    extract_bytes_to_text(pdf_bytes: bytes) -> str
+        — from in-memory bytes (compatibility)
 
 Why pymupdf4llm:
   It is materially lighter than pdfplumber/pdfminer on this document class,
