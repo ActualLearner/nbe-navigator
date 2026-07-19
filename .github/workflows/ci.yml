@@ -12,8 +12,9 @@ jobs:
       SECRET_KEY: ci-secret-key
       SYNC_SECRET: ci-sync-secret
       SUPABASE_URL: http://localhost:54321
-      SUPABASE_SERVICE_ROLE_KEY: dummy_service_role_key
-      OPENAI_API_KEY: dummy_openai_key
+      SUPABASE_ANON_KEY: dummy_anon_key
+      GROQ_API_KEY: dummy_groq_key
+      GOOGLE_API_KEY: dummy_google_key
       DATABASE_URL: sqlite:///test.db
     steps:
       - name: Checkout
