@@ -174,7 +174,8 @@ class RagChatBot:
         docs: list = []
         if plan.topic_text or not signals.has_structured_intent:
             standalone = await self._standalone_question(question, history)
-            docs = await self._retrieve(standalone)
+            group_by_doc = plan.intent == "list" and not structured
+            docs = await self._retrieve(standalone, group_by_document=group_by_doc)
 
         return structured, docs
 
