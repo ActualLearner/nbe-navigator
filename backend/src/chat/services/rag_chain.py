@@ -252,6 +252,25 @@ class RagChatBot:
     ) -> tuple[str, str | None, list[str]]:
         is_new_session = len(history) == 0
         structured, docs = await self._gather_context(question, history)
+        plan = analyze_question_plan(question)
+
+        if not plan.topic_text and structured:
+            answer = (
+                structured.as_prompt_block()
+                .replace(
+                    "STRUCTURED DOCUMENT FACTS (from the document database — "
+                    "these counts and dates are exact):\n",
+                    "",
+                )
+                .strip()
+            )
+            session_name = (
+                ("Document Search" if plan.intent == "list" else "Document Count")
+                if is_new_session
+                else None
+            )
+            return answer, session_name, self._merge_sources(structured, docs)
+
         chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
         answer = await chain.ainvoke(
             self._chain_inputs(question, history, structured, docs)
@@ -264,6 +283,34 @@ class RagChatBot:
     ) -> AsyncIterator[dict[str, object]]:
         is_new_session = len(history) == 0
         structured, docs = await self._gather_context(question, history)
+        plan = analyze_question_plan(question)
+
+        # Structural-only questions don't need the LLM
+        if not plan.topic_text and structured:
+            answer = (
+                structured.as_prompt_block()
+                .replace(
+                    "STRUCTURED DOCUMENT FACTS (from the document database — "
+                    "these counts and dates are exact):\n",
+                    "",
+                )
+                .strip()
+            )
+            if is_new_session:
+                session_name = (
+                    "Document Search" if plan.intent == "list" else "Document Count"
+                )
+            else:
+                session_name = None
+
+            yield {
+                "done": True,
+                "answer": answer,
+                "session_name": session_name,
+                "source_urls": self._merge_sources(structured, docs),
+                "documents": self._documents_payload(structured),
+            }
+            return
 
         chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
         inputs = self._chain_inputs(question, history, structured, docs)
