@@ -200,3 +200,65 @@ def _drain(async_gen):
         return [item async for item in async_gen]
 
     return async_to_sync(_collect)()
+
+
+class ChatEndpointTests(TransactionTestCase):
+    def setUp(self):
+        import uuid
+
+        self.user = User.objects.create(
+            email="test@example.com", supabase_id=uuid.uuid4()
+        )
+        self.user2 = User.objects.create(
+            email="other@example.com", supabase_id=uuid.uuid4()
+        )
+        self.session = ChatSession.objects.create(user=self.user, name="My session")
+
+    def test_ask_requires_auth(self):
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "hello"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_ask_enforces_ownership(self):
+        self.client.force_authenticate(user=self.user2)
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "hello"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_ask_sse_streaming(self):
+        self.client.force_authenticate(user=self.user)
+        # Mock RagChatBot.create or mock bot
+        from unittest.mock import AsyncMock, patch
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def mock_stream(content, history, explicit_document_ids=()):
+                yield {
+                    "done": True,
+                    "answer": "There are 5 documents.",
+                    "documents": [],
+                    "source_urls": [],
+                }
+
+            mock_bot.stream_answer = mock_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "how many directives"},
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200)
+
+            content = response.streaming_content
+            # collect streaming content
+            output = b"".join(list(content))
+            self.assertIn(b"done", output)
+            self.assertIn(b"documents", output)
