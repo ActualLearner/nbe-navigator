@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Literal
 
 from documents.scraper_config import PDF_HARVEST_SEEDS
 
@@ -197,4 +198,40 @@ def analyze_question(text: str, *, today: date | None = None) -> QuestionSignals
         is_content_question=not structural_only,
         date_window=date_window,
         categories=categories,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class QueryPlan:
+    intent: Literal["count", "availability", "list", "fact", "summary", "comparison"]
+    temporal_selection: Literal["latest", "earliest", "top_n"] | None
+    categories: tuple[str, ...]
+    date_window: DateWindow | None
+    topic_text: str | None
+    explicit_document_ids: tuple[int, ...]
+    conversation_scope: bool
+
+
+def analyze_question_plan(text: str, *, today: date | None = None) -> QueryPlan:
+    signals = analyze_question(text, today=today)
+
+    if signals.wants_count:
+        intent = "count"
+    elif signals.wants_availability:
+        intent = "availability"
+    elif signals.wants_list:
+        intent = "list"
+    else:
+        intent = "fact"  # default, will be expanded later
+
+    temporal_selection = None  # to be expanded in commit 7
+
+    return QueryPlan(
+        intent=intent,  # type: ignore
+        temporal_selection=temporal_selection,
+        categories=signals.categories,
+        date_window=signals.date_window,
+        topic_text=text if signals.is_content_question else None,
+        explicit_document_ids=(),
+        conversation_scope=False,
     )

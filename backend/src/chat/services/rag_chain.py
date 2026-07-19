@@ -26,7 +26,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_groq import ChatGroq
 
-from .question_signals import analyze_question
+from .question_signals import analyze_question, analyze_question_plan
 from .structured_retrieval import StructuredContext, build_structured_context
 
 _REPHRASE_SYSTEM = (
@@ -165,13 +165,14 @@ class RagChatBot:
         irrelevant excerpts and wasting an embedding call.
         """
         signals = analyze_question(question)
+        plan = analyze_question_plan(question)
 
         structured: StructuredContext | None = None
         if signals.has_structured_intent:
             structured = await sync_to_async(build_structured_context)(signals)
 
         docs: list = []
-        if signals.is_content_question or not signals.has_structured_intent:
+        if plan.topic_text or not signals.has_structured_intent:
             standalone = await self._standalone_question(question, history)
             docs = await self._retrieve(standalone)
 
