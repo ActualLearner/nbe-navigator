@@ -132,3 +132,19 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
     },
 }
+
+# Production configuration validation
+if not DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+
+    required_vars = [
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "OPENAI_API_KEY",
+        "DATABASE_URL",
+    ]
+    missing = [var for var in required_vars if not os.environ.get(var)]
+    if missing:
+        raise ImproperlyConfigured(
+            f"Missing required production configuration: {', '.join(missing)}"
+        )
