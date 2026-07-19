@@ -7,7 +7,7 @@ from chat.serializers import MessageSerializer
 from chat.services.question_signals import analyze_question
 from chat.services.rag_chain import RagChatBot
 from chat.services.structured_retrieval import build_structured_context
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from documents.models import Document
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
@@ -56,6 +56,23 @@ class QuestionSignalsTests(TestCase):
         )
         self.assertTrue(s.wants_availability)
         self.assertIn("Public Notice", s.categories)
+
+    def test_quarterly_reports_map_to_quarterly_bulletin(self):
+        s = analyze_question("How many of them are quarterly reports?", today=_TODAY)
+        self.assertTrue(s.wants_count)
+        self.assertEqual(s.categories, ("Quarterly Bulletin",))
+
+    def test_annual_reports_alias(self):
+        s = analyze_question("How many annual reports has NBE published?", today=_TODAY)
+        self.assertTrue(s.wants_count)
+        self.assertIn("Annual Report", s.categories)
+
+    def test_financial_stability_alias(self):
+        s = analyze_question(
+            "Do you have a financial stability report from 2022?", today=_TODAY
+        )
+        self.assertTrue(s.wants_availability)
+        self.assertIn("Financial Stability Report", s.categories)
 
     def test_last_month_window(self):
         s = analyze_question(
@@ -123,8 +140,13 @@ class StructuredRetrievalTests(TestCase):
         self.assertIn("No documents", ctx.as_prompt_block())
 
 
-class OrchestratorWiringTests(TestCase):
-    """End-to-end wiring with a fake LLM and the in-memory vector adapter."""
+class OrchestratorWiringTests(TransactionTestCase):
+    """End-to-end wiring with a fake LLM and the in-memory vector adapter.
+
+    Uses TransactionTestCase (not TestCase) so that Documents created in the
+    test body are committed to the database and visible to the worker thread
+    that sync_to_async dispatches build_structured_context to.
+    """
 
     def _bot(self, reply: str) -> RagChatBot:
         llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
@@ -141,13 +163,21 @@ class OrchestratorWiringTests(TestCase):
         return RagChatBot(_Store(), llm)
 
     def test_count_question_returns_structured_documents_and_skips_retrieval(self):
+        # Compute the real "last month" so the fixture matches whatever date.today()
+        # resolves when stream_answer calls analyze_question internally.
+        today = date.today()
+        if today.month == 1:
+            last_year, last_month = today.year - 1, 12
+        else:
+            last_year, last_month = today.year, today.month - 1
+
         Document.objects.create(
             filename="x.pdf",
             title="Directive X",
             category="Directives",
             source_url="https://nbe.gov.et/files/x.pdf",
-            upload_year=2026,
-            upload_month=5,
+            upload_year=last_year,
+            upload_month=last_month,
         )
         bot = self._bot("There is 1 directive from last month.")
 

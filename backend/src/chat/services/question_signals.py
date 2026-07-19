@@ -46,6 +46,15 @@ _CONTENT_MARKER_RE = re.compile(
 
 _YEAR_RE = re.compile(r"\b(19|20)\d{2}\b")
 
+# Aliases map common user phrasings to canonical NBE categories that the
+# stem-based detector cannot reach (e.g. "quarterly reports" → "Quarterly
+# Bulletin"). Each entry is (canonical_category, compiled_pattern).
+_CATEGORY_ALIASES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Quarterly Bulletin", re.compile(r"\bquarterly (reports?|bulletins?)\b", re.I)),
+    ("Annual Report", re.compile(r"\bannual (reports?|summaries|summary)\b", re.I)),
+    ("Financial Stability Report", re.compile(r"\bfinancial stability\b", re.I)),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class DateWindow:
@@ -145,10 +154,15 @@ def _detect_categories(text: str) -> tuple[str, ...]:
     Uses the live seed categories so detection stays in sync with what the
     harvester actually ingests. Matching is word-boundary and singular/plural
     tolerant (e.g. "directive" and "directives" both hit the "Directives"
-    category).
+    category). Common synonyms that the stem detector cannot reach are handled
+    by the ``_CATEGORY_ALIASES`` table checked first.
     """
     lowered = text.lower()
     found: list[str] = []
+    # Alias matches first — these cover phrasings the stem detector misses.
+    for category, pattern in _CATEGORY_ALIASES:
+        if pattern.search(lowered) and category not in found:
+            found.append(category)
     for seed in PDF_HARVEST_SEEDS:
         category = seed.category
         stem = category.lower().rstrip("s")
