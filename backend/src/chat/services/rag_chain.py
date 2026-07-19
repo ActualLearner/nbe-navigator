@@ -169,7 +169,7 @@ class RagChatBot:
 
         structured: StructuredContext | None = None
         if signals.has_structured_intent:
-            structured = await sync_to_async(build_structured_context)(signals)
+            structured = await sync_to_async(build_structured_context)(plan)
 
         docs: list = []
         if plan.topic_text or not signals.has_structured_intent:

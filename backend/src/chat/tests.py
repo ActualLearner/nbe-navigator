@@ -4,7 +4,7 @@ from datetime import date
 from asgiref.sync import async_to_sync
 from chat.models import ChatMessage, ChatSession
 from chat.serializers import MessageSerializer
-from chat.services.question_signals import analyze_question
+from chat.services.question_signals import analyze_question, analyze_question_plan
 from chat.services.rag_chain import RagChatBot
 from chat.services.structured_retrieval import build_structured_context
 from django.test import TestCase, TransactionTestCase
@@ -119,10 +119,10 @@ class StructuredRetrievalTests(TestCase):
         self._make(category="Directives", upload_year=2026, upload_month=3, title="Old")
         self._make(category="Regulation", upload_year=2026, upload_month=5, title="Reg")
 
-        signals = analyze_question(
+        plan = analyze_question_plan(
             "How many directives were released last month?", today=_TODAY
         )
-        ctx = build_structured_context(signals)
+        ctx = build_structured_context(plan)
 
         # Last month = May 2026, category Directives → only A and B.
         self.assertEqual(ctx.total_count, 2)
@@ -132,10 +132,10 @@ class StructuredRetrievalTests(TestCase):
 
     def test_empty_match_reports_zero(self):
         self._make(category="Directives", upload_year=2020, upload_month=1)
-        signals = analyze_question(
+        plan = analyze_question_plan(
             "Do you have any guidelines from 2023?", today=_TODAY
         )
-        ctx = build_structured_context(signals)
+        ctx = build_structured_context(plan)
         self.assertTrue(ctx.is_empty)
         self.assertIn("No documents", ctx.as_prompt_block())
 
