@@ -139,8 +139,9 @@ if not DEBUG and "collectstatic" not in sys.argv:
 
     required_vars = [
         "SUPABASE_URL",
-        "SUPABASE_SERVICE_ROLE_KEY",
-        "OPENAI_API_KEY",
+        "SUPABASE_ANON_KEY",
+        "GROQ_API_KEY",
+        "GOOGLE_API_KEY",
         "DATABASE_URL",
     ]
     missing = [var for var in required_vars if not os.environ.get(var)]
