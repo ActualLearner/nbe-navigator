@@ -39,6 +39,7 @@ class ChatMessage(models.Model):
     content = models.TextField()
     source_urls = models.JSONField(default=list, blank=True)
     documents_context = models.JSONField(default=list, blank=True)
+    answer_document_ids = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:

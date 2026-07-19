@@ -188,10 +188,14 @@ class ChatEndpoint(AsyncAPIView):
                     source_urls = event.get("source_urls", [])
                     documents = event.get("documents", [])
 
+                    answer_document_ids = (
+                        [d["id"] for d in documents] if documents else []
+                    )
                     ai_message = await session.messages.acreate(
                         role=ChatMessage.Role.AI,
                         content=answer,
                         source_urls=source_urls,
+                        answer_document_ids=answer_document_ids,
                     )
 
                     if session_name:
