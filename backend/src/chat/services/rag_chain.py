@@ -123,8 +123,22 @@ class RagChatBot:
         return str(doc)
 
     @classmethod
-    def _format_docs(cls, docs: list) -> str:
-        parts = [cls._doc_text(d) for d in docs if cls._doc_text(d).strip()]
+    def _format_docs(cls, docs: list, prefix_source: bool = False) -> str:
+        parts = []
+        for d in docs:
+            text = cls._doc_text(d)
+            if not text.strip():
+                continue
+            if prefix_source:
+                m = (
+                    getattr(d, "metadata", {})
+                    if not isinstance(d, dict)
+                    else d.get("metadata", {})
+                )
+                url = m.get("source_url")
+                if url:
+                    text = f"Source: {url}\n{text}"
+            parts.append(text)
         return "\n\n".join(parts) if parts else _NO_CONTEXT
 
     @staticmethod
@@ -156,7 +170,7 @@ class RagChatBot:
 
     async def _gather_context(
         self, question: str, history: list[BaseMessage]
-    ) -> tuple[StructuredContext | None, list]:
+    ) -> tuple[StructuredContext | None, list, str | None]:
         """Run the deterministic retrievers the question's signals imply.
 
         These compose: structured metadata and semantic chunks can both be
@@ -186,7 +200,47 @@ class RagChatBot:
                 standalone, group_by_document=group_by_doc, filter_urls=filter_urls
             )
 
-        return structured, docs
+        comparison_warning = None
+        if plan.intent == "comparison":
+            from math import ceil
+
+            doc_urls = []
+            for d in docs:
+                m = (
+                    getattr(d, "metadata", {})
+                    if not isinstance(d, dict)
+                    else d.get("metadata", {})
+                )
+                u = m.get("source_url")
+                if u:
+                    doc_urls.append(u)
+            unique_urls = list(set(doc_urls))
+            if len(unique_urls) < 2:
+                comparison_warning = (
+                    "Insufficient evidence for comparison — "
+                    "fewer than 2 distinct documents resolved."
+                )
+            elif unique_urls:
+                max_per_source = ceil(len(docs) / len(unique_urls))
+                from collections import Counter
+
+                url_counts = Counter()
+                balanced_docs = []
+                for d in docs:
+                    m = (
+                        getattr(d, "metadata", {})
+                        if not isinstance(d, dict)
+                        else d.get("metadata", {})
+                    )
+                    url = m.get("source_url")
+                    if url:
+                        if url_counts[url] < max_per_source:
+                            balanced_docs.append(d)
+                            url_counts[url] += 1
+                    else:
+                        balanced_docs.append(d)
+                docs = balanced_docs
+        return structured, docs, comparison_warning
 
     def _qa_prompt(self, is_new_session: bool) -> ChatPromptTemplate:
         system = _BASE_SYSTEM + (_TITLE_INSTRUCTION if is_new_session else "")
@@ -245,14 +299,20 @@ class RagChatBot:
         history: list[BaseMessage],
         structured: StructuredContext | None,
         docs: list,
+        plan=None,
+        comparison_warning: str | None = None,
     ) -> dict:
+        facts = structured.as_prompt_block() if structured else _NO_STRUCTURED_FACTS
+        if comparison_warning:
+            facts += f"\n\n{comparison_warning}"
+
         return {
             "input": question,
             "chat_history": history,
-            "structured_facts": (
-                structured.as_prompt_block() if structured else _NO_STRUCTURED_FACTS
+            "structured_facts": facts,
+            "context": self._format_docs(
+                docs, prefix_source=(plan is not None and plan.intent == "comparison")
             ),
-            "context": self._format_docs(docs),
         }
 
     # ── Public API ────────────────────────────────────────────────────────────
@@ -261,7 +321,9 @@ class RagChatBot:
         self, question: str, history: list[BaseMessage]
     ) -> tuple[str, str | None, list[str]]:
         is_new_session = len(history) == 0
-        structured, docs = await self._gather_context(question, history)
+        structured, docs, comparison_warning = await self._gather_context(
+            question, history
+        )
         plan = analyze_question_plan(question)
 
         if not plan.topic_text and structured:
@@ -283,7 +345,14 @@ class RagChatBot:
 
         chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
         answer = await chain.ainvoke(
-            self._chain_inputs(question, history, structured, docs)
+            self._chain_inputs(
+                question,
+                history,
+                structured,
+                docs,
+                plan=plan,
+                comparison_warning=comparison_warning,
+            )
         )
         answer, session_name = self._split_title(answer, is_new_session)
         return answer, session_name, self._merge_sources(structured, docs)
@@ -292,7 +361,9 @@ class RagChatBot:
         self, question: str, history: list[BaseMessage]
     ) -> AsyncIterator[dict[str, object]]:
         is_new_session = len(history) == 0
-        structured, docs = await self._gather_context(question, history)
+        structured, docs, comparison_warning = await self._gather_context(
+            question, history
+        )
         plan = analyze_question_plan(question)
 
         # Structural-only questions don't need the LLM
@@ -323,7 +394,14 @@ class RagChatBot:
             return
 
         chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
-        inputs = self._chain_inputs(question, history, structured, docs)
+        inputs = self._chain_inputs(
+            question,
+            history,
+            structured,
+            docs,
+            plan=plan,
+            comparison_warning=comparison_warning,
+        )
 
         answer_parts: list[str] = []
         async for token in chain.astream(inputs):
