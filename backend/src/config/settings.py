@@ -134,7 +134,7 @@ LOGGING = {
 }
 
 # Production configuration validation
-if not DEBUG:
+if not DEBUG and "collectstatic" not in sys.argv:
     from django.core.exceptions import ImproperlyConfigured
 
     required_vars = [
