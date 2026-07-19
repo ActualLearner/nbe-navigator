@@ -20,8 +20,8 @@ _AVAILABILITY_RE = re.compile(
 _LIST_RE = re.compile(
     r"\b(which|what) .*?(documents?|directives?|regulations?|proclamations?|"
     r"guidelines?|notices?|forms?|reports?|bulletins?)\b|"
-    r"\blist (of |all |the )?\w+|\bshow me\b|\bfind (me )?(documents|directives|"
-    r"regulations|proclamations|guidelines|notices|forms|reports|files)\b|"
+    r"\blist (of |all |the )?\w+|\bshow me\b|\bfind (me )?(documents?|directives?|"
+    r"regulations?|proclamations?|guidelines?|notices?|forms?|reports?|files?)\b|"
     r"\bwhat's the.*?(document|notice|directive|report|proclamation)\b|"
     r"\bwhat is the.*?(document|notice|directive|report|proclamation)\b",
     re.I,
