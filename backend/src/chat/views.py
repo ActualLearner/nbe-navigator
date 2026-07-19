@@ -151,7 +151,7 @@ class ChatEndpoint(AsyncAPIView):
         # Written before the LLM call so it's in history if the user retries.
         # If the LLM call fails, the orphaned message is harmless — on retry
         # the LLM will see "Q: ... A: [nothing]" and answer correctly.
-        await session.messages.acreate(
+        human_msg = await session.messages.acreate(
             role=ChatMessage.Role.HUMAN, content=content, documents_context=document_ids
         )
 
@@ -159,6 +159,7 @@ class ChatEndpoint(AsyncAPIView):
         try:
             bot = await RagChatBot.create()
         except Exception:
+            await human_msg.adelete()
             logger.exception(
                 "RAG bot setup failed for session %s (user %s)",
                 session_id,
@@ -211,6 +212,7 @@ class ChatEndpoint(AsyncAPIView):
 
                     yield _sse_data(response_data)
             except Exception:
+                await human_msg.adelete()
                 logger.exception(
                     "RAG chain failed for session %s (user %s)",
                     session_id,
