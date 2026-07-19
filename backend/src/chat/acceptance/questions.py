@@ -316,7 +316,10 @@ CATALOGUE = [
     # 8. Targeted Facts And Obligations
     AcceptanceQuestion(
         id="q36",
-        text="What are the minimum capital requirements for payment instrument issuers?",
+        text=(
+            "What are the minimum capital requirements for "
+            "payment instrument issuers?"
+        ),
         capability_class=CapabilityClass.TARGETED_FACT,
         expected_route="semantic",
         output_type="fact",
