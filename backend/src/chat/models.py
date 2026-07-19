@@ -38,6 +38,8 @@ class ChatMessage(models.Model):
     role = models.CharField(max_length=10, choices=Role.choices)
     content = models.TextField()
     source_urls = models.JSONField(default=list, blank=True)
+    documents_context = models.JSONField(default=list, blank=True)
+    answer_document_ids = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:

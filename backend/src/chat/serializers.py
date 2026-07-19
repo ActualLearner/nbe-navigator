@@ -35,6 +35,9 @@ class ChatMessageInputSerializer(serializers.Serializer):
             ),
         },
     )
+    document_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, allow_empty=True, default=list
+    )
 
     def validate_content(self, value: str) -> str:
         return _strip_control_characters(value)

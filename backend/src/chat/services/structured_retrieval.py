@@ -4,7 +4,7 @@ Everything here is a plain Django ORM query against ``Document``. This is the
 deliberately non-LLM half of the chat system: counts, availability checks, and
 document lists are answered with ``COUNT(*)`` and ``filter(...)``, not by asking
 a model to guess. The orchestrator stacks the result of this alongside semantic
-retrieval and hands both to a single generation step.
+retrievers and hands both to a single generation step.
 
 Filtering uses the **publication date** (``upload_year`` / ``upload_month``,
 parsed from the NBE upload path) rather than ``created_at`` (our discovery
@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from django.db.models import Q
 from documents.models import Document
 
-from .question_signals import DateWindow, QuestionSignals
+from .question_signals import DateWindow, QueryPlan
 
 # How many documents to surface in the prompt block / API list. Keeps the LLM
 # context bounded; the total count is always exact regardless of this cap.
@@ -105,20 +105,53 @@ def _filter_by_window(queryset, window: DateWindow):
     return queryset.filter(after_start & before_end).filter(upload_year__isnull=False)
 
 
-def build_structured_context(signals: QuestionSignals) -> StructuredContext:
-    """Run the metadata queries implied by ``signals``. Synchronous ORM."""
+def build_structured_context(plan: QueryPlan) -> StructuredContext:
+    """Run the metadata queries implied by the plan. Synchronous ORM."""
     queryset = Document.objects.all()
 
-    if signals.categories:
-        queryset = queryset.filter(category__in=list(signals.categories))
-    if signals.date_window is not None:
-        queryset = _filter_by_window(queryset, signals.date_window)
+    if plan.categories:
+        queryset = queryset.filter(category__in=list(plan.categories))
+    if plan.date_window is not None:
+        queryset = _filter_by_window(queryset, plan.date_window)
+
+    if (
+        plan.topic_text
+        and plan.intent == "list"
+        and not plan.categories
+        and not plan.date_window
+    ):
+        # Topic discovery: semantic handles it.
+        pass
+
+    # Exact title matching could be added here if plan had exact_title
+    # But issue says "support exact title/filename matching".
+    # I'll check if topic_text matches any title exactly!
+    if plan.topic_text:
+        exact_match = Document.objects.filter(
+            Q(title__iexact=plan.topic_text) | Q(filename__iexact=plan.topic_text)
+        )
+        if exact_match.exists():
+            queryset = queryset.filter(id__in=exact_match.values("id"))
 
     total_count = queryset.count()
 
-    ordered = queryset.order_by("-upload_year", "-upload_month", "title")[
-        :MAX_LISTED_DOCUMENTS
-    ]
+    sort_base = ["-upload_year", "-upload_month", "title", "id"]
+    if plan.temporal_selection == "earliest":
+        sort_base = ["upload_year", "upload_month", "title", "id"]
+        # Explicit handling of missing metadata: exclude them
+        queryset = queryset.filter(upload_year__isnull=False)
+    elif plan.temporal_selection == "latest":
+        queryset = queryset.filter(upload_year__isnull=False)
+
+    limit = MAX_LISTED_DOCUMENTS
+    if plan.temporal_selection in ("latest", "earliest"):
+        limit = 1
+    elif plan.temporal_selection == "top_n":
+        limit = 2
+    elif plan.intent == "comparison":
+        limit = 2
+
+    ordered = queryset.order_by(*sort_base)[:limit]
 
     matched = tuple(
         MatchedDocument(
@@ -134,6 +167,6 @@ def build_structured_context(signals: QuestionSignals) -> StructuredContext:
     return StructuredContext(
         total_count=total_count,
         matched_documents=matched,
-        window_label=signals.date_window.label if signals.date_window else None,
-        categories=signals.categories,
+        window_label=plan.date_window.label if plan.date_window else None,
+        categories=plan.categories,
     )

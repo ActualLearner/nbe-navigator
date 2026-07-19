@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
@@ -44,8 +43,8 @@ async def generate_summary(markdown: str) -> str | None:
         [
             (
                 "system",
-                "You are a concise document summarizer. Generate a short 1-2 sentence summary of the document. "
-                "Be specific and informative.",
+                "You are a concise document summarizer. Generate a short 1-2 sentence "
+                "summary of the document. Be specific and informative.",
             ),
             (
                 "user",

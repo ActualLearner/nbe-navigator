@@ -4,13 +4,14 @@ from datetime import date
 from asgiref.sync import async_to_sync
 from chat.models import ChatMessage, ChatSession
 from chat.serializers import MessageSerializer
-from chat.services.question_signals import analyze_question
+from chat.services.question_signals import analyze_question, analyze_question_plan
 from chat.services.rag_chain import RagChatBot
 from chat.services.structured_retrieval import build_structured_context
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from documents.models import Document
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from rest_framework.test import APIClient
 from users.models import User
 
 
@@ -57,6 +58,23 @@ class QuestionSignalsTests(TestCase):
         self.assertTrue(s.wants_availability)
         self.assertIn("Public Notice", s.categories)
 
+    def test_quarterly_reports_map_to_quarterly_bulletin(self):
+        s = analyze_question("How many of them are quarterly reports?", today=_TODAY)
+        self.assertTrue(s.wants_count)
+        self.assertEqual(s.categories, ("Quarterly Bulletin",))
+
+    def test_annual_reports_alias(self):
+        s = analyze_question("How many annual reports has NBE published?", today=_TODAY)
+        self.assertTrue(s.wants_count)
+        self.assertIn("Annual Report", s.categories)
+
+    def test_financial_stability_alias(self):
+        s = analyze_question(
+            "Do you have a financial stability report from 2022?", today=_TODAY
+        )
+        self.assertTrue(s.wants_availability)
+        self.assertIn("Financial Stability Report", s.categories)
+
     def test_last_month_window(self):
         s = analyze_question(
             "How many documents were released last month?", today=_TODAY
@@ -102,10 +120,10 @@ class StructuredRetrievalTests(TestCase):
         self._make(category="Directives", upload_year=2026, upload_month=3, title="Old")
         self._make(category="Regulation", upload_year=2026, upload_month=5, title="Reg")
 
-        signals = analyze_question(
+        plan = analyze_question_plan(
             "How many directives were released last month?", today=_TODAY
         )
-        ctx = build_structured_context(signals)
+        ctx = build_structured_context(plan)
 
         # Last month = May 2026, category Directives → only A and B.
         self.assertEqual(ctx.total_count, 2)
@@ -115,16 +133,21 @@ class StructuredRetrievalTests(TestCase):
 
     def test_empty_match_reports_zero(self):
         self._make(category="Directives", upload_year=2020, upload_month=1)
-        signals = analyze_question(
+        plan = analyze_question_plan(
             "Do you have any guidelines from 2023?", today=_TODAY
         )
-        ctx = build_structured_context(signals)
+        ctx = build_structured_context(plan)
         self.assertTrue(ctx.is_empty)
         self.assertIn("No documents", ctx.as_prompt_block())
 
 
-class OrchestratorWiringTests(TestCase):
-    """End-to-end wiring with a fake LLM and the in-memory vector adapter."""
+class OrchestratorWiringTests(TransactionTestCase):
+    """End-to-end wiring with a fake LLM and the in-memory vector adapter.
+
+    Uses TransactionTestCase (not TestCase) so that Documents created in the
+    test body are committed to the database and visible to the worker thread
+    that sync_to_async dispatches build_structured_context to.
+    """
 
     def _bot(self, reply: str) -> RagChatBot:
         llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
@@ -141,13 +164,21 @@ class OrchestratorWiringTests(TestCase):
         return RagChatBot(_Store(), llm)
 
     def test_count_question_returns_structured_documents_and_skips_retrieval(self):
+        # Compute the real "last month" so the fixture matches whatever date.today()
+        # resolves when stream_answer calls analyze_question internally.
+        today = date.today()
+        if today.month == 1:
+            last_year, last_month = today.year - 1, 12
+        else:
+            last_year, last_month = today.year, today.month - 1
+
         Document.objects.create(
             filename="x.pdf",
             title="Directive X",
             category="Directives",
             source_url="https://nbe.gov.et/files/x.pdf",
-            upload_year=2026,
-            upload_month=5,
+            upload_year=last_year,
+            upload_month=last_month,
         )
         bot = self._bot("There is 1 directive from last month.")
 
@@ -170,3 +201,62 @@ def _drain(async_gen):
         return [item async for item in async_gen]
 
     return async_to_sync(_collect)()
+
+
+class ChatEndpointTests(TransactionTestCase):
+    def setUp(self):
+        import uuid
+
+        self.user = User.objects.create(
+            email="test@example.com", supabase_id=uuid.uuid4()
+        )
+        self.user2 = User.objects.create(
+            email="other@example.com", supabase_id=uuid.uuid4()
+        )
+        self.session = ChatSession.objects.create(user=self.user, name="My session")
+        self.client = APIClient()
+
+    def test_ask_requires_auth(self):
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "hello"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_ask_enforces_ownership(self):
+        self.client.force_authenticate(user=self.user2)
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "hello"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_ask_sse_streaming(self):
+        self.client.force_authenticate(user=self.user)
+        # Mock RagChatBot.create or mock bot
+        from unittest.mock import AsyncMock, patch
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def mock_stream(content, history, explicit_document_ids=()):
+                yield {
+                    "done": True,
+                    "answer": "There are 5 documents.",
+                    "documents": [],
+                    "source_urls": [],
+                }
+
+            mock_bot.stream_answer = mock_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "how many directives"},
+                content_type="application/json",
+            )
+            self.assertIn(response.status_code, (200, 201))
+
+            self.assertTrue(response.streaming)

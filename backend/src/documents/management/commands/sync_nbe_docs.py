@@ -10,7 +10,10 @@ logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = "Run the NBE document ETL pipeline: harvest all seeds, then embed and summarize."
+    help = (
+        "Run the NBE document ETL pipeline: harvest all seeds, "
+        "then embed and summarize."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -38,7 +41,8 @@ class Command(BaseCommand):
                 self.stdout.write(f"Harvesting: {seed.category}")
                 summary = harvest_and_extract_seed(seed)
                 self.stdout.write(
-                    f"  pages={summary.pages_visited} created={summary.documents_created} "
+                    f"  pages={summary.pages_visited} "
+                    f"created={summary.documents_created} "
                     f"skipped={summary.duplicates_skipped} errors={len(summary.errors)}"
                 )
                 for err in summary.errors:

@@ -118,6 +118,17 @@ class ChatEndpoint(AsyncAPIView):
             )
 
         content: str = input_serializer.validated_data["content"]
+        document_ids = input_serializer.validated_data.get("document_ids", [])
+
+        if document_ids:
+            from documents.models import Document
+
+            count = await Document.objects.filter(pk__in=document_ids).acount()
+            if count != len(document_ids):
+                return Response(
+                    {"detail": "One or more provided documents do not exist."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         # ── 2. Fetch session — enforce ownership ──────────────────────────────
         try:
@@ -140,12 +151,15 @@ class ChatEndpoint(AsyncAPIView):
         # Written before the LLM call so it's in history if the user retries.
         # If the LLM call fails, the orphaned message is harmless — on retry
         # the LLM will see "Q: ... A: [nothing]" and answer correctly.
-        await session.messages.acreate(role=ChatMessage.Role.HUMAN, content=content)
+        human_msg = await session.messages.acreate(
+            role=ChatMessage.Role.HUMAN, content=content, documents_context=document_ids
+        )
 
         # ── 5. Run RAG chain ──────────────────────────────────────────────────
         try:
             bot = await RagChatBot.create()
         except Exception:
+            await human_msg.adelete()
             logger.exception(
                 "RAG bot setup failed for session %s (user %s)",
                 session_id,
@@ -163,7 +177,9 @@ class ChatEndpoint(AsyncAPIView):
 
         async def event_stream():
             try:
-                async for event in bot.stream_answer(content, history):
+                async for event in bot.stream_answer(
+                    content, history, explicit_document_ids=tuple(document_ids)
+                ):
                     if not event.get("done"):
                         yield _sse_data(event)
                         continue
@@ -173,10 +189,14 @@ class ChatEndpoint(AsyncAPIView):
                     source_urls = event.get("source_urls", [])
                     documents = event.get("documents", [])
 
+                    answer_document_ids = (
+                        [d["id"] for d in documents] if documents else []
+                    )
                     ai_message = await session.messages.acreate(
                         role=ChatMessage.Role.AI,
                         content=answer,
                         source_urls=source_urls,
+                        answer_document_ids=answer_document_ids,
                     )
 
                     if session_name:
@@ -192,6 +212,7 @@ class ChatEndpoint(AsyncAPIView):
 
                     yield _sse_data(response_data)
             except Exception:
+                await human_msg.adelete()
                 logger.exception(
                     "RAG chain failed for session %s (user %s)",
                     session_id,
