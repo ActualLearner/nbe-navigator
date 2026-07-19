@@ -11,6 +11,10 @@ jobs:
     env:
       SECRET_KEY: ci-secret-key
       SYNC_SECRET: ci-sync-secret
+      SUPABASE_URL: http://localhost:54321
+      SUPABASE_SERVICE_ROLE_KEY: dummy_service_role_key
+      OPENAI_API_KEY: dummy_openai_key
+      DATABASE_URL: sqlite:///test.db
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -62,6 +66,10 @@ jobs:
 
       - name: Install & build frontend
         working-directory: frontend
+        env:
+          VITE_API_URL: http://localhost:8000
+          VITE_SUPABASE_URL: http://localhost:54321
+          VITE_SUPABASE_ANON_KEY: dummy_anon_key
         run: |
           npm ci
           npm run build
