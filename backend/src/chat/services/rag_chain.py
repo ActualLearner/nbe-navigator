@@ -105,14 +105,73 @@ class RagChatBot:
         chain = prompt | self.llm | StrOutputParser()
         return await chain.ainvoke({"input": question, "chat_history": history})
 
-    async def _retrieve(self, query: str) -> list:
-        """Fetch relevant chunks, tolerating sync/async retriever interfaces."""
+    async def _retrieve(
+        self,
+        query: str,
+        *,
+        group_by_document: bool = False,
+        filter_urls: list[str] | None = None,
+    ) -> list:
+        """Fetch relevant chunks, tolerating sync/async retriever interfaces.
+
+        The underlying LangChain retriever only accepts a query string, so
+        ``group_by_document`` and ``filter_urls`` are applied as post-retrieval
+        shaping in Python:
+
+        group_by_document: keep at most one chunk per source document, so a
+            "list documents about X" answer spans documents instead of
+            repeating several chunks of the same one.
+        filter_urls: restrict results to chunks whose ``source_url`` is in this
+            set — used when structured retrieval already pinned the relevant
+            documents (fact / summary / comparison questions).
+        """
         retriever = self.retriever
         if hasattr(retriever, "ainvoke"):
-            return await retriever.ainvoke(query)
-        if hasattr(retriever, "aget_relevant_documents"):
-            return await retriever.aget_relevant_documents(query)
-        return await sync_to_async(retriever.get_relevant_documents)(query)
+            docs = await retriever.ainvoke(query)
+        elif hasattr(retriever, "aget_relevant_documents"):
+            docs = await retriever.aget_relevant_documents(query)
+        else:
+            docs = await sync_to_async(retriever.get_relevant_documents)(query)
+
+        docs = self._apply_filter_urls(docs, filter_urls)
+        if group_by_document:
+            docs = self._dedupe_by_document(docs)
+        return docs
+
+    @staticmethod
+    def _doc_source_url(doc: object) -> str | None:
+        metadata = getattr(doc, "metadata", None)
+        if metadata is None and isinstance(doc, dict):
+            metadata = doc.get("metadata")
+        if isinstance(metadata, dict):
+            return metadata.get("source_url")
+        return None
+
+    @classmethod
+    def _apply_filter_urls(cls, docs: list, filter_urls: list[str] | None) -> list:
+        if not filter_urls:
+            return docs
+        allowed = set(filter_urls)
+        filtered = [d for d in docs if cls._doc_source_url(d) in allowed]
+        # If filtering removes everything (e.g. the pinned documents have no
+        # embedded chunks yet), fall back to the unfiltered set rather than
+        # answering with no context at all.
+        return filtered or docs
+
+    @classmethod
+    def _dedupe_by_document(cls, docs: list) -> list:
+        seen: set[str] = set()
+        out: list = []
+        for d in docs:
+            url = cls._doc_source_url(d)
+            if url is None:
+                out.append(d)  # keep chunks we can't attribute to a document
+                continue
+            if url in seen:
+                continue
+            seen.add(url)
+            out.append(d)
+        return out
 
     @staticmethod
     def _doc_text(doc: object) -> str:
@@ -169,7 +228,10 @@ class RagChatBot:
     # ── Context assembly ──────────────────────────────────────────────────────
 
     async def _gather_context(
-        self, question: str, history: list[BaseMessage]
+        self,
+        question: str,
+        history: list[BaseMessage],
+        explicit_document_ids: tuple[int, ...] = (),
     ) -> tuple[StructuredContext | None, list, str | None]:
         """Run the deterministic retrievers the question's signals imply.
 
@@ -177,6 +239,11 @@ class RagChatBot:
         gathered for one question. Semantic retrieval is skipped only when the
         question is purely structural (e.g. a bare count), to avoid pulling
         irrelevant excerpts and wasting an embedding call.
+
+        ``explicit_document_ids`` carries the documents the user selected. It is
+        threaded through here so that scoping them into retrieval (issue #41)
+        has the seam it needs; this method accepts and forwards the value but
+        does not yet alter retrieval based on it.
         """
         signals = analyze_question(question)
         plan = analyze_question_plan(question)
@@ -318,11 +385,14 @@ class RagChatBot:
     # ── Public API ────────────────────────────────────────────────────────────
 
     async def ask(
-        self, question: str, history: list[BaseMessage]
+        self,
+        question: str,
+        history: list[BaseMessage],
+        explicit_document_ids: tuple[int, ...] = (),
     ) -> tuple[str, str | None, list[str]]:
         is_new_session = len(history) == 0
         structured, docs, comparison_warning = await self._gather_context(
-            question, history
+            question, history, explicit_document_ids
         )
         plan = analyze_question_plan(question)
 
@@ -358,11 +428,14 @@ class RagChatBot:
         return answer, session_name, self._merge_sources(structured, docs)
 
     async def stream_answer(
-        self, question: str, history: list[BaseMessage]
+        self,
+        question: str,
+        history: list[BaseMessage],
+        explicit_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, object]]:
         is_new_session = len(history) == 0
         structured, docs, comparison_warning = await self._gather_context(
-            question, history
+            question, history, explicit_document_ids
         )
         plan = analyze_question_plan(question)
 
