@@ -50,8 +50,10 @@ class Command(BaseCommand):
 
         if not options["skip_embed"]:
             self.stdout.write("=== Stage 2: Embed ===")
-            embed_ok, embed_err = embed_pending_documents()
-            self.stdout.write(f"  embedded={embed_ok} errors={embed_err}")
+            embed_ok, embed_err, remaining = embed_pending_documents()
+            self.stdout.write(
+                f"  embedded={embed_ok} errors={embed_err} remaining={remaining}"
+            )
 
             self.stdout.write("=== Stage 3: Summarize ===")
             summary_ok, summary_err = summarize_embedded_documents()

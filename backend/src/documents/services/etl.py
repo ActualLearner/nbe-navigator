@@ -91,8 +91,14 @@ def harvest_and_extract_seed(seed: PdfSeed) -> PdfHarvestSummary:
     return summary
 
 
-def embed_pending_documents() -> tuple[int, int]:
-    """Embed harvested documents that have markdown but are not embedded."""
+def embed_pending_documents() -> tuple[int, int, int]:
+    """Embed harvested documents that have markdown but are not embedded.
+
+    Returns:
+        (embed_ok, embed_err, remaining) where *remaining* is the number of
+        documents still pending after this run — non-zero when a quota limit
+        interrupted the loop early.
+    """
     embed_ok = embed_err = 0
 
     pending = list(
@@ -101,22 +107,48 @@ def embed_pending_documents() -> tuple[int, int]:
         .exclude(extracted_markdown="")
         .order_by("created_at")
     )
+    total = len(pending)
+    logger.info("embed_pending_documents: %d documents to embed", total)
 
-    for doc in pending:
+    for idx, doc in enumerate(pending):
         markdown_text = doc.extracted_markdown or ""
         try:
+            # embed_document() persists embedded=True on the document instance
+            # via asave() before returning — no second update needed here.
             n = asyncio.run(embed_document(doc, markdown_text))
-            logger.info("Embedded %s chunks: %s", n, doc.filename)
-            Document.objects.filter(pk=doc.pk).update(embedded=True)
+            logger.info(
+                "Embedded %d chunks for %s (%d/%d)",
+                n,
+                doc.filename,
+                idx + 1,
+                total,
+            )
             embed_ok += 1
         except DailyQuotaError:
-            logger.warning("Daily quota exceeded, stopping embed run.")
-            break
+            remaining = total - idx  # includes the doc that just failed
+            logger.warning(
+                "Daily quota exceeded after %d embedded — %d documents still pending.",
+                embed_ok,
+                remaining,
+            )
+            return embed_ok, embed_err, remaining
         except Exception:
             logger.exception("Error embedding %s", doc.filename)
             embed_err += 1
 
-    return embed_ok, embed_err
+    remaining = (
+        Document.objects.filter(embedded=False)
+        .exclude(extracted_markdown__isnull=True)
+        .exclude(extracted_markdown="")
+        .count()
+    )
+    logger.info(
+        "embed_pending_documents complete: ok=%d err=%d remaining=%d",
+        embed_ok,
+        embed_err,
+        remaining,
+    )
+    return embed_ok, embed_err, remaining
 
 
 def summarize_embedded_documents() -> tuple[int, int]:

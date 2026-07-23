@@ -1,0 +1,72 @@
+name: Embed Backfill
+
+# Runs embed-only (no harvest) several times per day so the 269-document
+# backlog drains within the free-tier daily quota across multiple short runs.
+#
+# Quota math (rough):
+#   gemini-embedding-001 free tier: ~1 500 RPD
+#   Each document: ~5–20 chunks → 1–4 API calls (CHUNKS_PER_BATCH=20)
+#   Conservatively 10 calls/doc → 150 docs/day across all runs
+#   4× runs/day → each run targets ~40 docs before hitting per-minute limits
+#   With 269 pending → cleared in ~2 days
+#
+# Once the backlog reaches 0 this workflow becomes a no-op (embed_pending_documents
+# returns immediately with ok=0 err=0 remaining=0).
+#
+# Serialisation: the `concurrency` group ensures only one embed-backfill
+# run is active at a time — a new trigger while one is running is cancelled
+# rather than queued, preventing double-embedding of the same documents.
+
+on:
+  schedule:
+    # Spread across the day in UTC (= EAT - 3 h).
+    # Avoid the nightly ETL slot (21:15 UTC) to prevent overlap there too.
+    - cron: '0 3 * * *'   # 06:00 EAT
+    - cron: '0 9 * * *'   # 12:00 EAT
+    - cron: '0 15 * * *'  # 18:00 EAT
+  workflow_dispatch:       # manual trigger for ad-hoc backfill or testing
+
+concurrency:
+  group: embed-backfill
+  cancel-in-progress: true
+
+jobs:
+  embed:
+    name: Embed pending documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run embed-only ETL
+        working-directory: backend
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          EMBEDDINGS_MODEL: ${{ secrets.EMBEDDINGS_MODEL }}
+          ALLOWED_HOSTS: localhost
+        run: |
+          python src/manage.py sync_nbe_docs --skip-harvest

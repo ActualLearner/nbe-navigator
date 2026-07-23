@@ -1,5 +1,6 @@
 import hmac
 import logging
+import threading
 
 from django.conf import settings
 from django.contrib import admin
@@ -8,6 +9,11 @@ from django.urls import include, path
 from django.views.decorators.csrf import csrf_exempt
 
 logger = logging.getLogger(__name__)
+
+# Prevents two concurrent HTTP-triggered embed runs from double-processing the
+# same pending documents. GitHub-scheduled runs are serialised at the workflow
+# level via the `concurrency:` group in embed-backfill.yml.
+_embed_lock = threading.Lock()
 
 
 def health(request):
@@ -62,13 +68,23 @@ def trigger_embed(request):
         summarize_embedded_documents,
     )
 
-    embed_ok, embed_err = embed_pending_documents()
-    summary_ok, summary_err = summarize_embedded_documents()
+    if not _embed_lock.acquire(blocking=False):
+        return JsonResponse(
+            {"status": "busy", "detail": "An embed run is already in progress."},
+            status=409,
+        )
+    try:
+        embed_ok, embed_err, remaining = embed_pending_documents()
+        summary_ok, summary_err = summarize_embedded_documents()
+    finally:
+        _embed_lock.release()
+
     return JsonResponse(
         {
             "status": "done",
             "embed_ok": embed_ok,
             "embed_err": embed_err,
+            "embed_remaining": remaining,
             "summaries_created": summary_ok,
             "summary_errors": summary_err,
         }
