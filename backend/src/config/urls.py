@@ -82,8 +82,5 @@ urlpatterns = [
     path("api/etl/embed/", trigger_embed),
     path("api/", include("users.urls")),
     path("api/documents/", include("documents.urls")),
-    path(
-        "api/", include("documents.urls")
-    ),  # Backwards-compatible legacy document index.
     path("api/", include("chat.urls")),
 ]

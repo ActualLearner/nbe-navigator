@@ -149,8 +149,9 @@ class ChatEndpoint(AsyncAPIView):
 
         # ── 4. Persist human message ──────────────────────────────────────────
         # Written before the LLM call so it's in history if the user retries.
-        # If the LLM call fails, the orphaned message is harmless — on retry
-        # the LLM will see "Q: ... A: [nothing]" and answer correctly.
+        # Intentionally retained if the streaming call fails after this point:
+        # deleting it would make the user's turn vanish. It's only removed if
+        # bot setup fails below, since in that case no turn actually happened.
         human_msg = await session.messages.acreate(
             role=ChatMessage.Role.HUMAN, content=content, documents_context=document_ids
         )
@@ -212,7 +213,8 @@ class ChatEndpoint(AsyncAPIView):
 
                     yield _sse_data(response_data)
             except Exception:
-                await human_msg.adelete()
+                # Keep the human message: the user's turn should persist so a
+                # retry has context, rather than silently vanishing on error.
                 logger.exception(
                     "RAG chain failed for session %s (user %s)",
                     session_id,
