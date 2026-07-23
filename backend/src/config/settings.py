@@ -142,6 +142,10 @@ if not DEBUG and "collectstatic" not in sys.argv:
         "GROQ_API_KEY",
         "GOOGLE_API_KEY",
         "DATABASE_URL",
+        # Embeddings model is resolved lazily in core.embeddings.get_embeddings;
+        # validate it here so a missing value fails at startup rather than as a
+        # mid-request 503 during chat or ETL.
+        "EMBEDDINGS_MODEL",
     ]
     missing = [var for var in required_vars if not os.environ.get(var)]
     if missing:

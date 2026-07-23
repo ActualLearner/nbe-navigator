@@ -195,6 +195,14 @@ fail.
 
 ---
 
+## Environment variables
+
+See [docs/environment.md](docs/environment.md) for the authoritative list of
+required variables per surface (frontend build, backend runtime, ETL) and where
+each is validated.
+
+---
+
 ## License
 
 MIT

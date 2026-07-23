@@ -510,3 +510,44 @@ class ChatEndpointTests(TransactionTestCase):
             self.assertIn(response.status_code, (200, 201))
 
             self.assertTrue(response.streaming)
+
+    def test_human_message_retained_when_stream_fails(self):
+        # When the RAG stream raises mid-answer, the user's turn must persist
+        # so a retry has context (issue #43, item 6b) — it must NOT be deleted.
+        self.client.force_authenticate(user=self.user)
+        from unittest.mock import AsyncMock, patch
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def failing_stream(content, history, explicit_document_ids=()):
+                raise RuntimeError("boom")
+                yield  # pragma: no cover — makes this an async generator
+
+            mock_bot.stream_answer = failing_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "what does this directive require?"},
+                content_type="application/json",
+            )
+
+            # Drain the streaming body so the error handler actually runs.
+            async def _collect(resp):
+                parts = []
+                async for chunk in resp.streaming_content:
+                    parts.append(chunk)
+                return b"".join(parts)
+
+            body = async_to_sync(_collect)(response).decode()
+
+        self.assertIn("trouble answering", body)
+        human = ChatMessage.objects.filter(
+            session=self.session, role=ChatMessage.Role.HUMAN
+        )
+        self.assertEqual(
+            human.count(),
+            1,
+            "human message must be retained after a streaming failure",
+        )
