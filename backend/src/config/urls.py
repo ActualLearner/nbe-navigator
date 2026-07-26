@@ -11,6 +11,23 @@ logger = logging.getLogger(__name__)
 
 
 def health(request):
+    """Shallow liveness probe by default; ``?deep=1`` also checks the DB.
+
+    The shallow form stays dependency-free so load-balancer probes and
+    Render's health check can't be failed by a transient DB blip; the deep
+    form is for humans and uptime monitors that want to detect a wedged
+    database connection.
+    """
+    if request.GET.get("deep"):
+        from django.db import connection
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+        except Exception:
+            logger.exception("Deep health check failed: database unreachable")
+            return JsonResponse({"status": "error", "database": "down"}, status=503)
+        return JsonResponse({"status": "ok", "database": "ok"})
     return JsonResponse({"status": "ok"})
 
 

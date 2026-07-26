@@ -278,3 +278,19 @@ class EmbedderUpsertSeamTests(TestCase):
             "https://nbe.gov.et/files/upsert.pdf"
         )
         adapter.aadd_documents.assert_awaited()
+
+
+class HealthEndpointTests(TestCase):
+    def test_shallow_health_is_ok(self):
+        from django.test import Client
+
+        response = Client().get("/api/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_deep_health_checks_database(self):
+        from django.test import Client
+
+        response = Client().get("/api/health/", {"deep": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok", "database": "ok"})

@@ -31,7 +31,11 @@ def get_pg_engine() -> PGEngine:
                 "DATABASE_URL environment variable is not set. "
                 "Check your .env file or container environment."
             )
-        async_url = raw_url.replace("postgresql://", "postgresql+psycopg_async://")
+        # Accept both spellings — Supabase/Heroku-style URLs sometimes use the
+        # short "postgres://" scheme, which the previous replace() missed.
+        if raw_url.startswith("postgres://"):
+            raw_url = raw_url.replace("postgres://", "postgresql://", 1)
+        async_url = raw_url.replace("postgresql://", "postgresql+psycopg_async://", 1)
         _pg_engine = PGEngine.from_connection_string(url=async_url)
     return _pg_engine
 
