@@ -39,7 +39,14 @@ class Command(BaseCommand):
             self.stdout.write("=== Stage 1: Harvest ===")
             for seed in PDF_HARVEST_SEEDS:
                 self.stdout.write(f"Harvesting: {seed.category}")
-                summary = harvest_and_extract_seed(seed)
+                try:
+                    summary = harvest_and_extract_seed(seed)
+                except Exception:
+                    # One broken seed (site change, network) must not kill the
+                    # whole nightly run — the remaining categories still sync.
+                    logger.exception("Harvest failed for seed %s", seed.category)
+                    self.stdout.write(f"  FAILED: {seed.category} (see logs)")
+                    continue
                 self.stdout.write(
                     f"  pages={summary.pages_visited} "
                     f"created={summary.documents_created} "

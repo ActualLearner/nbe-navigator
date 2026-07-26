@@ -41,7 +41,21 @@ def trigger_harvest(request):
 
     results = []
     for seed in PDF_HARVEST_SEEDS:
-        summary = harvest_and_extract_seed(seed)
+        try:
+            summary = harvest_and_extract_seed(seed)
+        except Exception:
+            # Isolate seed failures so one broken category page doesn't abort
+            # the rest of the manual run.
+            logger.exception("Harvest failed for seed %s", seed.category)
+            results.append(
+                {
+                    "category": seed.category,
+                    "pages_visited": 0,
+                    "documents_created": 0,
+                    "errors": ["harvest failed — see server logs"],
+                }
+            )
+            continue
         results.append(
             {
                 "category": seed.category,

@@ -72,6 +72,13 @@ async def embed_document(
     Chunk markdown_text, embed in batches, mark the Document as embedded.
     Returns total chunks written.
     """
+    # Remove any chunks left behind by a previous (possibly partial) run so
+    # re-embedding is an upsert, not an append — otherwise a document that
+    # failed mid-embed accumulates duplicate chunks on every nightly retry.
+    vector_store: VectorAdapter = await get_vector_store()
+    if document.source_url:
+        await vector_store.adelete_by_source_url(document.source_url)
+
     chunks: list[LCDocument] = _splitter.create_documents(
         texts=[markdown_text],
         metadatas=[

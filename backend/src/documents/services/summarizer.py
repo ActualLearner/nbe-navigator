@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 # Content threshold: skip LLM call for documents with < 200 chars
 CONTENT_THRESHOLD = 200
+# Kept for backward compatibility with older rows that stored this string as
+# their summary; new runs never write it (see generate_summary).
 FALLBACK_MESSAGE = "Not enough content to generate summary"
 MAX_RETRIES = 5
 RETRY_BACKOFF_BASE = 1.0  # seconds
@@ -35,8 +37,8 @@ async def generate_summary(markdown: str) -> str | None:
     """
     # Content threshold check
     if len(markdown.strip()) < CONTENT_THRESHOLD:
-        logger.debug("Markdown too short (%d chars), using fallback", len(markdown))
-        return FALLBACK_MESSAGE
+        logger.debug("Markdown too short (%d chars), skipping", len(markdown))
+        return None
 
     # Build the prompt
     prompt = ChatPromptTemplate.from_messages(

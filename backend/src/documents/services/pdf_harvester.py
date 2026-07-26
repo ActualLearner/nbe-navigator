@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 30
 INTER_REQUEST_DELAY = 1.5
+# Kept for backward compatibility; downloads now use a unique temp file per
+# call (see download_pdf_to_file) so concurrent harvest runs — e.g. the manual
+# ETL trigger firing while the nightly job is mid-run — can't clobber each
+# other's in-flight PDF.
 PDF_TEMP_PATH = Path("/tmp/nbe_pdf.pdf")
 UPLOAD_PATH_RE = re.compile(r"/uploads/(?P<year>\d{4})/(?P<month>\d{2})/")
 
@@ -251,7 +257,9 @@ def download_pdf_to_file(
     total: int | None = None,
 ) -> Path:
     http = session or build_requests_session()
-    pdf_path = PDF_TEMP_PATH
+    fd, tmp_name = tempfile.mkstemp(prefix="nbe_pdf_", suffix=".pdf")
+    os.close(fd)
+    pdf_path = Path(tmp_name)
 
     try:
         with http.get(pdf_url, timeout=timeout, stream=True) as response:
