@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { ArrowLeft, Check, Eye, EyeOff, Loader2 } from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
 import Guilloche from '../components/brand/Guilloche'
 import ThemeToggle from '../components/ThemeToggle'
@@ -9,36 +9,76 @@ import { supabase } from '../lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
 const MODES = { signin: 'signin', signup: 'signup', reset: 'reset', magic: 'magic', update: 'update' }
-const MODE_LABELS = {
-  signin: 'Sign in',
-  signup: 'Create account',
-  reset: 'Reset password',
-  magic: 'Send magic link',
-  update: 'Set new password',
+
+const MODE_COPY = {
+  signin: {
+    overline: 'Workspace access',
+    title: 'Welcome back.',
+    subtitle: 'Pick up your sessions, saved documents, and scoped chats.',
+    submit: 'Sign in',
+  },
+  signup: {
+    overline: 'New account',
+    title: 'Start navigating NBE documents.',
+    subtitle: 'Free during beta. One account unlocks the full workspace:',
+    submit: 'Create account',
+  },
+  reset: {
+    overline: 'Account recovery',
+    title: 'Reset your password.',
+    subtitle: 'Enter your email and we will send a recovery link.',
+    submit: 'Send recovery link',
+  },
+  magic: {
+    overline: 'Passwordless',
+    title: 'Sign in by email link.',
+    subtitle: 'No password needed — we email you a one-time link.',
+    submit: 'Email me a link',
+  },
+  update: {
+    overline: 'Account recovery',
+    title: 'Choose a new password.',
+    subtitle: 'You followed a recovery link. Set the new password below.',
+    submit: 'Set new password',
+  },
 }
-const MODE_TITLES = {
-  signin: 'Welcome back.',
-  signup: 'Create your account.',
-  reset: 'Reset your password.',
-  magic: 'Sign in by email link.',
-  update: 'Choose a new password.',
-}
-const SUBTITLES = {
-  signin: 'Pick up your sessions, saved documents, and scoped chats.',
-  signup: 'Free during beta — save documents and keep chat history.',
-  reset: 'Enter your email and we will send a recovery link.',
-  magic: 'No password needed — we email you a one-time link.',
-  update: 'You followed a recovery link. Set the new password below.',
-}
+
+const SIGNUP_BENEFITS = [
+  'Cited answers to plain-language questions',
+  'Saved documents, one heart away',
+  'Chat history with resumable sessions',
+  'Questions scoped to a single directive',
+]
 
 const PANEL_FACTS = [
   { value: '314+', label: 'documents indexed' },
   { value: '11', label: 'categories' },
   { value: 'Nightly', label: 'sync with nbe.gov.et' },
 ]
+
+/*
+  Message area with reserved height: mounting an error or success message must
+  never push the form controls down.
+*/
+function StatusMessage({ error, success }) {
+  return (
+    <div className="min-h-[42px]" aria-live="polite">
+      {error && (
+        <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {!error && success && (
+        <p className="rounded-md border border-verdigris/30 bg-verdigris/10 px-3 py-2 text-sm text-verdigris">
+          {success}
+        </p>
+      )}
+    </div>
+  )
+}
 
 export default function AuthPage() {
   const navigate = useNavigate()
@@ -63,21 +103,18 @@ export default function AuthPage() {
     if (user && mode !== MODES.update) navigate('/chat', { replace: true })
   }, [mode, navigate, user])
 
-  function resetMessages() {
-    setError('')
-    setSuccess('')
-  }
-
   function switchMode(nextMode) {
     setMode(nextMode)
     setPassword('')
     setConfirmPassword('')
-    resetMessages()
+    setError('')
+    setSuccess('')
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
-    resetMessages()
+    setError('')
+    setSuccess('')
     setLoading(true)
     try {
       if (mode === MODES.signin) {
@@ -129,9 +166,10 @@ export default function AuthPage() {
     }
   }
 
+  const copy = MODE_COPY[mode]
   const needsPassword = mode === MODES.signin || mode === MODES.signup || mode === MODES.update
   const needsEmail = mode !== MODES.update
-  const isTabMode = mode === MODES.signin || mode === MODES.signup || mode === MODES.magic
+  const isSignup = mode === MODES.signup
 
   return (
     <div className="grain flex min-h-dvh bg-background">
@@ -141,7 +179,10 @@ export default function AuthPage() {
         <div className="bg-dots" />
         <Guilloche
           className="-bottom-56 -left-48 h-[620px] w-[620px] opacity-[0.09] dark:opacity-[0.12]"
-          style={{ maskImage: 'linear-gradient(to top, #000 55%, transparent)', WebkitMaskImage: 'linear-gradient(to top, #000 55%, transparent)' }}
+          style={{
+            maskImage: 'linear-gradient(to top, #000 55%, transparent)',
+            WebkitMaskImage: 'linear-gradient(to top, #000 55%, transparent)',
+          }}
         />
 
         <div className="relative">
@@ -196,19 +237,24 @@ export default function AuthPage() {
             </div>
 
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">
-              {mode === MODES.update ? 'Account recovery' : 'Workspace access'}
+              {copy.overline}
             </p>
-            <h1 className="font-display mt-2 text-3xl">{MODE_TITLES[mode]}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{SUBTITLES[mode]}</p>
+            <h1 className="font-display mt-2 text-3xl">{copy.title}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{copy.subtitle}</p>
 
-            {isTabMode && (
-              <Tabs value={mode} onValueChange={switchMode} className="mt-6">
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value={MODES.signin}>Sign in</TabsTrigger>
-                  <TabsTrigger value={MODES.signup}>Sign up</TabsTrigger>
-                  <TabsTrigger value={MODES.magic}>Magic link</TabsTrigger>
-                </TabsList>
-              </Tabs>
+            {/* Sign-up is visually its own page: a benefits checklist replaces
+                the compact sign-in framing. */}
+            {isSignup && (
+              <ul className="mt-4 space-y-2">
+                {SIGNUP_BENEFITS.map((benefit) => (
+                  <li key={benefit} className="flex items-start gap-2.5 text-sm text-foreground/90">
+                    <span className="mt-0.5 grid h-4.5 w-4.5 shrink-0 place-items-center rounded-full bg-verdigris/15 p-0.5 text-verdigris">
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    </span>
+                    {benefit}
+                  </li>
+                ))}
+              </ul>
             )}
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -229,17 +275,20 @@ export default function AuthPage() {
 
               {needsPassword && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex h-5 items-center justify-between">
                     <Label htmlFor="password">Password</Label>
-                    {mode === MODES.signin && (
-                      <button
-                        type="button"
-                        className="text-xs text-muted-foreground transition-colors hover:text-primary"
-                        onClick={() => switchMode(MODES.reset)}
-                      >
-                        Forgot password?
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => switchMode(MODES.reset)}
+                      className={cn(
+                        'text-xs text-muted-foreground transition-colors hover:text-primary',
+                        mode !== MODES.signin && 'pointer-events-none opacity-0'
+                      )}
+                      tabIndex={mode === MODES.signin ? 0 : -1}
+                      aria-hidden={mode !== MODES.signin}
+                    >
+                      Forgot password?
+                    </button>
                   </div>
                   <div className="relative">
                     <Input
@@ -247,7 +296,7 @@ export default function AuthPage() {
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 8 characters"
+                      placeholder={mode === MODES.signin ? 'Your password' : 'At least 8 characters'}
                       autoComplete={mode === MODES.signin ? 'current-password' : 'new-password'}
                       minLength={mode === MODES.signin ? 1 : 8}
                       required
@@ -280,37 +329,57 @@ export default function AuthPage() {
                 </div>
               )}
 
-              {error && (
-                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-              {success && (
-                <p className="rounded-md border border-verdigris/30 bg-verdigris/10 px-3 py-2 text-sm text-verdigris">
-                  {success}
-                </p>
-              )}
+              <StatusMessage error={error} success={success} />
 
-              <Button type="submit" className="w-full transition-transform hover:scale-[1.02] active:scale-[0.98]" disabled={loading}>
+              <Button
+                type="submit"
+                className="w-full transition-transform hover:scale-[1.01] active:scale-[0.99]"
+                disabled={loading}
+              >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {loading ? 'Working…' : MODE_LABELS[mode]}
+                {loading ? 'Working…' : copy.submit}
               </Button>
             </form>
 
-            {mode === MODES.reset && (
-              <button
-                type="button"
-                className="mt-4 text-sm text-muted-foreground transition-colors hover:text-foreground"
-                onClick={() => switchMode(MODES.signin)}
-              >
-                ← Back to sign in
-              </button>
-            )}
+            {/* Mode switching lives below the form as prose links, so sign-in
+                and sign-up read as distinct pages rather than tabs. */}
+            <div className="mt-6 space-y-1.5 border-t pt-5 text-sm text-muted-foreground">
+              {mode === MODES.signin && (
+                <>
+                  <p>
+                    New to Birr AI?{' '}
+                    <button type="button" onClick={() => switchMode(MODES.signup)} className="font-medium text-primary hover:underline">
+                      Create an account
+                    </button>
+                  </p>
+                  <p>
+                    Prefer no password?{' '}
+                    <button type="button" onClick={() => switchMode(MODES.magic)} className="font-medium text-primary hover:underline">
+                      Sign in by email link
+                    </button>
+                  </p>
+                </>
+              )}
+              {mode === MODES.signup && (
+                <p>
+                  Already have an account?{' '}
+                  <button type="button" onClick={() => switchMode(MODES.signin)} className="font-medium text-primary hover:underline">
+                    Sign in
+                  </button>
+                </p>
+              )}
+              {(mode === MODES.reset || mode === MODES.magic) && (
+                <p>
+                  <button type="button" onClick={() => switchMode(MODES.signin)} className="font-medium text-primary hover:underline">
+                    ← Back to sign in
+                  </button>
+                </p>
+              )}
+            </div>
 
-            <p className="mt-8 text-xs leading-relaxed text-muted-foreground">
-              Browsing the document index requires no account. Signing in adds chat,
-              saved documents, and session history. Not legal advice or an official
-              NBE interpretation.
+            <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
+              Browsing the document index requires no account. Not legal advice or an
+              official NBE interpretation.
             </p>
           </div>
         </div>

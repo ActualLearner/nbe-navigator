@@ -375,11 +375,19 @@ export default function DocumentsPage() {
     <div>
       <div className="flex items-baseline justify-between">
         <span className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">Filters</span>
-        {activeFilters > 0 && (
-          <button type="button" onClick={clearFilters} className="text-xs font-medium text-muted-foreground transition-colors hover:text-primary">
-            Reset all
-          </button>
-        )}
+        {/* Always rendered so the rail header never changes height. */}
+        <button
+          type="button"
+          onClick={clearFilters}
+          className={cn(
+            'text-xs font-medium text-muted-foreground transition-opacity hover:text-primary',
+            activeFilters > 0 ? 'opacity-100' : 'pointer-events-none opacity-0'
+          )}
+          aria-hidden={activeFilters === 0}
+          tabIndex={activeFilters > 0 ? 0 : -1}
+        >
+          Reset all
+        </button>
       </div>
 
       <RailHeading>Category</RailHeading>
@@ -488,17 +496,7 @@ export default function DocumentsPage() {
       />
       <AppTopbar user={user} />
 
-      <section className="relative overflow-hidden border-b">
-        <div className="bg-ledger" aria-hidden="true" />
-        <div className="relative z-10 mx-auto max-w-[1180px] px-4 pb-7 pt-9 sm:px-6">
-          <h1 className="font-display text-3xl sm:text-[32px]">Documents</h1>
-          <p className="mt-1.5 text-[13px] text-muted-foreground">
-            {allDocuments.length.toLocaleString()} downloadable files from nbe.gov.et · publication dates, official links
-          </p>
-        </div>
-      </section>
-
-      <main className="mx-auto max-w-[1180px] px-4 pb-20 pt-7 sm:px-6">
+      <main className="mx-auto max-w-[1180px] px-4 pb-20 pt-8 sm:px-6">
         {/* Mobile filter trigger */}
         <div className="mb-4 md:hidden">
           <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
@@ -521,6 +519,13 @@ export default function DocumentsPage() {
           </aside>
 
           <section className="min-w-0 flex-1">
+            <div className="mb-4">
+              <h1 className="font-display text-[26px]">Documents</h1>
+              <p className="mt-1 text-[13px] text-muted-foreground">
+                {allDocuments.length.toLocaleString()} downloadable files from nbe.gov.et · publication dates, official links
+              </p>
+            </div>
+
             <div className="mb-3 flex gap-2.5">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -552,7 +557,9 @@ export default function DocumentsPage() {
               </Select>
             </div>
 
-            <div className="mb-4 flex flex-wrap items-center gap-2">
+            {/* min-height keeps the row from collapsing when no chips are active,
+                so toggling the first filter never shifts the table below. */}
+            <div className="mb-4 flex min-h-[26px] flex-wrap items-center gap-2">
               {activeFilters > 0 && <span className="text-xs text-muted-foreground">Filtered by</span>}
               {debouncedQuery && <AppliedChip label={`“${debouncedQuery}”`} onRemove={() => setQuery('')} />}
               {selectedCategories.map(name => (

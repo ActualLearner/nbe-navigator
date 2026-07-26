@@ -75,22 +75,35 @@ function Message({ message, onDelete }) {
         {!message.streaming && documents.length > 0 && <MatchedDocuments documents={documents} />}
         {!message.streaming && !isHuman && urls.length > 0 && <SourcesFooter urls={urls} />}
 
-        {!message.streaming && (
-          <div className="flex flex-wrap items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-            <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs text-muted-foreground" onClick={copyMessage}>
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-destructive"
-              onClick={onDelete}
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Delete
-            </Button>
-          </div>
-        )}
+        {/* Always in the layout (invisible until hover / while streaming) so the
+            row appearing never pushes the conversation down. */}
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-1 opacity-0 transition-opacity',
+            !message.streaming && 'focus-within:opacity-100 group-hover:opacity-100'
+          )}
+          aria-hidden={message.streaming || undefined}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 min-w-[72px] gap-1.5 px-2 text-xs text-muted-foreground"
+            tabIndex={message.streaming ? -1 : 0}
+            onClick={copyMessage}
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-destructive"
+            tabIndex={message.streaming ? -1 : 0}
+            onClick={onDelete}
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Delete
+          </Button>
+        </div>
       </div>
     </div>
   )
