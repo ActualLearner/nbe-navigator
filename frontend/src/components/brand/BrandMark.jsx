@@ -9,14 +9,10 @@ const SIZES = {
 export default function BrandMark({ size = 'md', className }) {
   return (
     <span
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md border bg-card',
-        SIZES[size] || SIZES.md,
-        className
-      )}
+      className={cn('inline-flex shrink-0 items-center justify-center', SIZES[size] || SIZES.md, className)}
       aria-hidden="true"
     >
-      <img src="/brand/N_logo_1.png" alt="" className="h-[64%] w-[64%] object-contain" />
+      <img src="/brand/birr-ai-mark.svg" alt="" className="h-full w-full object-contain" />
     </span>
   )
 }
