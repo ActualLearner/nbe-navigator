@@ -22,6 +22,11 @@ from .services.rag_chain import RagChatBot
 
 logger = logging.getLogger("chat.views")
 
+# How many prior messages are replayed to the LLM per turn. Long sessions
+# otherwise grow the prompt without bound (cost + context-window overflow);
+# 20 turns is far more context than follow-up rephrasing needs.
+HISTORY_MESSAGE_LIMIT = 20
+
 
 def _sse_data(payload: dict) -> str:
     return f"data: {json.dumps(payload, cls=DjangoJSONEncoder)}\n\n"
@@ -150,8 +155,14 @@ class ChatEndpoint(AsyncAPIView):
             )
 
         # ── 3. Build history ──────────────────────────────────────────────────
-        history_rows = [msg async for msg in session.messages.order_by("created_at")]
-        history = _build_history(history_rows)
+        # Most recent messages only, restored to chronological order.
+        history_rows = [
+            msg
+            async for msg in session.messages.order_by("-created_at")[
+                :HISTORY_MESSAGE_LIMIT
+            ]
+        ]
+        history = _build_history(list(reversed(history_rows)))
 
         # ── 4. Persist human message ──────────────────────────────────────────
         # Written before the LLM call so it's in history if the user retries.

@@ -29,14 +29,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt') }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.lock') }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
       - name: Install backend deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          pip install -r backend/requirements.lock
 
       - name: Install linters/formatters
         run: |
@@ -51,7 +51,7 @@ jobs:
       - name: Run Django tests
         run: |
           cd backend
-          python src/manage.py test chat documents users --verbosity=2
+          python src/manage.py test chat documents users core --verbosity=2
 
   frontend:
     name: Frontend — build

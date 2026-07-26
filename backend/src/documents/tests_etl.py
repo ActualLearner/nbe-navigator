@@ -99,7 +99,7 @@ class SummarizePendingTests(TestCase):
             title="Summary",
             source_url="https://example.com/summary.pdf",
             embedded=True,
-            extracted_markdown="# content",
+            extracted_markdown="# content\n\n" + "Body text. " * 30,
             summary=None,
         )
 
@@ -123,7 +123,7 @@ class SummarizePendingTests(TestCase):
             title="Summary Error",
             source_url="https://example.com/summary-error.pdf",
             embedded=True,
-            extracted_markdown="# content",
+            extracted_markdown="# content\n\n" + "Body text. " * 30,
             summary=None,
         )
 
@@ -134,9 +134,30 @@ class SummarizePendingTests(TestCase):
 
 
 class SummarizerThresholdTests(TestCase):
-    def test_short_markdown_returns_fallback_without_llm_call(self):
-        from documents.services.summarizer import FALLBACK_MESSAGE, generate_summary
+    def test_short_markdown_skips_llm_and_returns_none(self):
+        # Short documents must not produce a fake "summary" string — storing
+        # the fallback as a real summary polluted the UI and the has_summary
+        # facet. generate_summary now returns None below the threshold.
+        from documents.services.summarizer import generate_summary
 
         short_markdown = "This is a very short document."
         summary = async_to_sync(generate_summary)(short_markdown)
-        self.assertEqual(summary, FALLBACK_MESSAGE)
+        self.assertIsNone(summary)
+
+    def test_short_document_is_marked_done_with_empty_summary(self):
+        # The ETL queue must not retry permanently-short documents forever:
+        # they get summary="" (rendered as "no summary") and leave the queue.
+        doc = Document.objects.create(
+            filename="tiny.pdf",
+            title="Tiny",
+            source_url="https://example.com/tiny.pdf",
+            embedded=True,
+            extracted_markdown="too short",
+            summary=None,
+        )
+
+        summary_ok, summary_err = etl.summarize_embedded_documents()
+
+        self.assertEqual((summary_ok, summary_err), (0, 0))
+        doc.refresh_from_db()
+        self.assertEqual(doc.summary, "")

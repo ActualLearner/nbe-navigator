@@ -253,3 +253,28 @@ class EtlTriggerSecretTests(TestCase):
                 "/api/etl/harvest/", **{"HTTP_X_SYNC_SECRET": "anything"}
             )
         self.assertEqual(response.status_code, 503)
+
+
+class EmbedderUpsertSeamTests(TestCase):
+    """embed_document must clear a document's previous chunks before adding
+    new ones — on the production adapter this is what turns re-embedding from
+    an append into an upsert."""
+
+    def test_embed_document_deletes_previous_chunks_first(self):
+        from unittest.mock import AsyncMock, patch
+
+        doc = Document.objects.create(
+            filename="upsert.pdf",
+            title="Upsert",
+            source_url="https://nbe.gov.et/files/upsert.pdf",
+        )
+        adapter = AsyncMock()
+        with patch(
+            "documents.services.embedder.get_vector_store", return_value=adapter
+        ):
+            async_to_sync(embed_document)(doc, "# Title\n\nBody content." * 10)
+
+        adapter.adelete_by_source_url.assert_awaited_once_with(
+            "https://nbe.gov.et/files/upsert.pdf"
+        )
+        adapter.aadd_documents.assert_awaited()

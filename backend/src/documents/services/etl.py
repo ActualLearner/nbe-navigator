@@ -95,11 +95,14 @@ def embed_pending_documents() -> tuple[int, int]:
     """Embed harvested documents that have markdown but are not embedded."""
     embed_ok = embed_err = 0
 
-    pending = list(
+    # iterator(): each row carries the full extracted markdown, so loading the
+    # whole backlog (300+ documents) into a list at once is real memory.
+    pending = (
         Document.objects.filter(embedded=False)
         .exclude(extracted_markdown__isnull=True)
         .exclude(extracted_markdown="")
         .order_by("created_at")
+        .iterator(chunk_size=10)
     )
 
     for doc in pending:
@@ -121,18 +124,25 @@ def embed_pending_documents() -> tuple[int, int]:
 
 def summarize_embedded_documents() -> tuple[int, int]:
     """Summarize embedded documents that still lack summaries."""
-    from documents.services.summarizer import generate_summary
+    from documents.services.summarizer import CONTENT_THRESHOLD, generate_summary
 
     summaries_created = summary_errors = 0
 
-    pending = list(
-        Document.objects.filter(embedded=True, summary__isnull=True).order_by(
-            "created_at"
-        )
+    pending = (
+        Document.objects.filter(embedded=True, summary__isnull=True)
+        .order_by("created_at")
+        .iterator(chunk_size=10)
     )
 
     for doc in pending:
         if not doc.extracted_markdown:
+            continue
+        if len(doc.extracted_markdown.strip()) < CONTENT_THRESHOLD:
+            # Permanently too short to summarize. Store the empty string —
+            # the API already treats "" as "no summary", and it takes the row
+            # out of the summary__isnull=True queue instead of retrying it
+            # (and paying an LLM call) every night forever.
+            Document.objects.filter(pk=doc.pk).update(summary="")
             continue
         try:
             summary = asyncio.run(generate_summary(doc.extracted_markdown))

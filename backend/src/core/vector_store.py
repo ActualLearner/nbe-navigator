@@ -17,6 +17,8 @@ _pg_engine: PGEngine | None = None
 class VectorAdapter(Protocol):
     async def aadd_documents(self, docs: list[LCDocument]): ...
 
+    async def adelete_by_source_url(self, source_url: str) -> None: ...
+
     def as_retriever(self, **kwargs): ...
 
 
@@ -46,6 +48,26 @@ class ProductionVectorAdapter:
 
     async def aadd_documents(self, docs: list[LCDocument]):
         return await self._store.aadd_documents(docs)
+
+    async def adelete_by_source_url(self, source_url: str) -> None:
+        """Delete every chunk previously embedded for a document.
+
+        Called before re-embedding so partial failures / re-runs upsert
+        instead of appending duplicates. ``source_url`` lives inside the
+        ``langchain_metadata`` JSON column (the table has no dedicated
+        metadata columns), so PGVectorStore's filter-based delete cannot
+        target it — a direct SQL delete is the reliable path.
+        """
+        engine = get_pg_engine()
+        async with engine._pool.connect() as conn:
+            await conn.execute(
+                text(
+                    f'DELETE FROM "{VECTOR_TABLE}" '  # nosec — constant table name
+                    "WHERE langchain_metadata->>'source_url' = :source_url"
+                ),
+                {"source_url": source_url},
+            )
+            await conn.commit()
 
     def as_retriever(self, **kwargs):
         return self._store.as_retriever(**kwargs)
@@ -80,6 +102,11 @@ class DummyVectorAdapter:
             }
             for d in docs
         ]
+
+    async def adelete_by_source_url(self, source_url: str) -> None:
+        for key, docs in list(self._store.items()):
+            if any(d["metadata"].get("source_url") == source_url for d in docs):
+                del self._store[key]
 
     def as_retriever(self, **kwargs):
         # Minimal retriever for tests: returns texts that match a substring
