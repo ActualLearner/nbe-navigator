@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from django.db.models import Max, Min, Q
+from django.db.models import Count, Max, Min, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
@@ -111,8 +111,6 @@ def _serializer_context(request, documents) -> dict:
 
 def _stats_for(queryset) -> dict:
     """All facet counts in one aggregate query instead of four COUNT(*)s."""
-    from django.db.models import Count
-
     aggregated = queryset.aggregate(
         with_summary=Count("pk", filter=~Q(summary="") & Q(summary__isnull=False)),
         with_extracted_text=Count(
@@ -208,7 +206,13 @@ class DocumentIndexView(APIView):
 
         category_options_queryset = queryset
         if category:
-            queryset = queryset.filter(category=category)
+            # Comma-separated values enable multi-select category facets in the
+            # UI ("Directives,Public Notice"); a single value keeps working.
+            selected_categories = [
+                part.strip() for part in category.split(",") if part.strip()
+            ]
+            if selected_categories:
+                queryset = queryset.filter(category__in=selected_categories)
 
         allowed_sorts = {
             "created_at",
@@ -251,6 +255,16 @@ class DocumentIndexView(APIView):
             )
         )
 
+        # Per-category counts against the *other* active filters, so facet
+        # checkboxes can show "Directives · 207" and dim zero-count options.
+        category_counts = {
+            row["category"]: row["total"]
+            for row in category_options_queryset.exclude(category="")
+            .exclude(category__isnull=True)
+            .values("category")
+            .annotate(total=Count("id"))
+        }
+
         year_stats = queryset.aggregate(
             min_year=Min("upload_year"),
             max_year=Max("upload_year"),
@@ -290,6 +304,7 @@ class DocumentIndexView(APIView):
                 "next": paginator.get_next_link(),
                 "previous": paginator.get_previous_link(),
                 "categories": categories,
+                "category_counts": category_counts,
                 "file_types": file_types,
                 "year_range": {
                     "min": year_stats.get("min_year"),
