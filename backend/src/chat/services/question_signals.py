@@ -48,6 +48,16 @@ _CONTENT_MARKER_RE = re.compile(
 
 _YEAR_RE = re.compile(r"\b(19|20)\d{2}\b")
 
+# Markers that a question is scoped to a document already in play ("this
+# directive", "answer using only this document", "section 4"). Q46–Q50 in
+# docs/likely-user-questions.md §10 use this phrasing.
+_SCOPE_RE = re.compile(
+    r"\bthis (document|directive|regulation|proclamation|notice|guideline|"
+    r"report|bulletin|form|circular)\b|"
+    r"\busing only\b|\bonly this\b|\bsection \d+\b",
+    re.I,
+)
+
 _CATEGORY_ALIASES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Quarterly Bulletin", re.compile(r"\bquarterly (reports?|bulletins?)\b", re.I)),
     ("Annual Report", re.compile(r"\bannual (reports?|summaries|summary)\b", re.I)),
@@ -186,7 +196,12 @@ class QueryPlan:
     conversation_scope: bool
 
 
-def analyze_question_plan(text: str, *, today: date | None = None) -> QueryPlan:
+def analyze_question_plan(
+    text: str,
+    *,
+    today: date | None = None,
+    explicit_document_ids: tuple[int, ...] = (),
+) -> QueryPlan:
     signals = analyze_question(text, today=today)
 
     if _COMPARISON_RE.search(text):
@@ -228,6 +243,6 @@ def analyze_question_plan(text: str, *, today: date | None = None) -> QueryPlan:
         categories=signals.categories,
         date_window=signals.date_window,
         topic_text=text if signals.is_content_question else None,
-        explicit_document_ids=(),
-        conversation_scope=False,
+        explicit_document_ids=tuple(explicit_document_ids),
+        conversation_scope=bool(explicit_document_ids) or bool(_SCOPE_RE.search(text)),
     )

@@ -104,6 +104,44 @@ class QuestionSignalsTests(TestCase):
         self.assertTrue(s.is_content_question)
 
 
+class ScopedPlanTests(TestCase):
+    """analyze_question_plan must fold explicit_document_ids into the plan and
+    flag conversation scope from ids or scope-marker phrasing (issue #41)."""
+
+    def test_explicit_ids_populate_plan_and_set_scope(self):
+        plan = analyze_question_plan(
+            "Summarize this document", today=_TODAY, explicit_document_ids=(5,)
+        )
+        self.assertEqual(plan.explicit_document_ids, (5,))
+        self.assertTrue(plan.conversation_scope)
+
+    def test_scope_markers_set_scope_without_ids(self):
+        for text in (
+            "What does this directive say about minimum capital?",
+            "Answer using only this document",
+            "What does section 4 require?",
+        ):
+            plan = analyze_question_plan(text, today=_TODAY)
+            self.assertTrue(
+                plan.conversation_scope, f"expected conversation_scope for {text!r}"
+            )
+            self.assertEqual(plan.explicit_document_ids, ())
+
+    def test_non_scoped_question_unchanged(self):
+        plan = analyze_question_plan(
+            "What are the minimum capital requirements for payment issuers?",
+            today=_TODAY,
+        )
+        self.assertFalse(plan.conversation_scope)
+        self.assertEqual(plan.explicit_document_ids, ())
+
+    def test_ids_accept_any_iterable_and_normalize_to_tuple(self):
+        plan = analyze_question_plan(
+            "Summarize this document", today=_TODAY, explicit_document_ids=[7, 9]
+        )
+        self.assertEqual(plan.explicit_document_ids, (7, 9))
+
+
 class StructuredRetrievalTests(TestCase):
     def _make(self, **kwargs):
         defaults = dict(filename="d.pdf", title="Doc", category="Directives")
@@ -139,6 +177,25 @@ class StructuredRetrievalTests(TestCase):
         ctx = build_structured_context(plan)
         self.assertTrue(ctx.is_empty)
         self.assertIn("No documents", ctx.as_prompt_block())
+
+    def test_explicit_ids_win_over_category_and_date_filters(self):
+        # The selected document is a Regulation from 2020; the question's
+        # phrasing implies Directives + 2023. Explicit selection must win.
+        picked = self._make(
+            category="Regulation", upload_year=2020, upload_month=1, title="Picked"
+        )
+        self._make(
+            category="Directives", upload_year=2023, upload_month=6, title="Decoy"
+        )
+        plan = analyze_question_plan(
+            "Summarize this directive from 2023",
+            today=_TODAY,
+            explicit_document_ids=(picked.id,),
+        )
+        ctx = build_structured_context(plan)
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([d.id for d in ctx.matched_documents], [picked.id])
+        self.assertEqual(ctx.source_urls(), [picked.source_url])
 
 
 class OrchestratorWiringTests(TransactionTestCase):
@@ -321,6 +378,85 @@ class OrchestratorContentPathTests(TransactionTestCase):
             len(source_urls),
             len(set(source_urls)),
             "Duplicate source URLs must not appear in the done event",
+        )
+
+    def test_explicit_document_ids_scope_retrieval_to_pinned_document(self):
+        """With explicit_document_ids set, only chunks from the pinned
+        document's source_url survive retrieval, the pinned document appears
+        in the structured payload, and other corpus documents do not leak
+        into sources (issues #41/#46)."""
+        pinned = Document.objects.create(
+            filename="pinned.pdf",
+            title="Payment Instrument Issuer Directive",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/pinned.pdf",
+            upload_year=2024,
+            upload_month=7,
+        )
+        Document.objects.create(
+            filename="other.pdf",
+            title="Negarit Gazeta",
+            category="Regulation",
+            source_url="https://nbe.gov.et/files/other.pdf",
+        )
+        docs = [
+            self._make_doc("https://nbe.gov.et/files/other.pdf", "unrelated text"),
+            self._make_doc("https://nbe.gov.et/files/pinned.pdf", "issuer rules"),
+        ]
+        bot = self._bot_with_docs("The pinned directive says …", docs)
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "Summarize this document",
+                    history=[],
+                    explicit_document_ids=(pinned.id,),
+                )
+            )
+        )
+
+        done = events[-1]
+        self.assertTrue(done.get("done"))
+        self.assertIn("https://nbe.gov.et/files/pinned.pdf", done["source_urls"])
+        self.assertNotIn("https://nbe.gov.et/files/other.pdf", done["source_urls"])
+        self.assertEqual([d["id"] for d in done["documents"]], [pinned.id])
+
+    def test_pinned_document_without_embedded_chunks_falls_back_to_corpus(self):
+        """If the pinned document has no embedded chunks, retrieval must fall
+        back to the unfiltered set instead of answering from empty context."""
+        pinned = Document.objects.create(
+            filename="unembedded.pdf",
+            title="Unembedded Directive",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/unembedded.pdf",
+        )
+        docs = [self._make_doc("https://nbe.gov.et/files/other.pdf", "corpus text")]
+        bot = self._bot_with_docs("Best-effort answer …", docs)
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "Summarize this document",
+                    history=[],
+                    explicit_document_ids=(pinned.id,),
+                )
+            )
+        )
+
+        done = events[-1]
+        self.assertTrue(done.get("done"))
+        # The fallback keeps the corpus chunk so the LLM has *some* context.
+        self.assertIn("https://nbe.gov.et/files/other.pdf", done["source_urls"])
+
+    def test_qa_prompt_carries_scoped_note_only_when_scoped(self):
+        from chat.services.rag_chain import _SCOPED_DOCUMENT_NOTE
+
+        bot = self._bot_with_docs("x", [])
+        scoped = bot._qa_prompt(False, is_document_scoped=True)
+        unscoped = bot._qa_prompt(False)
+        self.assertIn(_SCOPED_DOCUMENT_NOTE.strip(), scoped.messages[0].prompt.template)
+        self.assertNotIn(
+            _SCOPED_DOCUMENT_NOTE.strip(), unscoped.messages[0].prompt.template
         )
 
 
@@ -510,6 +646,63 @@ class ChatEndpointTests(TransactionTestCase):
             self.assertIn(response.status_code, (200, 201))
 
             self.assertTrue(response.streaming)
+
+    def test_ask_with_document_ids_threads_them_to_the_bot(self):
+        """POSTing document_ids must reach stream_answer as
+        explicit_document_ids and persist on the human message (issue #46)."""
+        self.client.force_authenticate(user=self.user)
+        from unittest.mock import AsyncMock, patch
+
+        doc = Document.objects.create(
+            filename="pinned.pdf",
+            title="Pinned Doc",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/pinned-endpoint.pdf",
+        )
+        captured = {}
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def mock_stream(content, history, explicit_document_ids=()):
+                captured["explicit_document_ids"] = explicit_document_ids
+                yield {
+                    "done": True,
+                    "answer": "Summary of the pinned doc.",
+                    "documents": [],
+                    "source_urls": [],
+                }
+
+            mock_bot.stream_answer = mock_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "Summarize this document", "document_ids": [doc.id]},
+                content_type="application/json",
+            )
+            self.assertIn(response.status_code, (200, 201))
+
+            async def _collect(resp):
+                return b"".join([chunk async for chunk in resp.streaming_content])
+
+            body = async_to_sync(_collect)(response).decode()
+
+        self.assertNotIn("trouble answering", body)
+        self.assertEqual(captured.get("explicit_document_ids"), (doc.id,))
+        human = ChatMessage.objects.get(
+            session=self.session, role=ChatMessage.Role.HUMAN
+        )
+        self.assertEqual(human.documents_context, [doc.id])
+
+    def test_ask_rejects_unknown_document_ids(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "Summarize this document", "document_ids": [999999]},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_human_message_retained_when_stream_fails(self):
         # When the RAG stream raises mid-answer, the user's turn must persist

@@ -105,9 +105,40 @@ def _filter_by_window(queryset, window: DateWindow):
     return queryset.filter(after_start & before_end).filter(upload_year__isnull=False)
 
 
+def _matched_documents(docs) -> tuple[MatchedDocument, ...]:
+    return tuple(
+        MatchedDocument(
+            id=doc.pk,
+            title=doc.title or doc.filename,
+            category=doc.category,
+            publication_label=_publication_label(doc.upload_year, doc.upload_month),
+            source_url=doc.source_url,
+        )
+        for doc in docs
+    )
+
+
 def build_structured_context(plan: QueryPlan) -> StructuredContext:
     """Run the metadata queries implied by the plan. Synchronous ORM."""
     queryset = Document.objects.all()
+
+    if plan.explicit_document_ids:
+        # The user explicitly selected these documents (issue #41). Explicit
+        # selection wins: scope to exactly those ids and skip category/date/
+        # title narrowing, which could otherwise exclude the chosen documents
+        # (e.g. "summarize this directive" on a document categorised as a
+        # Regulation).
+        queryset = queryset.filter(id__in=list(plan.explicit_document_ids))
+        total_count = queryset.count()
+        ordered = queryset.order_by("-upload_year", "-upload_month", "title", "id")[
+            :MAX_LISTED_DOCUMENTS
+        ]
+        return StructuredContext(
+            total_count=total_count,
+            matched_documents=_matched_documents(ordered),
+            window_label=None,
+            categories=(),
+        )
 
     if plan.categories:
         queryset = queryset.filter(category__in=list(plan.categories))
@@ -153,20 +184,9 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
 
     ordered = queryset.order_by(*sort_base)[:limit]
 
-    matched = tuple(
-        MatchedDocument(
-            id=doc.pk,
-            title=doc.title or doc.filename,
-            category=doc.category,
-            publication_label=_publication_label(doc.upload_year, doc.upload_month),
-            source_url=doc.source_url,
-        )
-        for doc in ordered
-    )
-
     return StructuredContext(
         total_count=total_count,
-        matched_documents=matched,
+        matched_documents=_matched_documents(ordered),
         window_label=plan.date_window.label if plan.date_window else None,
         categories=plan.categories,
     )

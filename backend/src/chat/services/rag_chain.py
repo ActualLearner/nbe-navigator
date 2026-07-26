@@ -26,7 +26,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_groq import ChatGroq
 
-from .question_signals import analyze_question, analyze_question_plan
+from .question_signals import QueryPlan, analyze_question, analyze_question_plan
 from .structured_retrieval import StructuredContext, build_structured_context
 
 _REPHRASE_SYSTEM = (
@@ -66,6 +66,13 @@ _TITLE_INSTRUCTION = (
 
 _NO_STRUCTURED_FACTS = "(none — this question does not target document metadata)"
 _NO_CONTEXT = "(no document excerpts were retrieved for this question)"
+
+_SCOPED_DOCUMENT_NOTE = (
+    "The user has restricted this question to the specific document(s) listed "
+    "in STRUCTURED DOCUMENT FACTS. Answer only from those documents' facts and "
+    "excerpts; if they do not contain the answer, say so plainly instead of "
+    "drawing on other documents.\n\n"
+)
 
 
 class RagChatBot:
@@ -232,7 +239,7 @@ class RagChatBot:
         question: str,
         history: list[BaseMessage],
         explicit_document_ids: tuple[int, ...] = (),
-    ) -> tuple[StructuredContext | None, list, str | None]:
+    ) -> tuple[QueryPlan, StructuredContext | None, list, str | None]:
         """Run the deterministic retrievers the question's signals imply.
 
         These compose: structured metadata and semantic chunks can both be
@@ -240,24 +247,36 @@ class RagChatBot:
         question is purely structural (e.g. a bare count), to avoid pulling
         irrelevant excerpts and wasting an embedding call.
 
-        ``explicit_document_ids`` carries the documents the user selected. It is
-        threaded through here so that scoping them into retrieval (issue #41)
-        has the seam it needs; this method accepts and forwards the value but
-        does not yet alter retrieval based on it.
+        ``explicit_document_ids`` carries the documents the user selected
+        (issue #41/#46). When present, structured retrieval resolves exactly
+        those documents and semantic retrieval is restricted to their
+        ``source_url``s, so "summarize this document" answers from the pinned
+        document instead of whatever the embedding search happens to surface.
+
+        The plan is built here exactly once — with the explicit ids folded in —
+        and returned so callers never recompute it with divergent inputs.
         """
         signals = analyze_question(question)
-        plan = analyze_question_plan(question)
+        plan = analyze_question_plan(
+            question, explicit_document_ids=explicit_document_ids
+        )
 
         structured: StructuredContext | None = None
-        if signals.has_structured_intent:
+        if signals.has_structured_intent or plan.explicit_document_ids:
             structured = await sync_to_async(build_structured_context)(plan)
+
+        pinned_urls: list[str] = []
+        if plan.explicit_document_ids and structured:
+            pinned_urls = structured.source_urls()
 
         docs: list = []
         if plan.topic_text or not signals.has_structured_intent:
             standalone = await self._standalone_question(question, history)
             group_by_doc = plan.intent == "list" and not structured
             filter_urls = None
-            if (
+            if pinned_urls:
+                filter_urls = pinned_urls
+            elif (
                 structured
                 and structured.matched_documents
                 and plan.intent in ("fact", "summary", "comparison")
@@ -307,10 +326,16 @@ class RagChatBot:
                     else:
                         balanced_docs.append(d)
                 docs = balanced_docs
-        return structured, docs, comparison_warning
+        return plan, structured, docs, comparison_warning
 
-    def _qa_prompt(self, is_new_session: bool) -> ChatPromptTemplate:
-        system = _BASE_SYSTEM + (_TITLE_INSTRUCTION if is_new_session else "")
+    def _qa_prompt(
+        self, is_new_session: bool, *, is_document_scoped: bool = False
+    ) -> ChatPromptTemplate:
+        system = (
+            (_SCOPED_DOCUMENT_NOTE if is_document_scoped else "")
+            + _BASE_SYSTEM
+            + (_TITLE_INSTRUCTION if is_new_session else "")
+        )
         return ChatPromptTemplate.from_messages(
             [
                 ("system", system),
@@ -391,10 +416,9 @@ class RagChatBot:
         explicit_document_ids: tuple[int, ...] = (),
     ) -> tuple[str, str | None, list[str]]:
         is_new_session = len(history) == 0
-        structured, docs, comparison_warning = await self._gather_context(
+        plan, structured, docs, comparison_warning = await self._gather_context(
             question, history, explicit_document_ids
         )
-        plan = analyze_question_plan(question)
 
         if not plan.topic_text and structured:
             answer = (
@@ -413,7 +437,14 @@ class RagChatBot:
             )
             return answer, session_name, self._merge_sources(structured, docs)
 
-        chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
+        chain = (
+            self._qa_prompt(
+                is_new_session,
+                is_document_scoped=bool(plan.explicit_document_ids),
+            )
+            | self.llm
+            | StrOutputParser()
+        )
         answer = await chain.ainvoke(
             self._chain_inputs(
                 question,
@@ -434,10 +465,9 @@ class RagChatBot:
         explicit_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, object]]:
         is_new_session = len(history) == 0
-        structured, docs, comparison_warning = await self._gather_context(
+        plan, structured, docs, comparison_warning = await self._gather_context(
             question, history, explicit_document_ids
         )
-        plan = analyze_question_plan(question)
 
         # Structural-only questions don't need the LLM
         if not plan.topic_text and structured:
@@ -466,7 +496,14 @@ class RagChatBot:
             }
             return
 
-        chain = self._qa_prompt(is_new_session) | self.llm | StrOutputParser()
+        chain = (
+            self._qa_prompt(
+                is_new_session,
+                is_document_scoped=bool(plan.explicit_document_ids),
+            )
+            | self.llm
+            | StrOutputParser()
+        )
         inputs = self._chain_inputs(
             question,
             history,
