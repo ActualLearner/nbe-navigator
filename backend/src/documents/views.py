@@ -186,6 +186,10 @@ class DocumentIndexView(APIView):
         elif has_summary is False:
             queryset = queryset.filter(Q(summary="") | Q(summary__isnull=True))
 
+        if saved is not None and not request.user.is_authenticated:
+            # This endpoint is public; the saved facet only makes sense for a
+            # signed-in user. Reject rather than 500 on AnonymousUser.
+            raise ValidationError({"saved": "Sign in to filter by saved documents."})
         if saved is True:
             queryset = queryset.filter(saved_by__user=request.user)
         elif saved is False:

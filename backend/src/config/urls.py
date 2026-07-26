@@ -19,7 +19,11 @@ def _check_secret(request):
     if not expected:
         return JsonResponse({"detail": "Sync not configured."}, status=503)
     provided = request.headers.get("X-Sync-Secret", "")
-    if not hmac.compare_digest(provided, expected):
+    # Compare as bytes: compare_digest raises TypeError on non-ASCII str
+    # input, which would turn a garbage header into a 500 instead of a 403.
+    if not hmac.compare_digest(
+        provided.encode("utf-8", "surrogateescape"), expected.encode("utf-8")
+    ):
         return JsonResponse({"detail": "Forbidden."}, status=403)
     return None
 

@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 from django.test import RequestFactory, TestCase, override_settings
 from rest_framework.exceptions import AuthenticationFailed
-from users.authentication import SupabaseJWTAuthentication
+from users.authentication import _REJECTED, SupabaseJWTAuthentication
 from users.models import User
 
 
@@ -44,6 +44,74 @@ class SupabaseJWTAuthenticationTests(TestCase):
             SupabaseJWTAuthentication().authenticate(request)
 
         self.assertFalse(User.objects.exists())
+
+    @override_settings(
+        SUPABASE_URL="https://example.supabase.co", SUPABASE_ANON_KEY="anon"
+    )
+    @patch("users.authentication._decode_token_with_jwks", return_value=_REJECTED)
+    @patch("users.authentication.requests.get")
+    def test_jwks_rejection_does_not_call_supabase_auth(self, mock_get, _mock_jwks):
+        """A token the JWKS path definitively rejected (expired, bad signature)
+        must fail closed without an outbound HTTP request — otherwise every bad
+        token becomes a Supabase Auth call (request amplification)."""
+        request = self.factory.get(
+            "/api/documents/", HTTP_AUTHORIZATION="Bearer expired"
+        )
+
+        with self.assertRaises(AuthenticationFailed):
+            SupabaseJWTAuthentication().authenticate(request)
+
+        mock_get.assert_not_called()
+
+    @override_settings(SUPABASE_URL="https://example.supabase.co")
+    def test_jwks_expired_token_returns_rejected_sentinel(self):
+        import jwt as pyjwt
+        from users.authentication import _decode_token_with_jwks
+
+        with patch("users.authentication._get_jwks_client") as mock_client:
+            mock_client.return_value.get_signing_key_from_jwt.side_effect = (
+                pyjwt.ExpiredSignatureError("expired")
+            )
+            self.assertIs(_decode_token_with_jwks("token"), _REJECTED)
+
+    @override_settings(SUPABASE_URL="https://example.supabase.co")
+    def test_jwks_unavailable_returns_none_for_fallback(self):
+        import jwt as pyjwt
+        from users.authentication import _decode_token_with_jwks
+
+        with patch("users.authentication._get_jwks_client") as mock_client:
+            mock_client.return_value.get_signing_key_from_jwt.side_effect = (
+                pyjwt.PyJWKClientError("no key")
+            )
+            self.assertIsNone(_decode_token_with_jwks("token"))
+
+
+class UserUpsertTests(TestCase):
+    def test_last_seen_at_refreshes_when_stale(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        sub = uuid.uuid4()
+        user = User.objects.create(supabase_id=sub, email="seen@example.com")
+        stale = timezone.now() - timedelta(hours=2)
+        User.objects.filter(pk=user.pk).update(last_seen_at=stale)
+
+        User.get_or_create_from_claims({"sub": str(sub), "email": "seen@example.com"})
+
+        user.refresh_from_db()
+        self.assertGreater(user.last_seen_at, stale + timedelta(hours=1))
+
+    def test_email_update_persists(self):
+        sub = uuid.uuid4()
+        User.objects.create(supabase_id=sub, email="old@example.com")
+
+        user = User.get_or_create_from_claims(
+            {"sub": str(sub), "email": "new@example.com"}
+        )
+
+        user.refresh_from_db()
+        self.assertEqual(user.email, "new@example.com")
 
 
 class AccountApiTests(TestCase):

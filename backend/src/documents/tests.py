@@ -195,3 +195,61 @@ class HarvestPaginationTests(TestCase):
 
         self.assertEqual(summary.pages_visited, 5)
         self.assertTrue(any("max_pages" in e for e in summary.errors))
+
+
+class DocumentIndexSavedFilterTests(TestCase):
+    """The index is public; the saved facet must not 500 for anonymous users."""
+
+    def test_anonymous_saved_filter_returns_400(self):
+        from rest_framework.test import APIClient
+
+        response = APIClient().get("/api/documents/", {"saved": "true"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_anonymous_without_saved_filter_is_public(self):
+        from rest_framework.test import APIClient
+
+        response = APIClient().get("/api/documents/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_authenticated_saved_filter_works(self):
+        import uuid as _uuid
+
+        from rest_framework.test import APIClient
+        from users.models import User
+
+        user = User.objects.create(supabase_id=_uuid.uuid4(), email="saver@example.com")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.get("/api/documents/", {"saved": "true"})
+        self.assertEqual(response.status_code, 200)
+
+
+class EtlTriggerSecretTests(TestCase):
+    """The ETL trigger endpoints live in config.urls; they are tested here
+    because they guard the documents ETL. A malformed X-Sync-Secret header
+    must yield 403, never a 500 (hmac.compare_digest raises TypeError on
+    non-ASCII str input)."""
+
+    def _post(self, secret_header):
+        from django.test import Client, override_settings
+
+        with override_settings(SYNC_SECRET="expected-secret"):
+            return Client().post(
+                "/api/etl/harvest/", **{"HTTP_X_SYNC_SECRET": secret_header}
+            )
+
+    def test_wrong_secret_is_403(self):
+        self.assertEqual(self._post("wrong").status_code, 403)
+
+    def test_non_ascii_secret_is_403_not_500(self):
+        self.assertEqual(self._post("sécrét-ÿ").status_code, 403)
+
+    def test_unconfigured_secret_is_503(self):
+        from django.test import Client, override_settings
+
+        with override_settings(SYNC_SECRET=""):
+            response = Client().post(
+                "/api/etl/harvest/", **{"HTTP_X_SYNC_SECRET": "anything"}
+            )
+        self.assertEqual(response.status_code, 503)

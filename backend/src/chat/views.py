@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 
 from .models import ChatMessage, ChatSession
 from .serializers import (
@@ -104,6 +105,11 @@ class ChatEndpoint(AsyncAPIView):
     Validates input, enforces user ownership of the session, runs the RAG
     chain, persists both turns, and returns the AI message.
     """
+
+    # Each request here fans out to paid LLM APIs — throttle it much harder
+    # than the global default (rate configured under "chat" in settings).
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "chat"
 
     async def post(self, request, session_id):
         # ── 1. Validate input ─────────────────────────────────────────────────
