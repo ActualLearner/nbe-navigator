@@ -40,3 +40,33 @@ export function documentDescription(doc) {
   const sentence = parts.filter(Boolean).join(' — ')
   return `${sentence}. Read the summary and open the official source on Birr AI.`
 }
+
+/**
+ * Real corpus statistics derived from the build-time snapshot, so marketing
+ * numbers on the landing page are honest and update with every build.
+ */
+export const corpusStats = (() => {
+  const categories = new Set()
+  let directives = 0
+  let minYear = Infinity
+  let maxYear = -Infinity
+  for (const doc of snapshot) {
+    if (doc.category) categories.add(doc.category)
+    if (doc.category === 'Directives') directives += 1
+    if (doc.upload_year) {
+      minYear = Math.min(minYear, doc.upload_year)
+      maxYear = Math.max(maxYear, doc.upload_year)
+    }
+  }
+  return {
+    documents: snapshot.length,
+    directives,
+    categories: categories.size,
+    yearsCovered: Number.isFinite(minYear) ? Math.max(1, maxYear - minYear + 1) : 0,
+  }
+})()
+
+/** Newest documents by publication date, for the landing "recently indexed" strip. */
+export const recentDocuments = [...snapshot]
+  .sort((a, b) => String(b.publication_date || '').localeCompare(String(a.publication_date || '')))
+  .slice(0, 4)
