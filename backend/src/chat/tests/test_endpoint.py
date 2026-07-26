@@ -1,0 +1,165 @@
+"""HTTP contract of the SSE chat endpoint (auth, ownership, streaming)."""
+
+from asgiref.sync import async_to_sync
+from chat.models import ChatMessage, ChatSession
+from django.test import TransactionTestCase
+from documents.models import Document
+from rest_framework.test import APIClient
+from users.models import User
+
+
+class ChatEndpointTests(TransactionTestCase):
+    def setUp(self):
+        import uuid
+
+        self.user = User.objects.create(
+            email="test@example.com", supabase_id=uuid.uuid4()
+        )
+        self.user2 = User.objects.create(
+            email="other@example.com", supabase_id=uuid.uuid4()
+        )
+        self.session = ChatSession.objects.create(user=self.user, name="My session")
+        self.client = APIClient()
+
+    def test_ask_requires_auth(self):
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "hello"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_ask_enforces_ownership(self):
+        self.client.force_authenticate(user=self.user2)
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "hello"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_ask_sse_streaming(self):
+        self.client.force_authenticate(user=self.user)
+        # Mock RagChatBot.create or mock bot
+        from unittest.mock import AsyncMock, patch
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def mock_stream(content, history, explicit_document_ids=()):
+                yield {
+                    "done": True,
+                    "answer": "There are 5 documents.",
+                    "documents": [],
+                    "source_urls": [],
+                }
+
+            mock_bot.stream_answer = mock_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "how many directives"},
+                content_type="application/json",
+            )
+            self.assertIn(response.status_code, (200, 201))
+
+            self.assertTrue(response.streaming)
+
+    def test_ask_with_document_ids_threads_them_to_the_bot(self):
+        """POSTing document_ids must reach stream_answer as
+        explicit_document_ids and persist on the human message (issue #46)."""
+        self.client.force_authenticate(user=self.user)
+        from unittest.mock import AsyncMock, patch
+
+        doc = Document.objects.create(
+            filename="pinned.pdf",
+            title="Pinned Doc",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/pinned-endpoint.pdf",
+        )
+        captured = {}
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def mock_stream(content, history, explicit_document_ids=()):
+                captured["explicit_document_ids"] = explicit_document_ids
+                yield {
+                    "done": True,
+                    "answer": "Summary of the pinned doc.",
+                    "documents": [],
+                    "source_urls": [],
+                }
+
+            mock_bot.stream_answer = mock_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "Summarize this document", "document_ids": [doc.id]},
+                content_type="application/json",
+            )
+            self.assertIn(response.status_code, (200, 201))
+
+            async def _collect(resp):
+                return b"".join([chunk async for chunk in resp.streaming_content])
+
+            body = async_to_sync(_collect)(response).decode()
+
+        self.assertNotIn("trouble answering", body)
+        self.assertEqual(captured.get("explicit_document_ids"), (doc.id,))
+        human = ChatMessage.objects.get(
+            session=self.session, role=ChatMessage.Role.HUMAN
+        )
+        self.assertEqual(human.documents_context, [doc.id])
+
+    def test_ask_rejects_unknown_document_ids(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": "Summarize this document", "document_ids": [999999]},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_human_message_retained_when_stream_fails(self):
+        # When the RAG stream raises mid-answer, the user's turn must persist
+        # so a retry has context (issue #43, item 6b) — it must NOT be deleted.
+        self.client.force_authenticate(user=self.user)
+        from unittest.mock import AsyncMock, patch
+
+        with patch("chat.views.RagChatBot.create") as mock_create:
+            mock_bot = AsyncMock()
+
+            async def failing_stream(content, history, explicit_document_ids=()):
+                raise RuntimeError("boom")
+                yield  # pragma: no cover — makes this an async generator
+
+            mock_bot.stream_answer = failing_stream
+            mock_create.return_value = mock_bot
+
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "what does this directive require?"},
+                content_type="application/json",
+            )
+
+            # Drain the streaming body so the error handler actually runs.
+            async def _collect(resp):
+                parts = []
+                async for chunk in resp.streaming_content:
+                    parts.append(chunk)
+                return b"".join(parts)
+
+            body = async_to_sync(_collect)(response).decode()
+
+        self.assertIn("trouble answering", body)
+        human = ChatMessage.objects.filter(
+            session=self.session, role=ChatMessage.Role.HUMAN
+        )
+        self.assertEqual(
+            human.count(),
+            1,
+            "human message must be retained after a streaming failure",
+        )

@@ -1,11 +1,10 @@
 import uuid
 
 from django.test import TestCase
+from documents.models import Document
+from documents.views import DocumentDetailView, DocumentIndexView
 from rest_framework.test import APIRequestFactory, force_authenticate
 from users.models import User
-
-from .models import Document
-from .views import DocumentDetailView, DocumentIndexView
 
 
 class DocumentIndexApiTests(TestCase):
@@ -186,7 +185,7 @@ class SavedDocumentApiTests(TestCase):
         self.assertEqual(self.document.saved_by.count(), 0)
 
     def test_saved_filter_and_saved_list_are_user_scoped(self):
-        from .models import SavedDocument
+        from documents.models import SavedDocument
 
         SavedDocument.objects.create(user=self.user, document=self.document)
         other_document = Document.objects.create(
@@ -223,3 +222,31 @@ class SavedDocumentApiTests(TestCase):
         self.assertEqual(
             response.data["results"][0]["metadata"]["publication_month"], 2
         )
+
+
+class DocumentIndexSavedFilterTests(TestCase):
+    """The index is public; the saved facet must not 500 for anonymous users."""
+
+    def test_anonymous_saved_filter_returns_400(self):
+        from rest_framework.test import APIClient
+
+        response = APIClient().get("/api/documents/", {"saved": "true"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_anonymous_without_saved_filter_is_public(self):
+        from rest_framework.test import APIClient
+
+        response = APIClient().get("/api/documents/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_authenticated_saved_filter_works(self):
+        import uuid as _uuid
+
+        from rest_framework.test import APIClient
+        from users.models import User
+
+        user = User.objects.create(supabase_id=_uuid.uuid4(), email="saver@example.com")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.get("/api/documents/", {"saved": "true"})
+        self.assertEqual(response.status_code, 200)
