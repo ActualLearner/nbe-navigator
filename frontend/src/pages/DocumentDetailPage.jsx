@@ -1,36 +1,65 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import ReactMarkdown from 'react-markdown'
 import {
-  ArrowLeft, Bookmark, BookmarkCheck, Bot, Calendar, Download, ExternalLink,
-  FileText, Link as LinkIcon, MessageSquare, ShieldCheck,
+  ArrowUpRight, Copy, Download, Heart, Loader2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
+import Guilloche from '../components/brand/Guilloche'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
-import { getDocumentById, documentDescription } from '../data/documents'
+import { allDocuments, getDocumentById, documentDescription } from '../data/documents'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 function formatDate(value) {
-  if (!value) return 'Unknown date'
-  const [year, month] = value.split('-')
+  if (!value) return 'Unknown'
+  const [year, month] = String(value).split('-')
   if (!month) return year
   return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 }
-function host(url, fallback = 'NBE source') {
-  try { return new URL(url).hostname.replace('www.', '') } catch { return fallback }
-}
-function fileLabel(type) { return (type || 'file').toUpperCase() }
 
-function MetadataItem({ label, value }) {
+function formatTimestamp(value) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+function shortUrl(url) {
+  if (!url) return '—'
+  return url.replace(/^https?:\/\/(www\.)?/, '')
+}
+
+const SUGGESTED_QUESTIONS = [
+  'What does this document require?',
+  'Who does this apply to?',
+  'What are the key obligations?',
+  'When did this take effect?',
+]
+
+function Overline({ children, className }) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="break-words text-sm text-foreground">{value || 'Unknown'}</dd>
+    <p className={cn('font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground', className)}>
+      {children}
+    </p>
+  )
+}
+
+function MetaCell({ label, value, mono }) {
+  return (
+    <div className="bg-card px-4 py-3">
+      <dt className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{label}</dt>
+      <dd className={cn('mt-1.5 text-sm text-foreground', mono && 'truncate font-mono text-[11.5px]')}>
+        {value || '—'}
+      </dd>
     </div>
   )
 }
@@ -42,18 +71,23 @@ export default function DocumentDetailPage() {
   const location = useLocation()
   // Seed from the build-time snapshot so the prerendered HTML (and the first
   // client render) shows real content; the client effect then loads full
-  // detail (extracted text, per-user saved state) and merges it in.
+  // detail (per-user saved state, created_at) and merges it in. Extracted
+  // markdown is lazy-fetched the first time its tab is opened.
   const seed = getDocumentById(documentId)
   const [doc, setDoc] = useState(seed)
   const [loading, setLoading] = useState(!seed)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [question, setQuestion] = useState('')
+  const [markdownLoading, setMarkdownLoading] = useState(false)
+  const markdownRequested = useRef(false)
 
   useEffect(() => {
     let alive = true
+    markdownRequested.current = false
     if (!seed) setLoading(true)
     setError('')
-    api.documents.get(documentId, { includeMarkdown: true })
+    api.documents.get(documentId)
       .then(data => { if (alive) setDoc(prev => ({ ...prev, ...data })) })
       .catch(err => {
         // Keep the snapshot content visible if we have it; only surface a hard
@@ -64,19 +98,17 @@ export default function DocumentDetailPage() {
     return () => { alive = false }
   }, [documentId, seed])
 
-  const markdownPreview = useMemo(() => {
-    const text = doc?.extracted_markdown?.trim() || ''
-    if (!text) return ''
-    return text.length > 1800 ? `${text.slice(0, 1800)}…` : text
-  }, [doc])
-
-  function askAboutDoc(kind = 'summary') {
-    if (!doc) return
-    const title = doc.display_title || doc.title || doc.filename
-    const prompt = kind === 'compare'
-      ? `Find documents related to "${title}" and explain how they compare. Prioritize official NBE source links.`
-      : `Summarize the NBE document "${title}" and list the key source points I should verify.`
-    navigate('/chat', { state: { prompt } })
+  function handleTabChange(value) {
+    if (value !== 'text' || markdownRequested.current || doc?.extracted_markdown) return
+    markdownRequested.current = true
+    setMarkdownLoading(true)
+    api.documents.get(documentId, { includeMarkdown: true })
+      .then(data => setDoc(prev => ({ ...prev, ...data })))
+      .catch(err => {
+        markdownRequested.current = false
+        toast.error(getErrorMessage(err, 'Could not load the extracted text.'))
+      })
+      .finally(() => setMarkdownLoading(false))
   }
 
   async function toggleSave() {
@@ -101,7 +133,33 @@ export default function DocumentDetailPage() {
     }
   }
 
+  function copyLink() {
+    const url = `${window.location.origin}/documents/${documentId}`
+    navigator.clipboard.writeText(url)
+      .then(() => toast.success('Link copied to clipboard.'))
+      .catch(() => toast.error('Could not copy the link.'))
+  }
+
   const title = doc?.display_title || doc?.title || doc?.filename || 'Untitled document'
+
+  function askAboutDoc(text) {
+    const content = (text || '').trim()
+    if (!content || !doc) return
+    const params = new URLSearchParams({ doc: String(doc.id), docTitle: title, q: content })
+    // Query params for the scoped-chat pill; location.state keeps the existing
+    // ChatPage prefill mechanism working until the pill wiring lands.
+    navigate(
+      { pathname: '/chat', search: `?${params.toString()}` },
+      { state: { prompt: content, documentIds: [doc.id] } }
+    )
+  }
+
+  const related = doc
+    ? allDocuments
+        .filter(item => String(item.id) !== String(doc.id) && (!doc.category || item.category === doc.category))
+        .slice(0, 3)
+    : []
+
   const jsonLd = doc && {
     '@context': 'https://schema.org',
     '@type': 'CreativeWork',
@@ -113,7 +171,7 @@ export default function DocumentDetailPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-background">
+    <div className="grain relative min-h-dvh bg-background">
       <Seo
         title={`${title} · Birr AI`}
         description={documentDescription(doc)}
@@ -122,141 +180,240 @@ export default function DocumentDetailPage() {
         jsonLd={jsonLd}
       />
       <AppTopbar user={user} />
-      <main className="container py-8">
-        <Button variant="ghost" className="mb-5 -ml-2" onClick={() => navigate('/documents')}>
-          <ArrowLeft className="h-4 w-4" />Back to index
-        </Button>
 
-        {loading && !doc && (
-          <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-            <div className="space-y-4">
-              <Skeleton className="h-48 w-full rounded-lg" />
-              <Skeleton className="h-32 w-full rounded-lg" />
-            </div>
-            <Skeleton className="h-64 w-full rounded-lg" />
+      {loading && !doc && (
+        <main className="container py-10">
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <div className="mt-6 grid gap-6 min-[880px]:grid-cols-[1fr_300px]">
+            <Skeleton className="h-64 w-full rounded-xl" />
+            <Skeleton className="h-64 w-full rounded-xl" />
           </div>
-        )}
+        </main>
+      )}
 
-        {error && !doc && (
+      {error && !doc && (
+        <main className="container py-10">
           <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
-        )}
+        </main>
+      )}
 
-        {doc && (
-          <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-start">
-            <div className="space-y-6">
-              <Card>
-                <CardContent className="pt-6">
-                  <div className="mb-4 flex flex-wrap items-center gap-1.5">
-                    {doc.category && <Badge variant="secondary">{doc.category}</Badge>}
-                    <Badge variant="outline" className="gap-1 font-mono font-normal"><FileText className="h-3 w-3" />{fileLabel(doc.file_type)}</Badge>
-                    <Badge variant="outline" className="gap-1 font-mono font-normal"><Calendar className="h-3 w-3" />{formatDate(doc.publication_date)}</Badge>
-                    {doc.saved_by_current_user && <Badge className="gap-1 bg-[hsl(var(--success))] text-[hsl(var(--success-foreground))] hover:bg-[hsl(var(--success))]"><BookmarkCheck className="h-3 w-3" />Saved</Badge>}
-                    {doc.embedded
-                      ? <Badge variant="outline" className="gap-1 font-mono font-normal text-primary"><Bot className="h-3 w-3" />AI indexed</Badge>
-                      : <Badge variant="outline" className="font-mono font-normal text-muted-foreground">Pending AI index</Badge>}
+      {doc && (
+        <>
+          <section className="relative overflow-hidden border-b bg-card/60">
+            <div className="bg-ledger" aria-hidden="true" />
+            <div className="container relative z-10 max-w-[1060px] py-8">
+              <nav aria-label="Breadcrumb" className="min-w-0 font-mono text-xs text-muted-foreground">
+                <Link to="/documents" className="transition-colors hover:text-primary">Documents</Link>
+                {doc.category && (
+                  <>
+                    <span className="mx-1.5">/</span>
+                    <Link
+                      to={`/documents?category=${encodeURIComponent(doc.category)}`}
+                      className="transition-colors hover:text-primary"
+                    >
+                      {doc.category}
+                    </Link>
+                  </>
+                )}
+                <span className="mx-1.5">/</span>
+                <span className="text-foreground/70">{doc.filename || `#${doc.id}`}</span>
+              </nav>
+
+              <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                {doc.category && (
+                  <Badge className="font-mono font-medium uppercase tracking-wide">{doc.category}</Badge>
+                )}
+                <Badge variant="outline" className="font-mono font-normal uppercase">{doc.file_type || 'file'}</Badge>
+                <Badge variant="outline" className="font-mono font-normal uppercase">{formatDate(doc.publication_date)}</Badge>
+                {doc.saved_by_current_user && (
+                  <Badge className="gap-1 bg-verdigris font-mono font-medium uppercase tracking-wide text-verdigris-foreground hover:bg-verdigris">
+                    <Heart className="h-3 w-3 fill-current" />Saved
+                  </Badge>
+                )}
+              </div>
+
+              <h1 className="mt-3 max-w-3xl font-display text-2xl leading-tight sm:text-3xl">{title}</h1>
+
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                <Button
+                  asChild
+                  className="transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <a href={doc.source_url} target="_blank" rel="noopener noreferrer">
+                    <Download className="h-4 w-4" />Download from nbe.gov.et
+                  </a>
+                </Button>
+                {doc.source_page && (
+                  <Button variant="outline" asChild>
+                    <a href={doc.source_page} target="_blank" rel="noopener noreferrer">
+                      <ArrowUpRight className="h-4 w-4" />View source page
+                    </a>
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  onClick={toggleSave}
+                  disabled={saving}
+                  className={cn(doc.saved_by_current_user && 'border-verdigris/50 text-verdigris hover:text-verdigris')}
+                >
+                  <Heart className={cn('h-4 w-4', doc.saved_by_current_user && 'fill-current')} />
+                  {saving ? 'Updating…' : doc.saved_by_current_user ? 'Saved' : 'Save'}
+                </Button>
+                <Button variant="ghost" onClick={copyLink}>
+                  <Copy className="h-4 w-4" />Copy link
+                </Button>
+              </div>
+
+              <dl className="mt-6 grid max-w-[860px] grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border min-[880px]:grid-cols-4">
+                <MetaCell label="Published" value={formatDate(doc.publication_date)} />
+                <MetaCell label="Category" value={doc.category || 'Uncategorized'} />
+                <MetaCell label="First indexed" value={formatTimestamp(doc.created_at)} />
+                <MetaCell label="Source" value={shortUrl(doc.source_url)} mono />
+              </dl>
+            </div>
+          </section>
+
+          <main className="container max-w-[1060px] py-8 pb-20">
+            <div className="grid gap-6 min-[880px]:grid-cols-[1fr_300px] min-[880px]:items-start">
+              <div className="min-w-0">
+                <Tabs defaultValue="summary" onValueChange={handleTabChange}>
+                  <TabsList>
+                    <TabsTrigger value="summary">AI summary</TabsTrigger>
+                    <TabsTrigger value="text">Extracted text</TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value="summary" className="mt-4">
+                    <Card>
+                      <CardContent className="pt-6">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <h2 className="font-display text-lg">Summary</h2>
+                          {doc.summary && (
+                            <Badge variant="outline" className="shrink-0 font-mono font-normal uppercase tracking-wide">
+                              Generated
+                            </Badge>
+                          )}
+                        </div>
+                        {doc.summary ? (
+                          <p className="whitespace-pre-line text-[15px] leading-relaxed text-foreground/90">{doc.summary}</p>
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            Summary not yet generated — the nightly index run will produce one.
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+
+                  <TabsContent value="text" className="mt-4">
+                    <Card>
+                      <CardContent className="pt-6">
+                        {markdownLoading && (
+                          <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+                            <Loader2 className="h-4 w-4 animate-spin" />Loading extracted text…
+                          </div>
+                        )}
+                        {!markdownLoading && doc.extracted_markdown && (
+                          <div className="max-h-[32rem] overflow-y-auto rounded-lg border bg-muted/30 p-5">
+                            <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-display prose-p:leading-relaxed prose-a:text-primary">
+                              <ReactMarkdown>{doc.extracted_markdown}</ReactMarkdown>
+                            </div>
+                          </div>
+                        )}
+                        {!markdownLoading && !doc.extracted_markdown && (
+                          <p className="py-4 text-sm text-muted-foreground">
+                            No extracted text is available for this document yet. The official PDF remains the reference.
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                </Tabs>
+
+                <div className="mt-8">
+                  <Overline className="mb-3">Ask about this document</Overline>
+                  <div className="mb-3.5 grid gap-2.5 sm:grid-cols-2">
+                    {SUGGESTED_QUESTIONS.map(text => (
+                      <button
+                        key={text}
+                        type="button"
+                        onClick={() => askAboutDoc(text)}
+                        className="rounded-lg border bg-card px-4 py-3 text-left text-[13.5px] text-foreground transition-colors hover:border-primary hover:text-primary"
+                      >
+                        {text}
+                      </button>
+                    ))}
                   </div>
-
-                  <h1 className="font-display text-3xl leading-tight sm:text-4xl">{title}</h1>
-                  <p className="mt-4 max-w-prose text-muted-foreground">
-                    Inspect the metadata, open the official NBE file, or ask Birr AI to summarize it with source references.
-                  </p>
-
-                  <div className="mt-6 flex flex-wrap gap-2">
-                    <Button asChild>
-                      <a href={doc.source_url} target="_blank" rel="noopener noreferrer"><Download className="h-4 w-4" />Open official file</a>
+                  <form
+                    className="flex items-center gap-2.5 rounded-xl border bg-card p-2 transition-colors focus-within:border-primary"
+                    onSubmit={event => { event.preventDefault(); askAboutDoc(question) }}
+                  >
+                    <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1.5 font-mono text-[11px] font-medium text-primary">
+                      ⌗ This document
+                    </span>
+                    <Input
+                      value={question}
+                      onChange={event => setQuestion(event.target.value)}
+                      placeholder={`Ask anything about ${doc.filename || 'this document'}…`}
+                      className="border-0 shadow-none focus-visible:ring-0"
+                      aria-label="Ask about this document"
+                    />
+                    <Button
+                      type="submit"
+                      disabled={!question.trim()}
+                      className="shrink-0 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                    >
+                      Ask
                     </Button>
-                    <Button variant={doc.saved_by_current_user ? 'default' : 'outline'} onClick={toggleSave} disabled={saving}>
-                      {doc.saved_by_current_user ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-                      {saving ? 'Updating…' : doc.saved_by_current_user ? 'Saved' : 'Save'}
+                  </form>
+                </div>
+              </div>
+
+              <aside className="flex flex-col gap-4 min-[880px]:sticky min-[880px]:top-20">
+                <Card className="relative overflow-hidden border-primary/60 bg-accent">
+                  <Guilloche className="-right-20 -top-20 h-56 w-56 opacity-[0.14] dark:opacity-[0.18]" />
+                  <CardContent className="relative z-10 pt-5">
+                    <h3 className="font-display text-sm text-primary">Official source</h3>
+                    <p className="mt-1.5 break-all font-mono text-xs text-muted-foreground">{shortUrl(doc.source_url)}</p>
+                    <Button
+                      asChild
+                      className="mt-4 w-full transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                    >
+                      <a href={doc.source_url} target="_blank" rel="noopener noreferrer">
+                        Open on nbe.gov.et<ArrowUpRight className="h-4 w-4" />
+                      </a>
                     </Button>
-                    {doc.source_page && (
-                      <Button variant="outline" asChild>
-                        <a href={doc.source_page} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" />Source page</a>
-                      </Button>
-                    )}
-                    <Button variant="outline" onClick={() => askAboutDoc('summary')}><Bot className="h-4 w-4" />Summarize in chat</Button>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex-row items-start justify-between space-y-0">
-                  <div>
-                    <p className="font-mono text-[11px] uppercase tracking-wide text-primary">Document summary</p>
-                    <CardTitle className="mt-1 text-xl">What the index knows</CardTitle>
-                  </div>
-                  <ShieldCheck className="h-5 w-5 text-primary" />
-                </CardHeader>
-                <CardContent>
-                  {doc.summary
-                    ? <p className="leading-relaxed text-foreground/90">{doc.summary}</p>
-                    : <p className="text-muted-foreground">No generated summary is available yet. The direct NBE file remains the reference.</p>}
-                </CardContent>
-              </Card>
-
-              {markdownPreview && (
-                <Card>
-                  <CardHeader>
-                    <p className="font-mono text-[11px] uppercase tracking-wide text-primary">Extracted text preview</p>
-                  </CardHeader>
-                  <CardContent>
-                    <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-4 text-sm leading-relaxed text-foreground/90">{markdownPreview}</pre>
                   </CardContent>
                 </Card>
-              )}
+
+                {related.length > 0 && (
+                  <Card>
+                    <CardContent className="pt-5">
+                      <h3 className="font-display text-sm">Related documents</h3>
+                      {doc.category && (
+                        <Overline className="mt-1 text-[10px]">More in {doc.category}</Overline>
+                      )}
+                      <div className="mt-2 divide-y">
+                        {related.map(item => (
+                          <Link
+                            key={item.id}
+                            to={`/documents/${item.id}`}
+                            className="block py-2.5 text-[13px] leading-snug text-foreground transition-colors hover:text-primary"
+                          >
+                            {item.title}
+                            <span className="mt-1 block font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
+                              {[item.category, formatDate(item.publication_date)].filter(Boolean).join(' · ')}
+                            </span>
+                          </Link>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </aside>
             </div>
-
-            <aside className="space-y-6">
-              <Card>
-                <CardHeader><p className="font-mono text-[11px] uppercase tracking-wide text-primary">Verification</p></CardHeader>
-                <CardContent className="grid gap-2">
-                  <a className="flex items-center gap-3 rounded-md border bg-muted/30 p-3 transition-colors hover:bg-accent/40" href={doc.source_url} target="_blank" rel="noopener noreferrer">
-                    <LinkIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">Official file</span>
-                      <span className="block truncate font-mono text-[11px] text-muted-foreground">{doc.source_host || host(doc.source_url)}</span>
-                    </span>
-                  </a>
-                  {doc.source_page && (
-                    <a className="flex items-center gap-3 rounded-md border bg-muted/30 p-3 transition-colors hover:bg-accent/40" href={doc.source_page} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium">Source page</span>
-                        <span className="block truncate font-mono text-[11px] text-muted-foreground">{doc.source_page_host || host(doc.source_page)}</span>
-                      </span>
-                    </a>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><p className="font-mono text-[11px] uppercase tracking-wide text-primary">Ask Birr AI</p></CardHeader>
-                <CardContent className="grid gap-2">
-                  <Button variant="outline" className="justify-start" onClick={() => askAboutDoc('summary')}><MessageSquare className="h-4 w-4" />Summarize this document</Button>
-                  <Button variant="outline" className="justify-start" onClick={() => askAboutDoc('compare')}><Bot className="h-4 w-4" />Find related documents</Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><p className="font-mono text-[11px] uppercase tracking-wide text-primary">Metadata</p></CardHeader>
-                <CardContent>
-                  <dl className="grid gap-3">
-                    <MetadataItem label="Filename" value={doc.filename} />
-                    <MetadataItem label="Category" value={doc.category || 'Uncategorized'} />
-                    <MetadataItem label="Publication date" value={formatDate(doc.publication_date)} />
-                    <MetadataItem label="File type" value={fileLabel(doc.file_type)} />
-                    <MetadataItem label="Source host" value={doc.source_host || host(doc.source_url)} />
-                    <MetadataItem label="AI indexed" value={doc.embedded ? 'Yes' : 'Pending'} />
-                    <MetadataItem label="Summary" value={doc.has_summary ? 'Available' : 'Not available'} />
-                    <MetadataItem label="Extracted text" value={doc.has_extracted_text ? 'Available' : 'Not available'} />
-                    <MetadataItem label="Updated" value={doc.updated_at ? new Date(doc.updated_at).toLocaleString() : 'Unknown'} />
-                  </dl>
-                </CardContent>
-              </Card>
-            </aside>
-          </div>
-        )}
-      </main>
+          </main>
+        </>
+      )}
     </div>
   )
 }

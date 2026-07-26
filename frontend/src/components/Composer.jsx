@@ -1,8 +1,8 @@
-import { Loader2, Send } from 'lucide-react'
+import { Hash, Loader2, Send, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-export default function Composer({ onSend, sending, initialValue = '' }) {
+export default function Composer({ onSend, sending, initialValue = '', scope = null, onClearScope }) {
   const [value, setValue] = useState(initialValue)
   const textareaRef = useRef(null)
 
@@ -37,13 +37,28 @@ export default function Composer({ onSend, sending, initialValue = '' }) {
 
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <div className="flex items-end gap-2 rounded-xl border bg-card p-2 shadow-sm transition-colors focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-ring">
+      {scope && (
+        <div className="mb-2 flex">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent py-1.5 pl-3 pr-1.5 text-xs font-medium text-accent-foreground">
+            <Hash className="h-3 w-3 shrink-0" />
+            <span className="truncate">Scoped to: {scope.title}</span>
+            <button
+              onClick={onClearScope}
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-full transition-colors hover:bg-background/60"
+              aria-label="Remove document scope"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        </div>
+      )}
+      <div className="flex items-end gap-2 rounded-xl border bg-card p-2 transition-colors focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-ring">
         <textarea
           ref={textareaRef}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask about NBE documents, recent releases, source links, summaries…"
+          placeholder={scope ? `Ask about ${scope.title}…` : 'Ask about NBE documents, recent releases, source links, summaries…'}
           rows={1}
           disabled={sending}
           className="max-h-[36vh] min-h-[28px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:opacity-60"
@@ -53,7 +68,7 @@ export default function Composer({ onSend, sending, initialValue = '' }) {
         </Button>
       </div>
       <p className="mt-2 text-center text-xs text-muted-foreground">
-        Enter to send · Shift+Enter for a new line
+        Not legal or compliance advice — verify against linked sources.
       </p>
     </div>
   )
