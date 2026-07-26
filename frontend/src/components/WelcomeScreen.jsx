@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { CalendarClock, FileSearch, Link as LinkIcon, Loader2, MessageSquare } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
+import Guilloche from './brand/Guilloche'
 
 const PROMPTS = [
-  { Icon: CalendarClock, text: 'Show me the most recent public notices.' },
-  { Icon: FileSearch, text: 'Which documents mention mobile money?' },
-  { Icon: MessageSquare, text: 'Summarize the latest directive about foreign exchange.' },
-  { Icon: LinkIcon, text: 'Find documents about payment instrument issuers and include official links.' },
+  { kind: 'Document content', text: 'What are the minimum capital requirements for payment instrument issuers?' },
+  { kind: 'Document content', text: 'Summarize the latest directive about foreign exchange.' },
+  { kind: 'Collection', text: 'How many documents did NBE release last month?' },
+  { kind: 'Navigation', text: 'Show me the most recent public notices.' },
 ]
 
 function firstNameFromProfile(profileName, user) {
@@ -27,16 +28,19 @@ export default function WelcomeScreen({ onSend, user, profileName = '', sending 
   const promptPending = sending || Boolean(pending)
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 py-10">
-      <div className="text-center">
-        <h1 className="font-display text-4xl sm:text-5xl">
-          {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+    <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 py-10">
+      <div className="relative text-center">
+        <Guilloche className="left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 opacity-[0.07] dark:opacity-[0.1]" />
+        <h1 className="font-display relative text-4xl sm:text-5xl">
+          {firstName ? `Welcome back, ${firstName}` : 'What would you like to know?'}
         </h1>
-        <p className="mt-3 text-muted-foreground">What do you want to look up today?</p>
+        <p className="relative mt-3 text-muted-foreground">
+          Ask about a document&apos;s contents, or about the collection as a whole.
+        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {PROMPTS.map(({ Icon, text }) => {
+        {PROMPTS.map(({ kind, text }) => {
           const isPending = pending === text
           return (
             <button
@@ -44,10 +48,11 @@ export default function WelcomeScreen({ onSend, user, profileName = '', sending 
               onClick={() => handlePrompt(text)}
               disabled={promptPending}
               aria-busy={isPending}
-              className="group flex items-start gap-3 rounded-lg border bg-card p-4 text-left transition-all hover:border-primary/40 hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-border disabled:hover:bg-card"
+              className="group flex flex-col gap-2 rounded-lg border bg-card p-4 text-left transition-all hover:border-primary/40 hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-border disabled:hover:bg-card"
             >
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
-                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}
+              <span className="flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                {isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+                {kind}
               </span>
               <span className="text-sm font-medium leading-relaxed">{text}</span>
             </button>

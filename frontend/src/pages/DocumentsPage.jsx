@@ -1,61 +1,57 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Bookmark, BookmarkCheck, Bot, CalendarClock, ChevronLeft, ChevronRight,
-  Download, FileText, Filter, RotateCcw, Search, SlidersHorizontal, X,
+  Check, ChevronLeft, ChevronRight, FileText, Heart, RotateCcw, Search,
+  SlidersHorizontal, X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
+import BrandMark from '../components/brand/BrandMark'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { allDocuments } from '../data/documents'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import {
+  Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+} from '@/components/ui/tooltip'
 
+const PAGE_SIZE = 24
 const SORT_OPTIONS = [
-  { value: '-created_at', label: 'Newest added' },
-  { value: 'created_at', label: 'Oldest added' },
-  { value: '-upload_year', label: 'Publication year, newest' },
-  { value: 'upload_year', label: 'Publication year, oldest' },
-  { value: 'title', label: 'Title A-Z' },
-  { value: '-title', label: 'Title Z-A' },
-  { value: 'category', label: 'Category A-Z' },
+  { value: '-upload_year', label: 'Newest published' },
+  { value: 'upload_year', label: 'Oldest published' },
+  { value: '-created_at', label: 'Recently added' },
+  { value: 'title', label: 'Title A–Z' },
+  { value: 'category', label: 'Category' },
 ]
-const RECENT_RANGES = [
-  { label: 'All', from: '', to: '', recent: '' },
-  { label: 'Week', from: '', to: '', recent: 'week' },
-  { label: 'Month', from: '', to: '', recent: 'month' },
-  { label: 'Quarter', from: '', to: '', recent: 'quarter' },
-  { label: '2026', from: '2026', to: '2026', recent: '' },
-  { label: '2025+', from: '2025', to: '', recent: '' },
-  { label: '2024+', from: '2024', to: '', recent: '' },
+const DEFAULT_SORT = '-upload_year'
+const RECENT_OPTIONS = [
+  { value: 'week', label: 'Last 7 days' },
+  { value: 'month', label: 'Last 30 days' },
+  { value: 'quarter', label: 'This quarter' },
 ]
-const FILE_TYPE_OPTIONS = [
-  { value: 'all', label: 'All file types' },
-  { value: 'pdf', label: 'PDF' }, { value: 'docx', label: 'DOCX' }, { value: 'doc', label: 'DOC' },
-  { value: 'xlsx', label: 'XLSX' }, { value: 'xls', label: 'XLS' }, { value: 'csv', label: 'CSV' },
-  { value: 'zip', label: 'ZIP' }, { value: 'other', label: 'Other' },
-]
+const NEW_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
 
-const SEED_PAGE_SIZE = 24
 // Snapshot-backed initial results so the prerendered /documents HTML lists real
 // documents (newest first). The client refetches live data (filters, per-user
-// saved state, AI-index flags) on mount.
+// saved state, category counts) on mount.
 const SEED_DATA = {
-  results: allDocuments.slice(0, SEED_PAGE_SIZE),
+  results: allDocuments.slice(0, PAGE_SIZE),
   count: allDocuments.length,
-  total_pages: Math.max(1, Math.ceil(allDocuments.length / SEED_PAGE_SIZE)),
+  total_pages: Math.max(1, Math.ceil(allDocuments.length / PAGE_SIZE)),
   categories: [...new Set(allDocuments.map((d) => d.category).filter(Boolean))].sort(),
+  category_counts: allDocuments.reduce((acc, d) => {
+    if (d.category) acc[d.category] = (acc[d.category] || 0) + 1
+    return acc
+  }, {}),
 }
 
 function useDebounce(value, delay) {
@@ -67,97 +63,182 @@ function useDebounce(value, delay) {
   return debounced
 }
 
-function formatDate(value) {
-  if (!value) return 'Unknown date'
-  const [year, month] = value.split('-')
+function formatDate(value, fallbackYear) {
+  if (!value) return fallbackYear ? String(fallbackYear) : 'Unknown'
+  const [year, month] = String(value).split('-')
   if (!month) return year
   return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
-function host(url, fallback = 'NBE source') {
+function host(url, fallback = 'nbe.gov.et') {
   try { return new URL(url).hostname.replace('www.', '') } catch { return fallback }
 }
-function fileType(type) { return (type || 'file').toUpperCase() }
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// Query-term highlighting: split on a single capture group so odd indices are
+// the matched terms.
+function Highlight({ text, query }) {
+  const terms = (query || '').trim().split(/\s+/).filter(Boolean).map(escapeRegExp)
+  if (!terms.length) return text
+  const parts = String(text).split(new RegExp(`(${terms.join('|')})`, 'gi'))
+  return parts.map((part, i) => (
+    i % 2 === 1
+      ? <mark key={i} className="rounded-[3px] bg-accent px-0.5 text-accent-foreground">{part}</mark>
+      : part
+  ))
+}
+
+function Facet({ label, count, checked, dimmed, onToggle }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      onClick={onToggle}
+      className={cn(
+        'group flex w-full items-center gap-2.5 py-[5px] text-left text-[13.5px] leading-tight text-foreground',
+        checked && 'font-medium',
+        dimmed && !checked && 'text-muted-foreground'
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'grid h-4 w-4 shrink-0 place-items-center rounded-[5px] border-[1.5px] transition-colors',
+          checked
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-border bg-card group-hover:border-primary'
+        )}
+      >
+        {checked && <Check className="h-3 w-3" strokeWidth={3} />}
+      </span>
+      <span className="min-w-0 truncate">{label}</span>
+      {count !== undefined && (
+        <span className={cn('ml-auto pl-2 font-mono text-[11.5px] text-muted-foreground', dimmed && 'opacity-60')}>
+          {count.toLocaleString()}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function RailHeading({ children }) {
+  return <h5 className="mb-2 mt-[18px] text-[12.5px] font-medium">{children}</h5>
+}
+
+function AppliedChip({ label, onRemove }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-accent py-1 pl-2.5 pr-1.5 font-mono text-[11px] font-medium text-primary">
+      {label}
+      <button type="button" onClick={onRemove} aria-label={`Remove filter ${label}`} className="opacity-70 transition-opacity hover:opacity-100">
+        <X className="h-3 w-3" />
+      </button>
+    </span>
+  )
+}
 
 function SkeletonRows() {
   return (
-    <div className="space-y-3" aria-label="Loading documents">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <Card key={i} className="flex gap-4 p-4">
-          <Skeleton className="h-10 w-10 shrink-0 rounded-md" />
-          <div className="flex-1 space-y-2">
+    <div className="overflow-hidden rounded-xl border bg-card" aria-label="Loading documents">
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div key={i} className="flex items-center gap-4 border-t px-4 py-4 first:border-t-0">
+          <div className="min-w-0 flex-1 space-y-2">
             <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="h-3 w-1/3" />
           </div>
-        </Card>
+          <Skeleton className="hidden h-6 w-24 md:block" />
+          <Skeleton className="hidden h-4 w-16 md:block" />
+          <Skeleton className="h-8 w-24" />
+        </div>
       ))}
     </div>
   )
 }
 
-function Pagination({ page, totalPages, onChange }) {
-  if (!totalPages || totalPages <= 1) return null
+function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
+  const navigate = useNavigate()
+  const title = doc.display_title || doc.title || doc.filename || 'Untitled document'
+  const isNew = doc.created_at && Date.now() - new Date(doc.created_at).getTime() < NEW_WINDOW_MS
+  const categoryActive = doc.category && selectedCategories.includes(doc.category)
+  const saved = doc.saved_by_current_user
+
+  function open() { navigate(`/documents/${doc.id}`) }
+
   return (
-    <div className="mt-6 flex items-center justify-center gap-2">
-      <Button variant="outline" size="icon" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Previous page">
-        <ChevronLeft className="h-4 w-4" />
-      </Button>
-      <span className="font-mono text-xs text-muted-foreground">Page {page} of {totalPages}</span>
-      <Button variant="outline" size="icon" disabled={page >= totalPages} onClick={() => onChange(page + 1)} aria-label="Next page">
-        <ChevronRight className="h-4 w-4" />
-      </Button>
+    <div
+      role="link"
+      tabIndex={0}
+      aria-label={`Open ${title}`}
+      onClick={open}
+      onKeyDown={(e) => { if (e.key === 'Enter') open() }}
+      className="grid cursor-pointer gap-2.5 border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid-cols-[minmax(0,1fr)_128px_96px_110px] md:items-center md:gap-3.5"
+    >
+      <div className="min-w-0">
+        <h2 className="text-sm font-medium leading-[1.4]">
+          <Highlight text={title} query={query} />
+        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11.5px] text-muted-foreground">
+          {isNew && (
+            <span className="rounded-[5px] bg-accent px-1.5 py-[3px] text-[9.5px] font-medium uppercase tracking-[0.08em] text-primary">
+              New
+            </span>
+          )}
+          <span>PDF</span>
+          <span aria-hidden="true">·</span>
+          <span>{doc.source_host || host(doc.source_url)}</span>
+        </div>
+      </div>
+      <div>
+        {doc.category && (
+          <span
+            className={cn(
+              'inline-block whitespace-nowrap rounded-[7px] border px-2 py-[5px] font-mono text-[11px] font-medium',
+              categoryActive
+                ? 'border-transparent bg-accent text-primary'
+                : 'border-border bg-muted/60 text-foreground'
+            )}
+          >
+            {doc.category}
+          </span>
+        )}
+      </div>
+      <div className="font-mono text-xs text-muted-foreground">
+        {formatDate(doc.publication_date, doc.upload_year)}
+      </div>
+      <div className="flex items-center gap-1.5 md:justify-end">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={(e) => { e.stopPropagation(); onSaveToggle(doc) }}
+          aria-label={saved ? `Remove ${title} from saved documents` : `Save ${title}`}
+          aria-pressed={Boolean(saved)}
+          className={cn(
+            'grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-50',
+            saved ? 'text-verdigris' : 'text-muted-foreground hover:text-verdigris'
+          )}
+        >
+          <Heart className={cn('h-4 w-4', saved && 'fill-current')} />
+        </button>
+        <a
+          href={doc.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="whitespace-nowrap rounded-lg border px-2.5 py-[7px] text-xs font-medium text-primary transition-colors hover:border-primary"
+        >
+          Download ↓
+        </a>
+      </div>
     </div>
   )
 }
 
-function DocumentRow({ doc, onSaveToggle }) {
-  const navigate = useNavigate()
-  const title = doc.display_title || doc.title || doc.filename || 'Untitled document'
-
-  function askAbout(event) {
-    event.preventDefault(); event.stopPropagation()
-    navigate('/chat', { state: { prompt: `Summarize the NBE document "${title}" and include official source references.` } })
-  }
-  function toggleSave(event) {
-    event.preventDefault(); event.stopPropagation()
-    onSaveToggle(doc)
-  }
-
-  return (
-    <Card className="grid grid-cols-[auto_1fr] gap-4 p-4 transition-colors hover:border-primary/30 sm:grid-cols-[auto_1fr_auto]">
-      <Link to={`/documents/${doc.id}`} aria-label={`Open ${title}`} className="grid h-10 w-10 place-items-center rounded-md bg-accent text-accent-foreground">
-        <FileText className="h-5 w-5" />
-      </Link>
-      <div className="min-w-0">
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          {doc.category && <Badge variant="secondary">{doc.category}</Badge>}
-          <Badge variant="outline" className="gap-1 font-mono font-normal"><CalendarClock className="h-3 w-3" />{formatDate(doc.publication_date)}</Badge>
-          <Badge variant="outline" className="font-mono font-normal">{fileType(doc.file_type)}</Badge>
-          {doc.saved_by_current_user && <Badge className="gap-1 bg-[hsl(var(--success))] text-[hsl(var(--success-foreground))] hover:bg-[hsl(var(--success))]"><BookmarkCheck className="h-3 w-3" />Saved</Badge>}
-          {doc.embedded
-            ? <Badge variant="outline" className="gap-1 font-mono font-normal text-primary"><Bot className="h-3 w-3" />AI indexed</Badge>
-            : <Badge variant="outline" className="font-mono font-normal text-muted-foreground">Pending AI</Badge>}
-        </div>
-        <h2 className="text-[15px] font-semibold leading-snug">
-          <Link to={`/documents/${doc.id}`} className="hover:underline">{title}</Link>
-        </h2>
-        {doc.summary
-          ? <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{doc.summary}</p>
-          : <p className="mt-1.5 text-sm italic text-muted-foreground">No generated summary yet. The official file is still available.</p>}
-        <p className="mt-2 font-mono text-xs text-muted-foreground">{doc.source_host || host(doc.source_url)} / {doc.filename || 'download'}</p>
-      </div>
-      <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-1 sm:flex-col sm:items-end">
-        <Button variant={doc.saved_by_current_user ? 'default' : 'outline'} size="sm" onClick={toggleSave}>
-          {doc.saved_by_current_user ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-          {doc.saved_by_current_user ? 'Saved' : 'Save'}
-        </Button>
-        <Button variant="outline" size="sm" onClick={askAbout}><Bot className="h-4 w-4" />Ask</Button>
-        <Button size="sm" asChild>
-          <a href={doc.source_url} target="_blank" rel="noopener noreferrer"><Download className="h-4 w-4" />File</a>
-        </Button>
-      </div>
-    </Card>
-  )
+function pageWindow(page, totalPages, span = 5) {
+  let start = Math.max(1, page - Math.floor(span / 2))
+  const end = Math.min(totalPages, start + span - 1)
+  start = Math.max(1, end - span + 1)
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
 }
 
 export default function DocumentsPage() {
@@ -166,15 +247,16 @@ export default function DocumentsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState(searchParams.get('q') || '')
   const [category, setCategory] = useState(searchParams.get('category') || '')
-  const [sort, setSort] = useState(searchParams.get('sort') || '-created_at')
-  const [embedded, setEmbedded] = useState(searchParams.get('embedded') || '')
+  const [sort, setSort] = useState(searchParams.get('sort') || DEFAULT_SORT)
   const [hasSummary, setHasSummary] = useState(searchParams.get('has_summary') || '')
   const [saved, setSaved] = useState(searchParams.get('saved') || '')
-  const [fileTypeFilter, setFileTypeFilter] = useState(searchParams.get('file_type') || '')
   const [recent, setRecent] = useState(searchParams.get('recent') || '')
   const [yearFrom, setYearFrom] = useState(searchParams.get('year_from') || '')
   const [yearTo, setYearTo] = useState(searchParams.get('year_to') || '')
   const [page, setPage] = useState(Number(searchParams.get('page') || 1))
+  const [customOpen, setCustomOpen] = useState(Boolean(searchParams.get('year_from') || searchParams.get('year_to')))
+  const [draftFrom, setDraftFrom] = useState(searchParams.get('year_from') || '')
+  const [draftTo, setDraftTo] = useState(searchParams.get('year_to') || '')
   const [data, setData] = useState(SEED_DATA)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -182,44 +264,62 @@ export default function DocumentsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const debouncedQuery = useDebounce(query, 280)
 
+  const selectedCategories = useMemo(() => (category ? category.split(',') : []), [category])
+
   const fetchDocuments = useCallback(() => {
     let alive = true
     setLoading(true)
     setError('')
     api.documents.list({
-      q: debouncedQuery, category, sort, embedded, has_summary: hasSummary, saved,
-      file_type: fileTypeFilter, recent, year_from: yearFrom, year_to: yearTo, page, page_size: 24,
+      q: debouncedQuery, category, sort, has_summary: hasSummary, saved,
+      recent, year_from: yearFrom, year_to: yearTo, page, page_size: PAGE_SIZE,
     })
       .then(result => { if (alive) setData(result) })
       .catch(err => { if (alive) setError(getErrorMessage(err, 'Could not load documents.')) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, page, recent, saved, sort, yearFrom, yearTo])
+  }, [category, debouncedQuery, hasSummary, page, recent, saved, sort, yearFrom, yearTo])
 
   useEffect(() => fetchDocuments(), [fetchDocuments])
-  useEffect(() => { setPage(1) }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, recent, saved, sort, yearFrom, yearTo])
+  useEffect(() => { setPage(1) }, [category, debouncedQuery, hasSummary, recent, saved, sort, yearFrom, yearTo])
 
   useEffect(() => {
     const next = new URLSearchParams()
     const values = {
-      q: debouncedQuery, category, sort: sort === '-created_at' ? '' : sort, embedded,
-      has_summary: hasSummary, saved, file_type: fileTypeFilter, recent,
+      q: debouncedQuery, category, sort: sort === DEFAULT_SORT ? '' : sort,
+      has_summary: hasSummary, saved, recent,
       year_from: yearFrom, year_to: yearTo, page: page > 1 ? String(page) : '',
     }
     Object.entries(values).forEach(([key, value]) => { if (value) next.set(key, value) })
     setSearchParams(next, { replace: true })
-  }, [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, page, recent, saved, setSearchParams, sort, yearFrom, yearTo])
+  }, [category, debouncedQuery, hasSummary, page, recent, saved, setSearchParams, sort, yearFrom, yearTo])
 
-  const activeFilters = useMemo(
-    () => [debouncedQuery, category, embedded, hasSummary, saved, fileTypeFilter, recent, yearFrom, yearTo].filter(Boolean).length,
-    [category, debouncedQuery, embedded, fileTypeFilter, hasSummary, recent, saved, yearFrom, yearTo]
-  )
+  const activeFilters = selectedCategories.length
+    + [debouncedQuery, recent, yearFrom || yearTo, saved, hasSummary].filter(Boolean).length
 
   function clearFilters() {
-    setQuery(''); setCategory(''); setSort('-created_at'); setEmbedded(''); setHasSummary('')
-    setSaved(''); setFileTypeFilter(''); setRecent(''); setYearFrom(''); setYearTo(''); setPage(1)
+    setQuery(''); setCategory(''); setSort(DEFAULT_SORT); setHasSummary(''); setSaved('')
+    setRecent(''); setYearFrom(''); setYearTo(''); setDraftFrom(''); setDraftTo('')
+    setCustomOpen(false); setPage(1)
   }
-  function applyRecent(range) { setRecent(range.recent); setYearFrom(range.from); setYearTo(range.to) }
+  function toggleCategory(name) {
+    const next = selectedCategories.includes(name)
+      ? selectedCategories.filter(c => c !== name)
+      : [...selectedCategories, name]
+    setCategory(next.join(','))
+  }
+  function toggleRecent(value) {
+    setYearFrom(''); setYearTo('')
+    setRecent(recent === value ? '' : value)
+  }
+  function applyCustomRange() {
+    setRecent('')
+    setYearFrom(draftFrom.trim())
+    setYearTo(draftTo.trim())
+  }
+  function clearYearRange() {
+    setYearFrom(''); setYearTo(''); setDraftFrom(''); setDraftTo('')
+  }
 
   async function toggleSave(doc) {
     if (!user) {
@@ -254,164 +354,153 @@ export default function DocumentsPage() {
     }
   }
 
-  const stats = data?.document_stats
-  const embeddedStats = data?.embedded_stats
   const shown = data?.results?.length || 0
+  const count = data?.count || 0
+  const totalPages = data?.total_pages || 1
+  const rangeFrom = shown ? (page - 1) * PAGE_SIZE + 1 : 0
+  const rangeTo = (page - 1) * PAGE_SIZE + shown
+  const categoryCounts = data?.category_counts || {}
 
-  const filtersBody = (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <Label>Search</Label>
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Title, source, summary…" className="px-9" />
-          {query && (
-            <button onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground">
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+  const yearRangeLabel = yearFrom && yearTo
+    ? (yearFrom === yearTo ? yearFrom : `${yearFrom}–${yearTo}`)
+    : yearFrom ? `Since ${yearFrom}` : yearTo ? `Until ${yearTo}` : ''
+
+  const exampleQuestion = debouncedQuery
+    ? `What do these documents say about ${debouncedQuery.trim()}?`
+    : selectedCategories.length
+      ? `What changed recently in ${selectedCategories.join(' and ').toLowerCase()}?`
+      : 'What are the key requirements across these documents?'
+
+  const railBody = (
+    <div>
+      <div className="flex items-baseline justify-between">
+        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">Filters</span>
+        {activeFilters > 0 && (
+          <button type="button" onClick={clearFilters} className="text-xs font-medium text-muted-foreground transition-colors hover:text-primary">
+            Reset all
+          </button>
+        )}
       </div>
 
-      <Separator />
-
-      <div className="space-y-2">
-        <Label>Saved</Label>
-        <Select value={saved || 'all'} onValueChange={v => setSaved(v === 'all' ? '' : v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All documents</SelectItem>
-            <SelectItem value="true">Saved documents</SelectItem>
-            <SelectItem value="false">Not saved</SelectItem>
-          </SelectContent>
-        </Select>
+      <RailHeading>Category</RailHeading>
+      <div>
+        {(data?.categories || []).map(name => {
+          const facetCount = categoryCounts[name] ?? 0
+          return (
+            <Facet
+              key={name}
+              label={name}
+              count={facetCount}
+              checked={selectedCategories.includes(name)}
+              dimmed={facetCount === 0}
+              onToggle={() => toggleCategory(name)}
+            />
+          )
+        })}
       </div>
 
-      <div className="space-y-2">
-        <Label>Sort</Label>
-        <Select value={sort} onValueChange={setSort}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {SORT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
+      <div className="mt-[18px] h-px bg-border" />
+      <RailHeading>Published</RailHeading>
+      <div>
+        {RECENT_OPTIONS.map(option => (
+          <Facet
+            key={option.value}
+            label={option.label}
+            checked={recent === option.value}
+            onToggle={() => toggleRecent(option.value)}
+          />
+        ))}
+        <Facet
+          label="Custom range…"
+          checked={Boolean(yearFrom || yearTo)}
+          onToggle={() => setCustomOpen(open => !open)}
+        />
+        {customOpen && (
+          <div className="mt-1.5 space-y-2 rounded-lg border bg-card p-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                type="number"
+                inputMode="numeric"
+                aria-label="From year"
+                value={draftFrom}
+                onChange={e => setDraftFrom(e.target.value)}
+                placeholder={String(data?.year_range?.min || 'From')}
+                className="h-8 font-mono text-xs"
+              />
+              <Input
+                type="number"
+                inputMode="numeric"
+                aria-label="To year"
+                value={draftTo}
+                onChange={e => setDraftTo(e.target.value)}
+                placeholder={String(data?.year_range?.max || 'To')}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <Button size="sm" variant="outline" className="h-7 w-full text-xs" onClick={applyCustomRange}>
+              Apply
+            </Button>
+          </div>
+        )}
       </div>
 
-      <Separator />
-
-      <div className="space-y-2">
-        <Label>Recent</Label>
-        <div className="flex flex-wrap gap-1.5">
-          {RECENT_RANGES.map(range => {
-            const isActive = recent === range.recent && yearFrom === range.from && yearTo === range.to
-            return (
-              <Button key={range.label} size="sm" variant={isActive ? 'default' : 'outline'} className="h-7 px-2.5 text-xs" onClick={() => applyRecent(range)}>
-                {range.label}
-              </Button>
-            )
-          })}
-        </div>
+      <div className="mt-[18px] h-px bg-border" />
+      <RailHeading>Only show</RailHeading>
+      <div>
+        {user ? (
+          <Facet
+            label="Saved by me"
+            checked={saved === 'true'}
+            onToggle={() => setSaved(saved === 'true' ? '' : 'true')}
+          />
+        ) : (
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div>
+                  <Facet
+                    label="Saved by me"
+                    checked={false}
+                    dimmed
+                    onToggle={() => navigate('/auth', { state: { from: '/documents' } })}
+                  />
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="right">Sign in to filter your saved documents</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
+        <Facet
+          label="Has summary"
+          checked={hasSummary === 'true'}
+          onToggle={() => setHasSummary(hasSummary === 'true' ? '' : 'true')}
+        />
       </div>
-
-      <div className="space-y-2">
-        <Label>Category</Label>
-        <Select value={category || 'all'} onValueChange={v => setCategory(v === 'all' ? '' : v)}>
-          <SelectTrigger><SelectValue placeholder="All categories" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All categories</SelectItem>
-            {(data?.categories || []).map(item => <SelectItem key={item} value={item}>{item}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="space-y-2">
-        <Label>File type</Label>
-        <Select value={fileTypeFilter || 'all'} onValueChange={v => setFileTypeFilter(v === 'all' ? '' : v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {FILE_TYPE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-2">
-          <Label>From year</Label>
-          <Input type="number" value={yearFrom} onChange={e => { setRecent(''); setYearFrom(e.target.value) }} placeholder={data?.year_range?.min || 'Year'} />
-        </div>
-        <div className="space-y-2">
-          <Label>To year</Label>
-          <Input type="number" value={yearTo} onChange={e => { setRecent(''); setYearTo(e.target.value) }} placeholder={data?.year_range?.max || 'Year'} />
-        </div>
-      </div>
-
-      <Separator />
-
-      <div className="space-y-2">
-        <Label>AI indexing</Label>
-        <Select value={embedded || 'all'} onValueChange={v => setEmbedded(v === 'all' ? '' : v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All documents</SelectItem>
-            <SelectItem value="true">AI indexed</SelectItem>
-            <SelectItem value="false">Pending AI index</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="space-y-2">
-        <Label>Summary</Label>
-        <Select value={hasSummary || 'all'} onValueChange={v => setHasSummary(v === 'all' ? '' : v)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All documents</SelectItem>
-            <SelectItem value="true">With summary</SelectItem>
-            <SelectItem value="false">Without summary</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      {stats && (
-        <p className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
-          Indexed {stats.ai_indexed.toLocaleString()} · Pending {stats.pending_ai_index.toLocaleString()}
-        </p>
-      )}
-
-      <Button variant="outline" className="w-full" onClick={clearFilters}><RotateCcw className="h-4 w-4" />Reset filters</Button>
     </div>
   )
 
-  const metrics = [
-    { value: data?.count, label: 'matching' },
-    { value: stats?.with_summary, label: 'with summaries' },
-    { value: embeddedStats?.indexed, label: 'AI indexed' },
-    { value: data?.categories?.length, label: 'categories' },
-  ]
-
   return (
-    <div className="min-h-dvh bg-background">
+    <div className="grain min-h-dvh bg-background">
       <Seo
         title="NBE Document Index · Birr AI"
         description="Browse and search the public National Bank of Ethiopia document corpus — directives, proclamations, regulations and notices — with direct links to the official source files."
         path="/documents"
       />
       <AppTopbar user={user} />
-      <main className="container py-8">
-        <section className="mb-8">
-          <h1 className="font-display text-4xl">Search the corpus</h1>
-          <p className="mt-2 max-w-xl text-muted-foreground">Find NBE documents by title, source, category, file type, and year.</p>
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {metrics.map(m => (
-              <Card key={m.label} className="p-4">
-                <div className="font-mono text-2xl font-semibold">{m.value?.toLocaleString?.() ?? '…'}</div>
-                <div className="mt-0.5 text-xs text-muted-foreground">{m.label}</div>
-              </Card>
-            ))}
-          </div>
-        </section>
 
+      <section className="relative overflow-hidden border-b">
+        <div className="bg-ledger" aria-hidden="true" />
+        <div className="relative z-10 mx-auto max-w-[1180px] px-4 pb-7 pt-9 sm:px-6">
+          <h1 className="font-display text-3xl sm:text-[32px]">Documents</h1>
+          <p className="mt-1.5 text-[13px] text-muted-foreground">
+            {allDocuments.length.toLocaleString()} downloadable files from nbe.gov.et · publication dates, official links
+          </p>
+        </div>
+      </section>
+
+      <main className="mx-auto max-w-[1180px] px-4 pb-20 pt-7 sm:px-6">
         {/* Mobile filter trigger */}
-        <div className="mb-4 lg:hidden">
+        <div className="mb-4 md:hidden">
           <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
             <SheetTrigger asChild>
               <Button variant="outline" className="w-full">
@@ -419,49 +508,171 @@ export default function DocumentsPage() {
                 {activeFilters > 0 && <Badge variant="secondary">{activeFilters}</Badge>}
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-[320px] overflow-y-auto">
-              <SheetHeader className="mb-4"><SheetTitle className="flex items-center gap-2"><Filter className="h-4 w-4" />Filters</SheetTitle></SheetHeader>
-              {filtersBody}
+            <SheetContent side="left" className="w-[300px] overflow-y-auto">
+              <SheetHeader className="mb-2"><SheetTitle>Filters</SheetTitle></SheetHeader>
+              {railBody}
             </SheetContent>
           </Sheet>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-[280px_1fr] lg:items-start">
-          <aside className="sticky top-20 hidden lg:block">
-            <Card className="p-5">
-              <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-2 font-medium"><Filter className="h-4 w-4" />Filters</span>
-                {activeFilters > 0 && <Badge variant="secondary">{activeFilters} active</Badge>}
-              </div>
-              {filtersBody}
-            </Card>
+        <div className="flex items-start gap-7">
+          <aside className="sticky top-[76px] hidden max-h-[calc(100dvh-96px)] w-[232px] shrink-0 overflow-y-auto pr-1 md:block">
+            {railBody}
           </aside>
 
-          <section>
-            <Card className="mb-4 flex items-center justify-between p-4">
-              <div>
-                <p className="font-medium">Document results</p>
-                <p className="text-xs text-muted-foreground">Open metadata, save, ask, or go straight to the official file.</p>
+          <section className="min-w-0 flex-1">
+            <div className="mb-3 flex gap-2.5">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={e => setQuery(e.target.value)}
+                  placeholder="Search titles, sources, summaries…"
+                  aria-label="Search documents"
+                  className="pl-9 pr-9"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
-              <Badge variant="outline" className="gap-1 font-mono font-normal"><FileText className="h-3 w-3" />{loading ? 'Loading' : `${shown} shown`}</Badge>
-            </Card>
+              <Select value={sort} onValueChange={setSort}>
+                <SelectTrigger className="w-[176px] shrink-0" aria-label="Sort documents">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SORT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
 
-            {error && <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-            {loading && !data && <SkeletonRows />}
-            {!loading && !error && data?.results?.length === 0 && (
-              <Card className="flex flex-col items-center py-16 text-center">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              {activeFilters > 0 && <span className="text-xs text-muted-foreground">Filtered by</span>}
+              {debouncedQuery && <AppliedChip label={`“${debouncedQuery}”`} onRemove={() => setQuery('')} />}
+              {selectedCategories.map(name => (
+                <AppliedChip key={name} label={name} onRemove={() => toggleCategory(name)} />
+              ))}
+              {recent && (
+                <AppliedChip
+                  label={RECENT_OPTIONS.find(o => o.value === recent)?.label || recent}
+                  onRemove={() => setRecent('')}
+                />
+              )}
+              {yearRangeLabel && <AppliedChip label={yearRangeLabel} onRemove={clearYearRange} />}
+              {saved === 'true' && <AppliedChip label="Saved by me" onRemove={() => setSaved('')} />}
+              {hasSummary === 'true' && <AppliedChip label="Has summary" onRemove={() => setHasSummary('')} />}
+              {activeFilters > 0 && (
+                <button type="button" onClick={clearFilters} className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+                  Clear
+                </button>
+              )}
+              <span className="ml-auto text-xs text-muted-foreground">
+                <b className="font-mono font-semibold text-foreground">{count.toLocaleString()}</b> results
+              </span>
+            </div>
+
+            {error && (
+              <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
+            )}
+            {loading && !shown && <SkeletonRows />}
+
+            {!loading && !error && shown === 0 && (
+              <div className="flex flex-col items-center rounded-xl border bg-card py-16 text-center">
                 <FileText className="h-8 w-8 text-muted-foreground" />
-                <h2 className="mt-4 text-lg font-semibold">No documents matched</h2>
+                <h2 className="mt-4 font-display text-lg">No documents matched</h2>
                 <p className="mt-1 text-sm text-muted-foreground">Try a broader search term, clear a range, or reset the filters.</p>
                 <Button variant="outline" className="mt-4" onClick={clearFilters}><RotateCcw className="h-4 w-4" />Clear filters</Button>
-              </Card>
+              </div>
             )}
-            {data?.results?.length > 0 && (
+
+            {shown > 0 && (
               <>
-                <div className="space-y-3">
-                  {data.results.map(doc => <DocumentRow key={doc.id} doc={doc} onSaveToggle={toggleSave} />)}
+                <div className="hidden gap-3.5 px-4 pb-2 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_128px_96px_110px]">
+                  <div>Document</div>
+                  <div>Category</div>
+                  <div>Published</div>
+                  <div className="text-right">Actions</div>
                 </div>
-                <Pagination page={page} totalPages={data.total_pages} onChange={setPage} />
+                <div className={cn('overflow-hidden rounded-xl border bg-card', loading && 'opacity-70')}>
+                  {data.results.map(doc => (
+                    <DocumentRow
+                      key={doc.id}
+                      doc={doc}
+                      query={debouncedQuery}
+                      selectedCategories={selectedCategories}
+                      saving={savingIds.has(doc.id)}
+                      onSaveToggle={toggleSave}
+                    />
+                  ))}
+                </div>
+
+                {user && activeFilters > 0 && (
+                  <div className="mt-4 flex flex-col gap-3 rounded-xl bg-accent px-[18px] py-4 sm:flex-row sm:items-center">
+                    <BrandMark size="md" className="shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13.5px] font-medium text-accent-foreground">
+                        Ask about these {count.toLocaleString()} documents
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">“{exampleQuestion}”</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                      onClick={() => navigate('/chat', { state: { prompt: exampleQuestion } })}
+                    >
+                      Open in chat →
+                    </Button>
+                  </div>
+                )}
+
+                <div className="mt-[18px] flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-mono text-xs text-muted-foreground">
+                    Showing {rangeFrom.toLocaleString()}–{rangeTo.toLocaleString()} of {count.toLocaleString()}
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}
+                      aria-label="Previous page"
+                      className="grid h-8 min-w-8 place-items-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    {pageWindow(page, totalPages).map(p => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPage(p)}
+                        aria-label={`Page ${p}`}
+                        aria-current={p === page ? 'page' : undefined}
+                        className={cn(
+                          'grid h-8 min-w-8 place-items-center rounded-lg border px-1 text-[13px] font-medium transition-colors',
+                          p === page
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                        )}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage(page + 1)}
+                      aria-label="Next page"
+                      className="grid h-8 min-w-8 place-items-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
               </>
             )}
           </section>

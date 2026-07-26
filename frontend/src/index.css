@@ -3,81 +3,87 @@
 @tailwind utilities;
 
 /*
-  Editorial-minimal token system for Birr AI.
+  "Ledger Copper" token system for Birr AI.
   Robi design rules: low-saturation colours, no pure #000/#fff (halation),
   desaturated/lightened accents in dark mode, 4px spacing, concentric radii,
   borders over shadows in dark mode.
 
-  Base: neutral stone. Accent: one restrained desaturated teal.
+  Base: warm parchment/stone neutrals. Primary: archival copper.
+  Third colour: verdigris (oxidized copper) for saves/success moments —
+  the natural companion of copper, not a competing accent.
 */
 
 @layer base {
   :root {
-    --background: 60 9% 98%;
-    --foreground: 200 12% 12%;
+    --background: 36 50% 96%;
+    --foreground: 24 30% 13%;
 
-    --card: 0 0% 100%;
-    --card-foreground: 200 12% 12%;
+    --card: 43 100% 99%;
+    --card-foreground: 24 30% 13%;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 200 12% 12%;
+    --popover: 43 100% 99%;
+    --popover-foreground: 24 30% 13%;
 
-    --primary: 172 42% 30%;
-    --primary-foreground: 60 9% 98%;
+    --primary: 19 61% 43%;
+    --primary-foreground: 30 100% 97%;
 
-    --secondary: 60 5% 94%;
-    --secondary-foreground: 200 12% 16%;
+    --secondary: 36 37% 91%;
+    --secondary-foreground: 24 30% 16%;
 
-    --muted: 60 5% 95%;
-    --muted-foreground: 200 6% 42%;
+    --muted: 36 37% 92%;
+    --muted-foreground: 27 13% 48%;
 
-    --accent: 172 30% 92%;
-    --accent-foreground: 172 50% 22%;
+    --accent: 22 48% 89%;
+    --accent-foreground: 19 61% 33%;
 
     --destructive: 6 55% 46%;
-    --destructive-foreground: 60 9% 98%;
+    --destructive-foreground: 30 100% 97%;
 
-    --success: 152 38% 34%;
-    --success-foreground: 60 9% 98%;
+    --verdigris: 168 39% 36%;
+    --verdigris-foreground: 160 40% 97%;
+    --success: 168 39% 36%;
+    --success-foreground: 160 40% 97%;
 
-    --border: 50 8% 89%;
-    --input: 50 8% 87%;
-    --ring: 172 42% 30%;
+    --border: 36 35% 86%;
+    --input: 36 35% 84%;
+    --ring: 19 61% 43%;
 
     --radius: 0.625rem;
   }
 
   .dark {
-    --background: 200 14% 7%;
-    --foreground: 60 9% 96%;
+    --background: 23 19% 8%;
+    --foreground: 33 33% 89%;
 
-    --card: 200 13% 10%;
-    --card-foreground: 60 9% 96%;
+    --card: 24 20% 11%;
+    --card-foreground: 33 33% 89%;
 
-    --popover: 200 13% 10%;
-    --popover-foreground: 60 9% 96%;
+    --popover: 24 20% 11%;
+    --popover-foreground: 33 33% 89%;
 
-    --primary: 170 38% 60%;
-    --primary-foreground: 200 18% 9%;
+    --primary: 19 59% 57%;
+    --primary-foreground: 22 65% 8%;
 
-    --secondary: 200 10% 16%;
-    --secondary-foreground: 60 9% 92%;
+    --secondary: 25 17% 15%;
+    --secondary-foreground: 33 33% 85%;
 
-    --muted: 200 10% 15%;
-    --muted-foreground: 200 8% 62%;
+    --muted: 25 17% 14%;
+    --muted-foreground: 30 12% 60%;
 
-    --accent: 172 24% 18%;
-    --accent-foreground: 170 45% 78%;
+    --accent: 21 25% 19%;
+    --accent-foreground: 21 60% 72%;
 
     --destructive: 6 50% 60%;
-    --destructive-foreground: 200 18% 9%;
+    --destructive-foreground: 22 65% 8%;
 
-    --success: 152 36% 60%;
-    --success-foreground: 200 18% 9%;
+    --verdigris: 165 32% 56%;
+    --verdigris-foreground: 168 45% 8%;
+    --success: 165 32% 56%;
+    --success-foreground: 168 45% 8%;
 
-    --border: 200 10% 18%;
-    --input: 200 10% 20%;
-    --ring: 170 38% 60%;
+    --border: 26 17% 19%;
+    --input: 26 17% 21%;
+    --ring: 19 59% 57%;
   }
 }
 
@@ -91,9 +97,10 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Display treatment: one type family (DM Sans) across the app, no serif. */
+  /* Display treatment: Space Grotesk for headings, DM Sans for body. */
   .font-display {
-    @apply font-sans font-semibold;
+    font-family: 'Space Grotesk', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+    @apply font-semibold tracking-tight;
   }
 
   ::selection {
@@ -136,6 +143,87 @@
     );
     animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
+
+  /* Tabular mono digits for animated counters — width never jitters. */
+  .stat-digits {
+    @apply font-mono;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+  Film grain — full-page archival paper texture (SVG feTurbulence, no assets).
+  multiply darkens on parchment; screen lightens on dark stone.
+*/
+.grain::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 182px;
+  mix-blend-mode: multiply;
+}
+.dark .grain::after {
+  mix-blend-mode: screen;
+  opacity: 0.04;
+}
+
+/* Hero background layers — boosted visibility per design review. */
+.hero-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -12%, hsl(var(--primary) / 0.16), transparent 65%),
+    radial-gradient(ellipse 40% 30% at 82% 8%, hsl(var(--verdigris) / 0.10), transparent 70%);
+}
+.dark .hero-glow {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -12%, hsl(var(--primary) / 0.22), transparent 62%),
+    radial-gradient(ellipse 40% 30% at 82% 8%, hsl(var(--verdigris) / 0.12), transparent 70%);
+}
+
+.bg-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(hsl(var(--foreground) / 0.22) 1px, transparent 1px);
+  background-size: 20px 20px;
+  -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 36%, #000 40%, transparent 100%);
+  mask-image: radial-gradient(ellipse 68% 58% at 50% 36%, #000 40%, transparent 100%);
+}
+.dark .bg-dots {
+  background-image: radial-gradient(hsl(var(--foreground) / 0.26) 1px, transparent 1px);
+}
+
+/* Ruled ledger lines for header bands (documents / detail). */
+.bg-ledger {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(to bottom, hsl(var(--border)) 1px, transparent 1px);
+  background-size: 100% 32px;
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent 88%);
+  mask-image: linear-gradient(to bottom, #000, transparent 88%);
+  opacity: 0.55;
+}
+
+/* Blinking caret used by the landing autotype demo. */
+.type-caret::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 0.9em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: currentColor;
+  animation: caret-blink 1s step-end infinite;
+}
+@keyframes caret-blink {
+  50% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

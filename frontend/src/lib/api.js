@@ -209,10 +209,15 @@ export const api = {
   },
   messages: {
     list: (sessionId) => request(`/api/sessions/${sessionId}/messages/`),
-    ask: (sessionId, content, onToken) =>
+    // documentIds (optional) scopes the question to specific documents — used
+    // by the document-detail "ask about this document" flow.
+    ask: (sessionId, content, onToken, { documentIds } = {}) =>
       streamRequest(`/api/sessions/${sessionId}/messages/ask/`, {
         method: 'POST',
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({
+          content,
+          ...(documentIds?.length ? { document_ids: documentIds } : {}),
+        }),
       }, payload => {
         if (payload.token) onToken?.(payload.token)
       }),

@@ -1,5 +1,5 @@
-import { Link, NavLink } from 'react-router-dom'
-import { Bot, FileText, Menu, UserCircle } from 'lucide-react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { LogOut, Menu, UserCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,46 +9,101 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useAuth } from '../hooks/useAuth'
 import BrandLockup from './brand/BrandLockup'
 import ThemeToggle from './ThemeToggle'
 
 const NAV_ITEMS = [
-  { to: '/chat', label: 'Chat', icon: Bot },
-  { to: '/documents', label: 'Documents', icon: FileText },
-  { to: '/account', label: 'Account', icon: UserCircle },
+  { to: '/chat', label: 'Chat' },
+  { to: '/documents', label: 'Documents' },
 ]
 
-function deskClass({ isActive }) {
+// DM Mono uppercase destinations with an accent underline on the active route —
+// the one navbar used on every page so the chrome never shifts between surfaces.
+function destClass({ isActive }) {
   return cn(
-    'inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors',
+    'inline-flex h-14 items-center border-b-2 px-1 font-mono text-[11.5px] font-medium uppercase tracking-[0.12em] transition-colors',
     isActive
-      ? 'bg-secondary text-foreground'
-      : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+      ? 'border-primary text-primary'
+      : 'border-transparent text-muted-foreground hover:text-foreground'
+  )
+}
+
+function UserMenu({ user }) {
+  const { signOut } = useAuth()
+  const navigate = useNavigate()
+  const initials = (user.user_metadata?.full_name || user.email || '?')
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('')
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          className="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent font-sans text-[11px] font-semibold text-accent-foreground transition-transform hover:scale-105"
+          aria-label="Account menu"
+        >
+          {initials}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <div className="px-2 py-1.5">
+          <p className="truncate text-sm font-medium">{user.user_metadata?.full_name || 'Account'}</p>
+          <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/account" className="cursor-pointer gap-2">
+            <UserCircle className="h-4 w-4" />
+            Account settings
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+          onSelect={async () => {
+            await signOut()
+            navigate('/')
+          }}
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
 export function AppNav({ user, className }) {
-  // Signed-in visitors get the full workspace nav; signed-out visitors (who can
-  // now reach the public document pages) get the same sign-in nav as the
-  // landing page, so the two surfaces stay consistent.
-  if (!user) {
-    return (
-      <div className={cn('flex shrink-0 items-center gap-1', className)}>
-        <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary navigation">
-          <Button variant="ghost" asChild>
-            <NavLink to="/documents">Documents</NavLink>
-          </Button>
-          <Button variant="ghost" asChild>
-            <Link to="/auth">Sign in</Link>
-          </Button>
-          <Button asChild>
-            <Link to="/auth">Open workspace</Link>
-          </Button>
-          <ThemeToggle className="ml-1" />
-        </nav>
+  return (
+    <div className={cn('flex shrink-0 items-center gap-3', className)}>
+      <nav className="hidden items-center gap-5 sm:flex" aria-label="Primary navigation">
+        {NAV_ITEMS.map(({ to, label }) => (
+          <NavLink key={to} to={to} className={destClass}>
+            {label}
+          </NavLink>
+        ))}
+      </nav>
 
-        <div className="flex items-center gap-1 sm:hidden">
-          <ThemeToggle />
+      <div className="flex items-center gap-1">
+        <ThemeToggle />
+        {user ? (
+          <UserMenu user={user} />
+        ) : (
+          <div className="hidden items-center gap-2 sm:flex">
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/auth">Sign in</Link>
+            </Button>
+            <Button size="sm" asChild>
+              <Link to="/auth">Get started</Link>
+            </Button>
+          </div>
+        )}
+
+        <div className="sm:hidden">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="icon" aria-label="Open navigation">
@@ -56,48 +111,22 @@ export function AppNav({ user, className }) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem asChild><NavLink to="/documents" className="cursor-pointer">Documents</NavLink></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/auth" className="cursor-pointer">Sign in</Link></DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild><Link to="/auth" className="cursor-pointer">Open workspace</Link></DropdownMenuItem>
+              {NAV_ITEMS.map(({ to, label }) => (
+                <DropdownMenuItem key={to} asChild>
+                  <NavLink to={to} className="cursor-pointer">{label}</NavLink>
+                </DropdownMenuItem>
+              ))}
+              {!user && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link to="/auth" className="cursor-pointer">Sign in</Link>
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className={cn('flex shrink-0 items-center gap-1', className)}>
-      <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
-        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} className={deskClass}>
-            <Icon className="h-4 w-4" />
-            {label}
-          </NavLink>
-        ))}
-        <ThemeToggle className="ml-1" />
-      </nav>
-
-      <div className="flex items-center gap-1 lg:hidden">
-        <ThemeToggle />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" aria-label="Open navigation">
-              <Menu className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-              <DropdownMenuItem key={to} asChild>
-                <NavLink to={to} className="cursor-pointer gap-2">
-                  <Icon className="h-4 w-4" />
-                  {label}
-                </NavLink>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
     </div>
   )
@@ -105,9 +134,9 @@ export function AppNav({ user, className }) {
 
 export default function AppTopbar({ user }) {
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-      <div className="flex h-14 items-center justify-between gap-4 px-4">
-        <BrandLockup size="md" to="/" className="min-w-0" />
+    <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
+      <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
+        <BrandLockup size="sm" to="/" className="min-w-0" />
         <AppNav user={user} />
       </div>
     </header>

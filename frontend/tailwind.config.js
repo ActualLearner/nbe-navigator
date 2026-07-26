@@ -12,6 +12,7 @@ export default {
       fontFamily: {
         sans: ['DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['DM Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        display: ['Space Grotesk', 'DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       colors: {
         border: 'hsl(var(--border))',
@@ -50,6 +51,10 @@ export default {
         success: {
           DEFAULT: 'hsl(var(--success))',
           foreground: 'hsl(var(--success-foreground))',
+        },
+        verdigris: {
+          DEFAULT: 'hsl(var(--verdigris))',
+          foreground: 'hsl(var(--verdigris-foreground))',
         },
       },
       borderRadius: {

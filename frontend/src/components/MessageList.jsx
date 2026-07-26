@@ -1,16 +1,9 @@
-import { Check, Copy, ExternalLink, FileText, Library, Link as LinkIcon, PanelRightOpen, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Copy, ExternalLink, FileText, Library, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
 import BrandMark from './brand/BrandMark'
 
 export default function MessageList({ messages, loading, sending, onDeleteMessage }) {
@@ -41,9 +34,11 @@ export default function MessageList({ messages, loading, sending, onDeleteMessag
 function Message({ message, onDelete }) {
   const isHuman = message.role === 'human'
   const [copied, setCopied] = useState(false)
-  const [sourcesOpen, setSourcesOpen] = useState(false)
-  const urls = message.source_urls || []
   const documents = (!isHuman && Array.isArray(message.documents) ? message.documents : []).filter((d) => d && d.id)
+  // Documents shown as answer rows already carry their official link — don't
+  // repeat them in the grounding-sources footer (two species, no overlap).
+  const documentUrls = new Set(documents.map((d) => d.source_url).filter(Boolean))
+  const urls = (message.source_urls || []).filter((url) => !documentUrls.has(url))
 
   async function copyMessage() {
     await navigator.clipboard.writeText(message.content || '')
@@ -52,7 +47,7 @@ function Message({ message, onDelete }) {
   }
 
   return (
-    <div className={cn('flex items-start gap-3', isHuman && 'justify-end')}>
+    <div className={cn('group flex items-start gap-3', isHuman && 'justify-end')}>
       {!isHuman && <BrandMark size="sm" className="mt-0.5" />}
       <div className={cn('flex min-w-0 flex-col gap-2', isHuman ? 'items-end' : 'items-start')}>
         <div
@@ -70,24 +65,22 @@ function Message({ message, onDelete }) {
           ) : message.streaming && !message.content ? (
             <TypingDots />
           ) : (
-            <AiContent content={message.content || ''} />
+            <>
+              <AiContent content={message.content || ''} />
+              {message.streaming && <span className="type-caret text-primary" aria-hidden="true" />}
+            </>
           )}
         </div>
 
         {!message.streaming && documents.length > 0 && <MatchedDocuments documents={documents} />}
+        {!message.streaming && !isHuman && urls.length > 0 && <SourcesFooter urls={urls} />}
 
         {!message.streaming && (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs text-muted-foreground" onClick={copyMessage}>
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Copied' : 'Copy'}
             </Button>
-            {!isHuman && urls.length > 0 && (
-              <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs text-muted-foreground" onClick={() => setSourcesOpen(true)}>
-                <PanelRightOpen className="h-3.5 w-3.5" /> Sources
-                <span className="rounded bg-secondary px-1 font-mono text-[10px]">{urls.length}</span>
-              </Button>
-            )}
             <Button
               variant="ghost"
               size="sm"
@@ -99,48 +92,46 @@ function Message({ message, onDelete }) {
           </div>
         )}
       </div>
-
-      {!isHuman && (
-        <SourceDrawer urls={urls} open={sourcesOpen} onOpenChange={setSourcesOpen} />
-      )}
     </div>
   )
 }
 
+// Species 2: documents that ARE the answer — index-styled rows, deep-linking
+// into the in-app detail pages, with the official file one hop away.
 function MatchedDocuments({ documents }) {
   return (
-    <section className="w-full max-w-[min(36rem,100%)] overflow-hidden rounded-lg border bg-muted/30" aria-label="Matching documents">
-      <header className="flex items-center justify-between border-b px-3 py-2">
-        <span className="inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <section className="w-full max-w-[min(36rem,100%)] overflow-hidden rounded-lg border bg-card" aria-label="Matching documents">
+      <header className="flex items-center justify-between border-b bg-muted/40 px-3 py-2">
+        <span className="inline-flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
           <Library className="h-3.5 w-3.5" /> Matching documents
         </span>
         <span className="rounded bg-secondary px-1.5 font-mono text-[10px] text-muted-foreground">{documents.length}</span>
       </header>
       <div className="divide-y">
-        {documents.map((doc, index) => (
-          <div key={doc.id} className="flex items-center gap-3 px-3 py-2.5">
-            <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-accent font-mono text-[11px] text-accent-foreground">
-              {index + 1}
-            </span>
+        {documents.map((doc) => (
+          <div key={doc.id} className="flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-secondary/40">
+            {doc.category && (
+              <span className="shrink-0 rounded bg-accent px-1.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wide text-accent-foreground">
+                {doc.category}
+              </span>
+            )}
             <span className="min-w-0 flex-1">
-              <Link to={`/documents/${doc.id}`} title={doc.title} className="block truncate text-[13px] font-semibold hover:underline">
+              <Link to={`/documents/${doc.id}`} title={doc.title} className="block truncate text-[13px] font-medium hover:text-primary">
                 {doc.title || 'Untitled document'}
               </Link>
-              <span className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                {doc.category && <span>{doc.category}</span>}
-                {doc.category && doc.publication_date && <span className="h-0.5 w-0.5 rounded-full bg-muted-foreground" />}
-                {doc.publication_date && <span>{doc.publication_date}</span>}
-              </span>
             </span>
+            {doc.publication_date && (
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{doc.publication_date}</span>
+            )}
             {doc.source_url && (
               <a
                 href={doc.source_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-primary"
                 aria-label={`Open official file for ${doc.title || 'document'}`}
               >
-                <FileText className="h-4 w-4" />
+                <FileText className="h-3.5 w-3.5" />
               </a>
             )}
           </div>
@@ -153,45 +144,67 @@ function MatchedDocuments({ documents }) {
 function sourceHost(url) {
   try { return new URL(url).hostname.replace('www.', '') } catch { return url }
 }
-function sourcePath(url) {
+function sourceName(url) {
   try {
-    const parsed = new URL(url)
-    return `${parsed.pathname}${parsed.search}` || parsed.hostname
+    const segments = new URL(url).pathname.split('/').filter(Boolean)
+    const last = decodeURIComponent(segments[segments.length - 1] || '')
+    return last || sourceHost(url)
   } catch { return url }
 }
 
-function SourceDrawer({ urls, open, onOpenChange }) {
+// Species 1: grounding sources — compact numbered chips that expand in place
+// to reveal full names and complete URLs.
+function SourcesFooter({ urls }) {
+  const [expanded, setExpanded] = useState(false)
+
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full max-w-md">
-        <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
-            <LinkIcon className="h-4 w-4" /> Sources
-          </SheetTitle>
-          <SheetDescription>
-            {urls.length} official {urls.length === 1 ? 'link' : 'links'} used in this answer.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="mt-5 grid gap-2">
+    <div className="w-full max-w-[min(36rem,100%)] border-t pt-2">
+      <button
+        onClick={() => setExpanded((prev) => !prev)}
+        className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground"
+        aria-expanded={expanded}
+      >
+        Sources · {urls.length}
+        <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} />
+      </button>
+
+      {expanded ? (
+        <div className="grid gap-1.5">
           {urls.map((url, index) => (
             <a
               key={`${url}-${index}`}
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-md border bg-muted/30 p-3 transition-colors hover:bg-accent/40"
+              className="grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-md border bg-card px-2.5 py-2 transition-colors hover:border-primary/50"
             >
-              <span className="grid h-6 w-6 place-items-center rounded bg-accent font-mono text-[11px] text-accent-foreground">{index + 1}</span>
+              <span className="grid h-5 w-5 place-items-center rounded bg-accent font-mono text-[10px] text-accent-foreground">{index + 1}</span>
               <span className="min-w-0">
-                <span className="block text-sm font-medium">{sourceHost(url)}</span>
-                <span className="block truncate font-mono text-[11px] text-muted-foreground">{sourcePath(url)}</span>
+                <span className="block truncate text-xs font-medium">{sourceName(url)}</span>
+                <span className="block break-all font-mono text-[10px] leading-relaxed text-muted-foreground">{url}</span>
               </span>
-              <ExternalLink className="h-4 w-4 text-muted-foreground" />
+              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
             </a>
           ))}
         </div>
-      </SheetContent>
-    </Sheet>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {urls.map((url, index) => (
+            <a
+              key={`${url}-${index}`}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={url}
+              className="inline-flex max-w-[240px] items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+            >
+              <span className="font-medium text-primary">{index + 1}</span>
+              <span className="truncate">{sourceName(url)}</span>
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
