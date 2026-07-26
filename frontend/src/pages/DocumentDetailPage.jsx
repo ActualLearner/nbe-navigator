@@ -225,11 +225,6 @@ export default function DocumentDetailPage() {
                 )}
                 <Badge variant="outline" className="font-mono font-normal uppercase">{doc.file_type || 'file'}</Badge>
                 <Badge variant="outline" className="font-mono font-normal uppercase">{formatDate(doc.publication_date)}</Badge>
-                {doc.saved_by_current_user && (
-                  <Badge className="gap-1 bg-verdigris font-mono font-medium uppercase tracking-wide text-verdigris-foreground hover:bg-verdigris">
-                    <Heart className="h-3 w-3 fill-current" />Saved
-                  </Badge>
-                )}
               </div>
 
               <h1 className="mt-3 max-w-3xl font-display text-2xl leading-tight sm:text-3xl">{title}</h1>
@@ -254,10 +249,14 @@ export default function DocumentDetailPage() {
                   variant="outline"
                   onClick={toggleSave}
                   disabled={saving}
-                  className={cn(doc.saved_by_current_user && 'border-verdigris/50 text-verdigris hover:text-verdigris')}
+                  aria-pressed={Boolean(doc.saved_by_current_user)}
+                  className={cn(
+                    'min-w-[92px]', // 'Save' ↔ 'Saved' must not resize the row
+                    doc.saved_by_current_user && 'border-verdigris/50 text-verdigris hover:text-verdigris'
+                  )}
                 >
                   <Heart className={cn('h-4 w-4', doc.saved_by_current_user && 'fill-current')} />
-                  {saving ? 'Updating…' : doc.saved_by_current_user ? 'Saved' : 'Save'}
+                  {doc.saved_by_current_user ? 'Saved' : 'Save'}
                 </Button>
                 <Button variant="ghost" onClick={copyLink}>
                   <Copy className="h-4 w-4" />Copy link
@@ -283,7 +282,7 @@ export default function DocumentDetailPage() {
                   </TabsList>
 
                   <TabsContent value="summary" className="mt-4">
-                    <Card>
+                    <Card className="min-h-[180px]">
                       <CardContent className="pt-6">
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <h2 className="font-display text-lg">Summary</h2>
@@ -305,7 +304,7 @@ export default function DocumentDetailPage() {
                   </TabsContent>
 
                   <TabsContent value="text" className="mt-4">
-                    <Card>
+                    <Card className="min-h-[180px]">
                       <CardContent className="pt-6">
                         {markdownLoading && (
                           <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">

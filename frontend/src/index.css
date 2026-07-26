@@ -92,6 +92,11 @@
     @apply border-border;
   }
 
+  html {
+    /* Reserve the scrollbar lane so route/content changes never shift the page. */
+    scrollbar-gutter: stable;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
     text-rendering: optimizeLegibility;
