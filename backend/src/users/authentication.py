@@ -12,12 +12,20 @@ logger = logging.getLogger("users.authentication")
 
 _jwks_client: PyJWKClient | None = None
 
+# Sentinel distinguishing "the JWKS path definitively rejected this token"
+# (expired, bad signature, wrong audience…) from "JWKS could not judge it"
+# (no matching key / JWKS unreachable). Only the latter may fall back to the
+# Supabase Auth API — otherwise every garbage or expired token triggers an
+# outbound HTTP call, which is both a request-amplification vector and a
+# worker-thread hog.
+_REJECTED = object()
+
 
 def _get_jwks_client() -> PyJWKClient:
     global _jwks_client
     if _jwks_client is None:
         jwks_url = settings.SUPABASE_URL.rstrip("/") + "/auth/v1/.well-known/jwks.json"
-        _jwks_client = PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
+        _jwks_client = PyJWKClient(jwks_url, cache_keys=True, lifespan=300, timeout=5)
     return _jwks_client
 
 
@@ -35,7 +43,14 @@ def _email_from_user_payload(payload: dict[str, Any]) -> str:
     )
 
 
-def _decode_token_with_jwks(token: str) -> dict | None:
+def _decode_token_with_jwks(token: str) -> dict | object | None:
+    """Verify a token against Supabase's JWKS.
+
+    Returns the claims dict on success, ``None`` when JWKS could not judge the
+    token (no matching key / endpoint unavailable — the shared-secret legacy
+    case), or ``_REJECTED`` when the token was cryptographically examined and
+    definitively refused.
+    """
     if not settings.SUPABASE_URL:
         return None
 
@@ -47,19 +62,23 @@ def _decode_token_with_jwks(token: str) -> dict | None:
             signing_key.key,
             algorithms=["ES256", "RS256"],
             audience="authenticated",
-            options={"require": ["sub", "exp", "aud"]},
+            issuer=settings.SUPABASE_URL.rstrip("/") + "/auth/v1",
+            options={"require": ["sub", "exp", "aud", "iss"]},
         )
     except jwt.PyJWKClientError as exc:
         logger.info("Supabase JWKS verification unavailable: %s", exc)
+        return None
     except jwt.ExpiredSignatureError:
         logger.warning("JWT rejected: token has expired")
     except jwt.InvalidAudienceError:
         logger.warning("JWT rejected: invalid audience claim")
+    except jwt.InvalidIssuerError:
+        logger.warning("JWT rejected: invalid issuer claim")
     except jwt.MissingRequiredClaimError as exc:
         logger.warning("JWT rejected: missing required claim — %s", exc)
     except jwt.InvalidTokenError as exc:
         logger.warning("JWT rejected by JWKS: %s", type(exc).__name__)
-    return None
+    return _REJECTED
 
 
 def _decode_token_with_supabase_auth(token: str) -> dict | None:
@@ -107,7 +126,14 @@ def _decode_token_with_supabase_auth(token: str) -> dict | None:
 
 
 def _decode_token(token: str) -> dict | None:
-    return _decode_token_with_jwks(token) or _decode_token_with_supabase_auth(token)
+    decoded = _decode_token_with_jwks(token)
+    if decoded is _REJECTED:
+        # Definitive cryptographic rejection — do NOT consult Supabase Auth,
+        # which would turn every bad token into an outbound HTTP request.
+        return None
+    if decoded is not None:
+        return decoded
+    return _decode_token_with_supabase_auth(token)
 
 
 class SupabaseJWTAuthentication(authentication.BaseAuthentication):

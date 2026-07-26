@@ -31,8 +31,27 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get("THROTTLE_ANON", "60/min"),
+        "user": os.environ.get("THROTTLE_USER", "120/min"),
+        # The chat endpoint drives paid LLM calls — keep it much tighter.
+        "chat": os.environ.get("THROTTLE_CHAT", "10/min"),
+    },
     "EXCEPTION_HANDLER": "config.exceptions.readable_exception_handler",
 }
+
+# The throttle cache (LocMem) outlives per-test database resets, so real rates
+# would make the suite order-dependent. Effectively disable them under test.
+if "test" in sys.argv:
+    REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
+        "anon": "10000/min",
+        "user": "10000/min",
+        "chat": "10000/min",
+    }
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -106,6 +125,25 @@ CORS_ALLOW_CREDENTIALS = True
 
 # Sync endpoint secret for protected manual ETL triggers.
 SYNC_SECRET = os.environ.get("SYNC_SECRET", "")
+
+# Transport security. The app runs behind a TLS-terminating proxy (Render), so
+# trust its forwarded-proto header and force HTTPS for everything — the Bearer
+# API is header-authenticated, but /admin/ uses session cookies. Skipped under
+# the test runner (CI runs DEBUG=False), where the test client speaks http.
+if not DEBUG and "test" not in sys.argv:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "3600"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+
+CSRF_TRUSTED_ORIGINS = [
+    origin
+    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

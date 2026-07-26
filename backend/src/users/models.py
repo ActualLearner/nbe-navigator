@@ -11,8 +11,10 @@ name, and auth metadata.
 """
 
 import uuid
+from datetime import timedelta
 
 from django.db import models
+from django.utils import timezone
 
 
 class User(models.Model):
@@ -63,9 +65,23 @@ class User(models.Model):
             defaults={"email": email},
         )
 
-        # Keep the cached email fresh if it changed in Supabase.
-        if not created and email and user.email != email:
+        if created:
+            return user
+
+        # Keep the cached email fresh if it changed in Supabase, and touch
+        # last_seen_at at most once per hour so the admin's activity ordering
+        # is meaningful without a write on every request.
+        email_changed = bool(email) and user.email != email
+        seen_stale = user.last_seen_at < timezone.now() - timedelta(hours=1)
+        if email_changed:
             user.email = email
-            user.save(update_fields=["email", "last_seen_at"])
+        if email_changed or seen_stale:
+            # last_seen_at is auto_now — including it in update_fields is what
+            # makes the save refresh it.
+            user.save(
+                update_fields=(
+                    ["email", "last_seen_at"] if email_changed else ["last_seen_at"]
+                )
+            )
 
         return user
