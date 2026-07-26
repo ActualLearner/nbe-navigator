@@ -11,6 +11,7 @@ import Guilloche from '../components/brand/Guilloche'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { allDocuments, getDocumentById, documentDescription } from '../data/documents'
+import { formatPublicationLabel, urlWithoutProtocol } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -19,23 +20,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-function formatDate(value) {
-  if (!value) return 'Unknown'
-  const [year, month] = String(value).split('-')
-  if (!month) return year
-  return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-}
-
 function formatTimestamp(value) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
   return date.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })
-}
-
-function shortUrl(url) {
-  if (!url) return '—'
-  return url.replace(/^https?:\/\/(www\.)?/, '')
 }
 
 const SUGGESTED_QUESTIONS = [
@@ -224,7 +213,7 @@ export default function DocumentDetailPage() {
                   <Badge className="font-mono font-medium uppercase tracking-wide">{doc.category}</Badge>
                 )}
                 <Badge variant="outline" className="font-mono font-normal uppercase">{doc.file_type || 'file'}</Badge>
-                <Badge variant="outline" className="font-mono font-normal uppercase">{formatDate(doc.publication_date)}</Badge>
+                <Badge variant="outline" className="font-mono font-normal uppercase">{formatPublicationLabel(doc.publication_date, { style: 'long' })}</Badge>
               </div>
 
               <h1 className="mt-3 max-w-3xl font-display text-2xl leading-tight sm:text-3xl">{title}</h1>
@@ -264,10 +253,10 @@ export default function DocumentDetailPage() {
               </div>
 
               <dl className="mt-6 grid max-w-[860px] grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border min-[880px]:grid-cols-4">
-                <MetaCell label="Published" value={formatDate(doc.publication_date)} />
+                <MetaCell label="Published" value={formatPublicationLabel(doc.publication_date, { style: 'long' })} />
                 <MetaCell label="Category" value={doc.category || 'Uncategorized'} />
                 <MetaCell label="First indexed" value={formatTimestamp(doc.created_at)} />
-                <MetaCell label="Source" value={shortUrl(doc.source_url)} mono />
+                <MetaCell label="Source" value={urlWithoutProtocol(doc.source_url)} mono />
               </dl>
             </div>
           </section>
@@ -372,7 +361,7 @@ export default function DocumentDetailPage() {
                   <Guilloche className="-right-20 -top-20 h-56 w-56 opacity-[0.14] dark:opacity-[0.18]" />
                   <CardContent className="relative z-10 pt-5">
                     <h3 className="font-display text-sm text-primary">Official source</h3>
-                    <p className="mt-1.5 break-all font-mono text-xs text-muted-foreground">{shortUrl(doc.source_url)}</p>
+                    <p className="mt-1.5 break-all font-mono text-xs text-muted-foreground">{urlWithoutProtocol(doc.source_url)}</p>
                     <Button
                       asChild
                       className="mt-4 w-full transition-transform hover:scale-[1.02] active:scale-[0.98]"
@@ -400,7 +389,7 @@ export default function DocumentDetailPage() {
                           >
                             {item.title}
                             <span className="mt-1 block font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                              {[item.category, formatDate(item.publication_date)].filter(Boolean).join(' · ')}
+                              {[item.category, formatPublicationLabel(item.publication_date, { style: 'long' })].filter(Boolean).join(' · ')}
                             </span>
                           </Link>
                         ))}

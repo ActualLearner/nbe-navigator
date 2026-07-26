@@ -11,6 +11,7 @@ import BrandMark from '../components/brand/BrandMark'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { allDocuments } from '../data/documents'
+import { escapeRegExp, formatPublicationLabel, urlHost } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -63,18 +64,6 @@ function useDebounce(value, delay) {
   return debounced
 }
 
-function formatDate(value, fallbackYear) {
-  if (!value) return fallbackYear ? String(fallbackYear) : 'Unknown'
-  const [year, month] = String(value).split('-')
-  if (!month) return year
-  return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
-}
-function host(url, fallback = 'nbe.gov.et') {
-  try { return new URL(url).hostname.replace('www.', '') } catch { return fallback }
-}
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 // Query-term highlighting: split on a single capture group so odd indices are
 // the matched terms.
@@ -186,7 +175,7 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
           )}
           <span>PDF</span>
           <span aria-hidden="true">·</span>
-          <span>{doc.source_host || host(doc.source_url)}</span>
+          <span>{doc.source_host || urlHost(doc.source_url)}</span>
         </div>
       </div>
       <div className="min-w-0">
@@ -205,7 +194,7 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
         )}
       </div>
       <div className="font-mono text-xs text-muted-foreground">
-        {formatDate(doc.publication_date, doc.upload_year)}
+        {formatPublicationLabel(doc.publication_date, { fallbackYear: doc.upload_year })}
       </div>
       <div className="flex items-center gap-1.5 md:justify-end">
         <button

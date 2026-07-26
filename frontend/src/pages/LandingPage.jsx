@@ -7,6 +7,7 @@ import Guilloche from '../components/brand/Guilloche'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { useCountUp, useScramble } from '../hooks/useAnimatedNumber'
+import { corpusStats, formatPublicationDate, recentDocuments } from '../data/documents'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -240,16 +241,17 @@ function DemoFrame() {
 /* ---------- Corpus facts wall ---------- */
 
 function FactsWall() {
-  const docsRef = useScramble('1,247')
-  const directivesRef = useCountUp(207, { delay: 120 })
-  const yearsRef = useCountUp(32, { delay: 240 })
-  const categoriesRef = useCountUp(11, { delay: 360 })
+  const docsValue = corpusStats.documents.toLocaleString('en')
+  const docsRef = useScramble(docsValue)
+  const directivesRef = useCountUp(corpusStats.directives, { delay: 120 })
+  const yearsRef = useCountUp(corpusStats.yearsCovered, { delay: 240 })
+  const categoriesRef = useCountUp(corpusStats.categories, { delay: 360 })
 
   const facts = [
-    { ref: docsRef, fallback: '1,247', label: 'Documents indexed' },
-    { ref: directivesRef, fallback: '207', label: 'Directives' },
-    { ref: yearsRef, fallback: '32', label: 'Years covered' },
-    { ref: categoriesRef, fallback: '11', label: 'Categories harvested' },
+    { ref: docsRef, fallback: docsValue, label: 'Documents indexed' },
+    { ref: directivesRef, fallback: String(corpusStats.directives), label: 'Directives' },
+    { ref: yearsRef, fallback: String(corpusStats.yearsCovered), label: 'Years covered' },
+    { ref: categoriesRef, fallback: String(corpusStats.categories), label: 'Categories harvested' },
   ]
 
   return (
@@ -268,16 +270,15 @@ function FactsWall() {
   )
 }
 
-/* ---------- Marquee ticker ---------- */
+/* ---------- Marquee ticker (real snapshot titles) ---------- */
 
-const TICKER_ITEMS = [
-  ['FXD/92/2026', 'Foreign Exchange Allocation & Utilisation'],
-  ['MFA/RR/12/2026', 'Reserve Requirement Directive'],
-  ['ONPS/01/2020', 'Payment Instrument Issuers Licensing'],
-  ['1360/2025', 'Banking Business Proclamation'],
-  ['Q3 2025/26', 'Quarterly Bulletin'],
-  ['FIS/01/2024', 'Financial Stability Report'],
-]
+const TICKER_ITEMS = recentDocuments
+  .concat([...recentDocuments].reverse())
+  .slice(0, 6)
+  .map((doc) => [
+    formatPublicationDate(doc.publication_date) || 'NBE',
+    (doc.title || '').replace(/\.pdf$/i, '').slice(0, 60),
+  ])
 
 function TickerList({ hidden }) {
   return (
@@ -285,8 +286,8 @@ function TickerList({ hidden }) {
       className="landing-marquee-track flex min-w-max flex-none items-center gap-10 pr-10"
       aria-hidden={hidden || undefined}
     >
-      {TICKER_ITEMS.map(([ref, title]) => (
-        <li key={ref} className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+      {TICKER_ITEMS.map(([ref, title], index) => (
+        <li key={`${ref}-${index}`} className="whitespace-nowrap font-mono text-xs text-muted-foreground">
           <b className="font-medium text-primary">{ref}</b> {title}
         </li>
       ))}
@@ -351,30 +352,13 @@ const FEATURE_CELLS = [
   },
 ]
 
-const FRESH_ROWS = [
-  {
-    date: '2026-07-21',
-    title: 'Directive on Foreign Exchange Allocation and Utilisation No. FXD/92/2026',
-    category: 'Directive',
-    accent: true,
-  },
-  {
-    date: '2026-07-18',
-    title: 'Public Notice on Interest Rate Corridor Adjustment',
-    category: 'Notice',
-  },
-  {
-    date: '2026-07-11',
-    title: 'Quarterly Macroeconomic and Financial Sector Report — Q3 2025/26',
-    category: 'Report',
-  },
-  {
-    date: '2026-07-02',
-    title: 'Reserve Requirement Directive No. MFA/RR/12/2026',
-    category: 'Directive',
-    accent: true,
-  },
-]
+const FRESH_ROWS = recentDocuments.map((doc) => ({
+  id: doc.id,
+  date: doc.publication_date || '—',
+  title: (doc.title || '').replace(/\.pdf$/i, ''),
+  category: doc.category || 'Document',
+  accent: doc.category === 'Directives',
+}))
 
 export default function LandingPage() {
   const { user } = useAuth()
@@ -481,10 +465,10 @@ export default function LandingPage() {
                 text="Search, filter by category and date, sort by newest — and jump straight to the official download on nbe.gov.et. We never re-host or proxy files."
               />
               <div className="mt-8 overflow-hidden rounded-xl border bg-card">
-                {FRESH_ROWS.map(({ date, title, category, accent }) => (
+                {FRESH_ROWS.map(({ id, date, title, category, accent }) => (
                   <Link
-                    key={title}
-                    to="/documents"
+                    key={id}
+                    to={`/documents/${id}`}
                     className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 border-t px-5 py-3.5 transition-colors first:border-t-0 hover:bg-secondary sm:grid-cols-[92px_1fr_auto]"
                   >
                     <span className="font-mono text-xs text-muted-foreground">{date}</span>

@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import BrandMark from './brand/BrandMark'
+import { urlFileName } from '../lib/format'
 
 export default function MessageList({ messages, loading, sending, onDeleteMessage }) {
   if (loading) {
@@ -154,17 +155,6 @@ function MatchedDocuments({ documents }) {
   )
 }
 
-function sourceHost(url) {
-  try { return new URL(url).hostname.replace('www.', '') } catch { return url }
-}
-function sourceName(url) {
-  try {
-    const segments = new URL(url).pathname.split('/').filter(Boolean)
-    const last = decodeURIComponent(segments[segments.length - 1] || '')
-    return last || sourceHost(url)
-  } catch { return url }
-}
-
 // Species 1: grounding sources — compact numbered chips that expand in place
 // to reveal full names and complete URLs.
 function SourcesFooter({ urls }) {
@@ -193,7 +183,7 @@ function SourcesFooter({ urls }) {
             >
               <span className="grid h-5 w-5 place-items-center rounded bg-accent font-mono text-[10px] text-accent-foreground">{index + 1}</span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-medium">{sourceName(url)}</span>
+                <span className="block truncate text-xs font-medium">{urlFileName(url)}</span>
                 <span className="block break-all font-mono text-[10px] leading-relaxed text-muted-foreground">{url}</span>
               </span>
               <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
@@ -212,7 +202,7 @@ function SourcesFooter({ urls }) {
               className="inline-flex max-w-[240px] items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-primary/50 hover:text-primary"
             >
               <span className="font-medium text-primary">{index + 1}</span>
-              <span className="truncate">{sourceName(url)}</span>
+              <span className="truncate">{urlFileName(url)}</span>
             </a>
           ))}
         </div>
