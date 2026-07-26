@@ -1,4 +1,4 @@
-import { Menu, PanelLeftOpen } from 'lucide-react'
+import { History, Menu } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Composer from '../components/Composer'
@@ -13,21 +13,30 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 
 const SIDEBAR_STORAGE_KEY = 'birr-chat-sidebar'
+// Width model: opens at DEFAULT, draggable between MIN (just enough to read
+// session names) and MAX (clamped so the chat column always keeps room).
+// Dragging below MIN by a grace distance hands off to an animated collapse.
+const SIDEBAR_DEFAULT = 280
 const SIDEBAR_MIN = 220
 const SIDEBAR_MAX = 400
-const SIDEBAR_COLLAPSE_BELOW = 180
+const SIDEBAR_COLLAPSE_GRACE = 36
+const CHAT_MIN_WIDTH = 480
+
+function maxSidebarWidth() {
+  return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, window.innerWidth - CHAT_MIN_WIDTH))
+}
 
 function loadSidebarPrefs() {
   try {
     const raw = window.localStorage.getItem(SIDEBAR_STORAGE_KEY)
-    if (!raw) return { width: 280, collapsed: false }
+    if (!raw) return { width: SIDEBAR_DEFAULT, collapsed: false }
     const parsed = JSON.parse(raw)
     return {
-      width: Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Number(parsed.width) || 280)),
+      width: Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Number(parsed.width) || SIDEBAR_DEFAULT)),
       collapsed: Boolean(parsed.collapsed),
     }
   } catch {
-    return { width: 280, collapsed: false }
+    return { width: SIDEBAR_DEFAULT, collapsed: false }
   }
 }
 
@@ -134,8 +143,10 @@ export default function ChatPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, sending])
 
-  // Drag-to-resize: pointer events on the 4px handle. Dragging below the
-  // collapse threshold snaps the panel closed; the reopen button restores it.
+  // Drag-to-resize with animated collapse hand-off: while dragging, width
+  // follows the pointer between MIN and the viewport-aware max with NO
+  // transition; past MIN by a grace distance we exit drag mode and let the
+  // width transition animate the panel closed.
   const onDragStart = useCallback((event) => {
     event.preventDefault()
     dragStateRef.current = { startX: event.clientX, startWidth: sidebar.width }
@@ -148,14 +159,17 @@ export default function ChatPage() {
       const state = dragStateRef.current
       if (!state) return
       const next = state.startWidth + (event.clientX - state.startX)
-      if (next < SIDEBAR_COLLAPSE_BELOW) {
+      if (next < SIDEBAR_MIN - SIDEBAR_COLLAPSE_GRACE) {
+        // Hand off to the animated collapse; stop tracking the pointer.
+        dragStateRef.current = null
+        setDragging(false)
         setSidebar(prev => ({ ...prev, collapsed: true }))
         return
       }
       setSidebar(prev => ({
         ...prev,
         collapsed: false,
-        width: Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, next)),
+        width: Math.min(maxSidebarWidth(), Math.max(SIDEBAR_MIN, next)),
       }))
     }
     function onUp() {
@@ -170,6 +184,15 @@ export default function ChatPage() {
     }
   }, [dragging])
 
+  // Keep the panel within bounds if the window shrinks under it.
+  useEffect(() => {
+    function onResize() {
+      setSidebar(prev => prev.collapsed ? prev : { ...prev, width: Math.min(prev.width, maxSidebarWidth()) })
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
   useEffect(() => {
     saveSidebarPrefs(sidebar)
   }, [sidebar])
@@ -179,7 +202,8 @@ export default function ChatPage() {
       setMobileSidebarOpen(true)
       return
     }
-    setSidebar(prev => ({ ...prev, collapsed: false }))
+    // Reopen at the comfortable default, not wherever the drag left off.
+    setSidebar({ collapsed: false, width: Math.min(SIDEBAR_DEFAULT, maxSidebarWidth()) })
   }
 
   function newSession() {
@@ -262,8 +286,7 @@ export default function ChatPage() {
     }
   }
 
-  const activeSession = sessions.find(session => session.id === activeId)
-  const showSidebar = !sidebar.collapsed && !narrow
+  const desktopSidebarWidth = !narrow && !sidebar.collapsed ? sidebar.width : 0
 
   const sidebarProps = {
     sessions,
@@ -280,9 +303,20 @@ export default function ChatPage() {
       <AppTopbar user={user} />
 
       <div className="flex min-h-0 flex-1">
-        {showSidebar && (
-          <div className="relative flex min-h-0 shrink-0" style={{ width: sidebar.width }}>
-            <div className="min-h-0 flex-1 border-r">
+        {/* Desktop sessions panel — always mounted; width animates open/closed
+            (transition suspended mid-drag so resize tracks the pointer 1:1). */}
+        {!narrow && (
+          <div
+            className={cn(
+              'relative min-h-0 shrink-0 overflow-hidden',
+              !dragging && 'transition-[width] duration-300 ease-out'
+            )}
+            style={{ width: desktopSidebarWidth }}
+            aria-hidden={sidebar.collapsed}
+          >
+            {/* Inner keeps the panel's own width during the slide so content
+                doesn't reflow while the wrapper animates shut. */}
+            <div className="h-full border-r" style={{ width: Math.max(sidebar.width, SIDEBAR_MIN) }}>
               <Sidebar {...sidebarProps} onClose={() => setSidebar(prev => ({ ...prev, collapsed: true }))} />
             </div>
             <div
@@ -291,7 +325,7 @@ export default function ChatPage() {
               aria-label="Resize sessions panel"
               onPointerDown={onDragStart}
               className={cn(
-                'absolute -right-0.5 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-primary/40',
+                'absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize transition-colors hover:bg-primary/40',
                 dragging && 'bg-primary/60'
               )}
             />
@@ -306,16 +340,24 @@ export default function ChatPage() {
           </Sheet>
         )}
 
-        <main className={cn('flex min-h-0 flex-1 flex-col', dragging && 'select-none')}>
-          <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
-            {(narrow || sidebar.collapsed) && (
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={openNavigation} aria-label={narrow ? 'Open sessions' : 'Show sessions'}>
-                {narrow ? <Menu className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
-              </Button>
+        <main className={cn('relative flex min-h-0 flex-1 flex-col', dragging && 'select-none')}>
+          {/* Floating reopen control — no header bar, no separator. */}
+          <div
+            className={cn(
+              'absolute left-3 top-3 z-20 transition-opacity duration-300',
+              !narrow && !sidebar.collapsed && 'pointer-events-none opacity-0'
             )}
-            <p className="truncate text-sm font-medium text-muted-foreground">
-              {activeSession?.name || 'New chat'}
-            </p>
+          >
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8 bg-background/85 backdrop-blur"
+              onClick={openNavigation}
+              aria-label="Show chat history"
+              tabIndex={!narrow && !sidebar.collapsed ? -1 : 0}
+            >
+              {narrow ? <Menu className="h-4 w-4" /> : <History className="h-4 w-4" />}
+            </Button>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
