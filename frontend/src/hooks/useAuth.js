@@ -1,29 +1,59 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
-export function useAuth() {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+/*
+  Shared auth store. A single Supabase session lookup + auth subscription feed
+  every useAuth() consumer, so navigating between pages never re-resolves the
+  session from scratch — which used to flash the signed-out navbar for a frame
+  on each route change.
+*/
+const store = {
+  user: null,
+  loading: true,
+  initialized: false,
+  listeners: new Set(),
+}
 
-  useEffect(() => {
-    supabase.auth.getSession()
-      .then(({ data: { session } }) => {
-        setUser(session?.user ?? null)
-      })
-      .catch(error => {
-        console.error(error)
-        setUser(null)
-      })
-      .finally(() => setLoading(false))
+function publish() {
+  store.listeners.forEach((listener) => listener())
+}
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null)
+function initStore() {
+  if (store.initialized || typeof window === 'undefined') return
+  store.initialized = true
+
+  supabase.auth.getSession()
+    .then(({ data: { session } }) => {
+      store.user = session?.user ?? null
+    })
+    .catch((error) => {
+      console.error(error)
+      store.user = null
+    })
+    .finally(() => {
+      store.loading = false
+      publish()
     })
 
-    return () => subscription.unsubscribe()
+  // Deliberately never unsubscribed: one app-lifetime listener.
+  supabase.auth.onAuthStateChange((_event, session) => {
+    store.user = session?.user ?? null
+    store.loading = false
+    publish()
+  })
+}
+
+export function useAuth() {
+  const [, forceRender] = useState(0)
+
+  useEffect(() => {
+    initStore()
+    const listener = () => forceRender((n) => n + 1)
+    store.listeners.add(listener)
+    return () => store.listeners.delete(listener)
   }, [])
 
   const signOut = () => supabase.auth.signOut()
 
-  return { user, loading, signOut }
+  return { user: store.user, loading: store.loading, signOut }
 }

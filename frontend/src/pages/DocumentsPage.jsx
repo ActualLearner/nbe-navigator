@@ -504,8 +504,15 @@ export default function DocumentsPage() {
         </div>
 
         <div className="flex items-start gap-7">
-          <aside className="sticky top-[76px] hidden max-h-[calc(100dvh-96px)] w-[232px] shrink-0 overflow-y-auto pr-1 md:block">
-            {railBody}
+          {/* direction-rtl flips the scrollbar to the rail's LEFT edge so it
+              never crowds the facet counts; inner restores normal direction. */}
+          <aside
+            className="sticky top-[76px] hidden max-h-[calc(100dvh-96px)] w-[240px] shrink-0 overflow-y-auto md:block"
+            style={{ direction: 'rtl' }}
+          >
+            <div className="pl-3" style={{ direction: 'ltr' }}>
+              {railBody}
+            </div>
           </aside>
 
           <section className="min-w-0 flex-1">
@@ -628,10 +635,8 @@ export default function DocumentsPage() {
                   </div>
                 )}
 
-                <div className="mt-[18px] flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-mono text-xs text-muted-foreground">
-                    Showing {rangeFrom.toLocaleString()}–{rangeTo.toLocaleString()} of {count.toLocaleString()}
-                  </span>
+                {/* Pagination centered under the table; range readout beneath. */}
+                <div className="mt-5 flex flex-col items-center gap-2.5">
                   <div className="flex gap-1.5">
                     <button
                       type="button"
@@ -669,6 +674,9 @@ export default function DocumentsPage() {
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   </div>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    Showing {rangeFrom.toLocaleString()}–{rangeTo.toLocaleString()} of {count.toLocaleString()}
+                  </span>
                 </div>
               </>
             )}

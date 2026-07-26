@@ -78,6 +78,8 @@ function UserMenu({ user }) {
 }
 
 export function AppNav({ user, className }) {
+  const { loading } = useAuth()
+
   return (
     <div className={cn('flex shrink-0 items-center gap-3', className)}>
       <nav className="hidden items-center gap-5 sm:flex" aria-label="Primary navigation">
@@ -92,6 +94,10 @@ export function AppNav({ user, className }) {
         <ThemeToggle />
         {user ? (
           <UserMenu user={user} />
+        ) : loading ? (
+          /* Session still resolving — placeholder keeps the bar from flashing
+             the signed-out actions and shifting when the avatar arrives. */
+          <span className="ml-1 inline-block h-8 w-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
         ) : (
           <div className="hidden items-center gap-2 sm:flex">
             <Button variant="ghost" size="sm" asChild>
@@ -136,7 +142,7 @@ export default function AppTopbar({ user }) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
       <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
-        <BrandLockup size="sm" to="/" className="min-w-0" />
+        <BrandLockup size="sm" to="/" showSubtitle={false} className="min-w-0" />
         <AppNav user={user} />
       </div>
     </header>

@@ -1,4 +1,4 @@
-import { MessageSquarePlus, MoreHorizontal, PanelLeftClose, Pencil, Search, Trash2 } from 'lucide-react'
+import { ChevronsLeft, MessageSquarePlus, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -81,7 +81,7 @@ export default function Sidebar({
             <MessageSquarePlus className="h-4 w-4" /> New chat
           </Button>
           <Button variant="outline" size="icon" onClick={onClose} aria-label="Hide sessions">
-            <PanelLeftClose className="h-4 w-4" />
+            <ChevronsLeft className="h-4 w-4" />
           </Button>
         </div>
         <div className="relative">

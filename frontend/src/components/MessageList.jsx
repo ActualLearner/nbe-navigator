@@ -53,7 +53,7 @@ function Message({ message, onDelete }) {
       <div className={cn('flex min-w-0 flex-col gap-2', isHuman ? 'items-end' : 'items-start')}>
         <div
           className={cn(
-            'max-w-[min(36rem,88%)] rounded-xl px-4 py-3 text-sm',
+            'w-fit max-w-full rounded-xl px-4 py-3 text-sm',
             isHuman
               ? 'rounded-br-sm bg-primary text-primary-foreground'
               : message.error
