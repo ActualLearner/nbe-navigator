@@ -172,7 +172,7 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
       aria-label={`Open ${title}`}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') open() }}
-      className="grid cursor-pointer gap-2.5 border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid-cols-[minmax(0,1fr)_128px_96px_110px] md:items-center md:gap-3.5"
+      className="grid cursor-pointer gap-2.5 border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid-cols-[minmax(0,1fr)_150px_96px_110px] md:items-center md:gap-3.5"
     >
       <div className="min-w-0">
         <h2 className="text-sm font-medium leading-[1.4]">
@@ -189,11 +189,12 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
           <span>{doc.source_host || host(doc.source_url)}</span>
         </div>
       </div>
-      <div>
+      <div className="min-w-0">
         {doc.category && (
           <span
+            title={doc.category}
             className={cn(
-              'inline-block whitespace-nowrap rounded-[7px] border px-2 py-[5px] font-mono text-[11px] font-medium',
+              'inline-block max-w-full truncate whitespace-nowrap rounded-[7px] border px-2 py-[5px] font-mono text-[11px] font-medium',
               categoryActive
                 ? 'border-transparent bg-accent text-primary'
                 : 'border-border bg-muted/60 text-foreground'
@@ -600,7 +601,7 @@ export default function DocumentsPage() {
 
             {shown > 0 && (
               <>
-                <div className="hidden gap-3.5 px-4 pb-2 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_128px_96px_110px]">
+                <div className="hidden gap-3.5 px-4 pb-2 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_150px_96px_110px]">
                   <div>Document</div>
                   <div>Category</div>
                   <div>Published</div>
