@@ -218,7 +218,11 @@ class ChatEndpoint(AsyncAPIView):
                     )
 
                     if session_name:
-                        session.name = str(session_name)
+                        # The LLM is asked for 4-7 words but nothing enforces
+                        # it; an overlong title would raise DataError on the
+                        # 225-char column mid-stream, after the answer already
+                        # streamed.
+                        session.name = str(session_name)[:225]
                         await session.asave(update_fields=["name"])
 
                     response_data = MessageSerializer(ai_message).data

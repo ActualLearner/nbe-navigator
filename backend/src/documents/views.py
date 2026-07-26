@@ -110,16 +110,19 @@ def _serializer_context(request, documents) -> dict:
 
 
 def _stats_for(queryset) -> dict:
-    return {
-        "with_summary": queryset.exclude(summary="")
-        .exclude(summary__isnull=True)
-        .count(),
-        "with_extracted_text": queryset.exclude(extracted_markdown="")
-        .exclude(extracted_markdown__isnull=True)
-        .count(),
-        "ai_indexed": queryset.filter(embedded=True).count(),
-        "pending_ai_index": queryset.filter(embedded=False).count(),
-    }
+    """All facet counts in one aggregate query instead of four COUNT(*)s."""
+    from django.db.models import Count
+
+    aggregated = queryset.aggregate(
+        with_summary=Count("pk", filter=~Q(summary="") & Q(summary__isnull=False)),
+        with_extracted_text=Count(
+            "pk",
+            filter=~Q(extracted_markdown="") & Q(extracted_markdown__isnull=False),
+        ),
+        ai_indexed=Count("pk", filter=Q(embedded=True)),
+        pending_ai_index=Count("pk", filter=Q(embedded=False)),
+    )
+    return aggregated
 
 
 class DocumentIndexView(APIView):
@@ -253,12 +256,23 @@ class DocumentIndexView(APIView):
             max_year=Max("upload_year"),
         )
 
-        file_types = []
-        for candidate in sorted(ALLOWED_FILE_TYPES):
-            if candidate == "other":
-                continue
-            if _apply_file_type_filter(category_options_queryset, candidate).exists():
-                file_types.append(candidate)
+        # One pass over filenames/URLs instead of an EXISTS probe per type.
+        known_types = sorted(ALLOWED_FILE_TYPES - {"other"})
+        present: set[str] = set()
+        for filename, source_url in category_options_queryset.values_list(
+            "filename", "source_url"
+        ):
+            for candidate in known_types:
+                if candidate in present:
+                    continue
+                suffix = f".{candidate}"
+                if (filename or "").lower().endswith(suffix) or (
+                    source_url or ""
+                ).lower().endswith(suffix):
+                    present.add(candidate)
+            if len(present) == len(known_types):
+                break
+        file_types = [t for t in known_types if t in present]
 
         paginator = DocumentPagination()
         paginated_queryset = paginator.paginate_queryset(queryset, request)
@@ -266,6 +280,8 @@ class DocumentIndexView(APIView):
         serialized = DocumentSerializer(
             paginated_queryset, many=True, context=context
         ).data
+
+        document_stats = _stats_for(queryset)
 
         return Response(
             {
@@ -279,11 +295,14 @@ class DocumentIndexView(APIView):
                     "min": year_stats.get("min_year"),
                     "max": year_stats.get("max_year"),
                 },
+                # embedded_stats mirrors two document_stats fields; kept as a
+                # separate block for frontend compatibility, but derived from
+                # the same single aggregate query rather than re-counting.
                 "embedded_stats": {
-                    "indexed": queryset.filter(embedded=True).count(),
-                    "pending": queryset.filter(embedded=False).count(),
+                    "indexed": document_stats["ai_indexed"],
+                    "pending": document_stats["pending_ai_index"],
                 },
-                "document_stats": _stats_for(queryset),
+                "document_stats": document_stats,
                 "results": serialized,
             }
         )

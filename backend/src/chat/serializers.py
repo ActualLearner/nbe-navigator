@@ -36,11 +36,28 @@ class ChatMessageInputSerializer(serializers.Serializer):
         },
     )
     document_ids = serializers.ListField(
-        child=serializers.IntegerField(), required=False, allow_empty=True, default=list
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=True,
+        default=list,
+        max_length=10,
+        error_messages={
+            "max_length": "You can scope a question to at most 10 documents.",
+        },
     )
 
     def validate_content(self, value: str) -> str:
-        return _strip_control_characters(value)
+        cleaned = _strip_control_characters(value)
+        if not cleaned.strip():
+            # min_length ran before stripping, so a message of pure control
+            # characters (e.g. "\x00") would otherwise persist as empty.
+            raise serializers.ValidationError("Message must not be empty.")
+        return cleaned
+
+    def validate_document_ids(self, value: list[int]) -> list[int]:
+        # Dedupe while preserving order: [7, 7] must scope to document 7,
+        # not fail the existence count check with a misleading error.
+        return list(dict.fromkeys(value))
 
 
 # ── Read serializers (response path) ─────────────────────────────────────────

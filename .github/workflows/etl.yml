@@ -41,6 +41,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          # NOTE: the GitHub secret is named EMBEDDING_MODEL (singular) but the
+          # app env var is EMBEDDINGS_MODEL (plural). This mismatch is intentional
+          # and has bitten before (#40) — do not "fix" one side without the other.
           EMBEDDINGS_MODEL: ${{ secrets.EMBEDDING_MODEL }}
           ALLOWED_HOSTS: localhost
         run: python src/manage.py sync_nbe_docs
