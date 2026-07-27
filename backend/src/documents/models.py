@@ -9,6 +9,10 @@ class Document(models.Model):
     category = models.CharField(max_length=255, blank=True)
     upload_year = models.PositiveSmallIntegerField(null=True, blank=True)
     upload_month = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Official date printed on the document (parsed from content/title), as
+    # opposed to upload_year/month (NBE CMS upload path) and created_at (when
+    # we first indexed the file).
+    publication_date = models.DateField(null=True, blank=True)
     embedded = models.BooleanField(default=False)
     extracted_markdown = models.TextField(blank=True, null=True)
     summary = models.TextField(blank=True, null=True)

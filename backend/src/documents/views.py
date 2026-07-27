@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Count, F, IntegerField, Max, Min, Q, Value
+from django.db.models.functions import Coalesce, ExtractDay, ExtractMonth, ExtractYear
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
@@ -75,18 +76,55 @@ def _apply_file_type_filter(queryset, file_type: str):
     )
 
 
+def _with_publication_parts(queryset):
+    """Annotate the best-known publication year/month/day for sort/filter.
+
+    Prefers the content-parsed publication_date; falls back to the WordPress
+    upload-path year/month (day pinned to 1). Kept as integer parts rather
+    than a synthesized date because date construction (make_date) is
+    Postgres-only and CI runs the suite on SQLite. Harvest date (created_at)
+    is deliberately never mixed into publication logic.
+    """
+    return queryset.annotate(
+        pub_year=Coalesce(
+            ExtractYear("publication_date"),
+            F("upload_year"),
+            output_field=IntegerField(),
+        ),
+        pub_month=Coalesce(
+            ExtractMonth("publication_date"),
+            F("upload_month"),
+            Value(1),
+            output_field=IntegerField(),
+        ),
+        pub_day=Coalesce(
+            ExtractDay("publication_date"), Value(1), output_field=IntegerField()
+        ),
+    )
+
+
 def _apply_recent_filter(queryset, recent: str):
     if not recent:
         return queryset
-    now = timezone.now()
+    today = timezone.now().date()
     ranges = {
-        "week": now - timedelta(days=7),
-        "month": now - timedelta(days=31),
-        "quarter": now - timedelta(days=92),
+        "week": today - timedelta(days=7),
+        "month": today - timedelta(days=31),
+        "quarter": today - timedelta(days=92),
     }
     if recent not in ranges:
         raise ValidationError({"recent": "Use week, month, or quarter."})
-    return queryset.filter(created_at__gte=ranges[recent])
+    cutoff = ranges[recent]
+    # Tuple comparison (year, month, day) >= cutoff, spelled out for the ORM.
+    return queryset.filter(
+        Q(pub_year__gt=cutoff.year)
+        | Q(pub_year=cutoff.year, pub_month__gt=cutoff.month)
+        | Q(
+            pub_year=cutoff.year,
+            pub_month=cutoff.month,
+            pub_day__gte=cutoff.day,
+        )
+    )
 
 
 def _saved_lookup_for(user, documents) -> dict[int, object]:
@@ -165,7 +203,7 @@ class DocumentIndexView(APIView):
                 }
             )
 
-        queryset = Document.objects.all()
+        queryset = _with_publication_parts(Document.objects.all())
 
         if query:
             queryset = queryset.filter(
@@ -197,9 +235,9 @@ class DocumentIndexView(APIView):
             queryset = queryset.exclude(saved_by__user=request.user)
 
         if year_from:
-            queryset = queryset.filter(upload_year__gte=year_from)
+            queryset = queryset.filter(pub_year__gte=year_from)
         if year_to:
-            queryset = queryset.filter(upload_year__lte=year_to)
+            queryset = queryset.filter(pub_year__lte=year_to)
         if file_type:
             queryset = _apply_file_type_filter(queryset, file_type)
         queryset = _apply_recent_filter(queryset, recent)
@@ -230,13 +268,21 @@ class DocumentIndexView(APIView):
             raise ValidationError({"sort": "Use a supported sort value."})
 
         if sort in {"upload_year", "-upload_year"}:
-            direction = "-" if sort.startswith("-") else ""
-            queryset = queryset.order_by(
-                f"{direction}upload_year",
-                f"{direction}upload_month",
-                "title",
-                "-created_at",
-            )
+            # "Newest/oldest published" — prefer real publication dates, fall
+            # back to upload-path year/month; undated documents sort last.
+            if sort.startswith("-"):
+                published_order = [
+                    F("pub_year").desc(nulls_last=True),
+                    F("pub_month").desc(nulls_last=True),
+                    F("pub_day").desc(nulls_last=True),
+                ]
+            else:
+                published_order = [
+                    F("pub_year").asc(nulls_last=True),
+                    F("pub_month").asc(nulls_last=True),
+                    F("pub_day").asc(nulls_last=True),
+                ]
+            queryset = queryset.order_by(*published_order, "title", "-created_at")
         elif sort in {"title", "category", "filename"}:
             queryset = queryset.order_by(sort, "-created_at")
         elif sort in {"-title", "-category", "-filename"}:
@@ -266,8 +312,8 @@ class DocumentIndexView(APIView):
         }
 
         year_stats = queryset.aggregate(
-            min_year=Min("upload_year"),
-            max_year=Max("upload_year"),
+            min_year=Min("pub_year"),
+            max_year=Max("pub_year"),
         )
 
         # One pass over filenames/URLs instead of an EXISTS probe per type.

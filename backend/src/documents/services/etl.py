@@ -20,6 +20,7 @@ from documents.services.pdf_harvester import (
     download_pdf_to_file,
     harvest_pdf_seed,
 )
+from documents.services.publication_date import parse_publication_date
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,13 @@ def _extract_markdown_from_temp_pdf(document: Document, pdf_path: Path) -> str:
 
 
 def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
-    Document.objects.filter(pk=document.pk).update(extracted_markdown=markdown_text)
+    updates: dict[str, object] = {"extracted_markdown": markdown_text}
+    publication_date = parse_publication_date(
+        markdown_text, title=document.title or document.filename
+    )
+    if publication_date:
+        updates["publication_date"] = publication_date
+    Document.objects.filter(pk=document.pk).update(**updates)
 
 
 def harvest_and_extract_seed(seed: PdfSeed) -> PdfHarvestSummary:
@@ -122,21 +129,26 @@ def embed_pending_documents() -> tuple[int, int]:
     return embed_ok, embed_err
 
 
-def summarize_embedded_documents() -> tuple[int, int]:
-    """Summarize embedded documents that still lack summaries."""
+def summarize_pending_documents() -> tuple[int, int]:
+    """Summarize documents with extracted markdown that still lack summaries.
+
+    Deliberately independent of embedding status: the Gemini embed stage runs
+    under a daily quota and can lag by weeks, and a summary only needs the
+    markdown — gating on embedded=True starved the summary queue.
+    """
     from documents.services.summarizer import CONTENT_THRESHOLD, generate_summary
 
     summaries_created = summary_errors = 0
 
     pending = (
-        Document.objects.filter(embedded=True, summary__isnull=True)
+        Document.objects.filter(summary__isnull=True)
+        .exclude(extracted_markdown__isnull=True)
+        .exclude(extracted_markdown="")
         .order_by("created_at")
         .iterator(chunk_size=10)
     )
 
     for doc in pending:
-        if not doc.extracted_markdown:
-            continue
         if len(doc.extracted_markdown.strip()) < CONTENT_THRESHOLD:
             # Permanently too short to summarize. Store the empty string —
             # the API already treats "" as "no summary", and it takes the row

@@ -76,6 +76,24 @@ def cleanup_markdown(markdown_text: str) -> str:
     return normalize_text(normalized_text)
 
 
+HEADING_LINE_RE = re.compile(r"^#{1,6}\s")
+
+
+def markdown_has_content(markdown_text: str | None) -> bool:
+    """True when the markdown holds real text beyond title/page headings.
+
+    Scanned (image-only) PDFs have no text layer, so extraction yields just a
+    skeleton of headings — which the document page renders as "Page 1" with no
+    body. Those documents should be treated as having no extracted text.
+    """
+    if not markdown_text:
+        return False
+    return any(
+        stripped and not HEADING_LINE_RE.match(stripped)
+        for stripped in (line.strip() for line in markdown_text.splitlines())
+    )
+
+
 def _extract_pdf(pdf: fitz.Document, title: str) -> str:
     """Shared extraction logic for both file and bytes entry points."""
     page_chunks = pymupdf_rag.to_markdown(
@@ -88,14 +106,19 @@ def _extract_pdf(pdf: fitz.Document, title: str) -> str:
         page_separators=True,
     )
 
-    page_blocks: list[str] = [f"# {title}\n"]
+    page_blocks: list[str] = []
     for chunk in page_chunks:
         page_number = int(chunk["metadata"]["page"]) + 1
         page_text = cleanup_markdown(chunk.get("text", ""))
         if page_text:
             page_blocks.append(f"## Page {page_number}\n\n{page_text.strip()}")
 
-    return cleanup_markdown("\n\n".join(page_blocks))
+    if not page_blocks:
+        # No text layer at all (scanned PDF). Return "" — not a heading
+        # skeleton — so the document is stored as "attempted, no text".
+        return ""
+
+    return cleanup_markdown("\n\n".join([f"# {title}\n", *page_blocks]))
 
 
 def extract_pdf_to_text(pdf_path: Path | str, title: str | None = None) -> str:

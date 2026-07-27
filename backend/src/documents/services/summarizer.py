@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from documents.services.token_utils import estimate_tokens
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 
@@ -22,6 +23,26 @@ CONTENT_THRESHOLD = 200
 FALLBACK_MESSAGE = "Not enough content to generate summary"
 MAX_RETRIES = 5
 RETRY_BACKOFF_BASE = 1.0  # seconds
+
+# Groq's free-tier per-minute token limit for llama-3.3-70b-versatile is far
+# below the model context window, so a 148-page proclamation (~70k tokens)
+# can never be sent whole — it exhausted all retries every night. For a 1–2
+# sentence summary, head+tail beats map-reduce: NBE documents carry the
+# title/purpose on the cover and the effective date/signature at the end,
+# and it stays a single LLM call.
+MAX_INPUT_TOKENS = 6000
+HEAD_RATIO = 0.75
+ELISION_MARKER = "\n\n[... middle of document omitted for length ...]\n\n"
+
+
+def fit_to_token_budget(markdown: str, max_tokens: int = MAX_INPUT_TOKENS) -> str:
+    """Trim oversized markdown to ~max_tokens, keeping the head and tail."""
+    if estimate_tokens(markdown) <= max_tokens:
+        return markdown
+    budget_chars = max_tokens * 4  # mirrors estimate_tokens' 4 chars/token
+    head_chars = int(budget_chars * HEAD_RATIO)
+    tail_chars = budget_chars - head_chars
+    return markdown[:head_chars] + ELISION_MARKER + markdown[-tail_chars:]
 
 
 async def generate_summary(markdown: str) -> str | None:
@@ -39,6 +60,8 @@ async def generate_summary(markdown: str) -> str | None:
     if len(markdown.strip()) < CONTENT_THRESHOLD:
         logger.debug("Markdown too short (%d chars), skipping", len(markdown))
         return None
+
+    markdown = fit_to_token_budget(markdown)
 
     # Build the prompt
     prompt = ChatPromptTemplate.from_messages(
