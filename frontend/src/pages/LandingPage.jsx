@@ -367,7 +367,7 @@ export default function LandingPage() {
     <div className="grain min-h-dvh bg-background">
       <style>{LANDING_CSS}</style>
       <Seo
-        title="Birr AI · Every NBE document. One conversation away."
+        title="Birr AI"
         description="Ask the public documents of the National Bank of Ethiopia in plain language, or browse the full index of directives, proclamations, notices, and reports — every answer linked back to the official source."
         path="/"
         jsonLd={{

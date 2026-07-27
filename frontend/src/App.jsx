@@ -30,7 +30,7 @@ function RootLayout() {
     <>
       {/* Default head; per-route <Seo> overrides title/description where present. */}
       <Head>
-        <title>Birr AI · NBE Document Navigator</title>
+        <title>Birr AI</title>
         <meta
           name="description"
           content="Search and explore public National Bank of Ethiopia documents — directives, proclamations, regulations and notices — with direct links to the official source files."
