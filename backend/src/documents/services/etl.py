@@ -20,6 +20,7 @@ from documents.services.pdf_harvester import (
     download_pdf_to_file,
     harvest_pdf_seed,
 )
+from documents.services.publication_date import parse_publication_date
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,13 @@ def _extract_markdown_from_temp_pdf(document: Document, pdf_path: Path) -> str:
 
 
 def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
-    Document.objects.filter(pk=document.pk).update(extracted_markdown=markdown_text)
+    updates: dict[str, object] = {"extracted_markdown": markdown_text}
+    publication_date = parse_publication_date(
+        markdown_text, title=document.title or document.filename
+    )
+    if publication_date:
+        updates["publication_date"] = publication_date
+    Document.objects.filter(pk=document.pk).update(**updates)
 
 
 def harvest_and_extract_seed(seed: PdfSeed) -> PdfHarvestSummary:

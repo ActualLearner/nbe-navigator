@@ -441,7 +441,11 @@ def harvest_pdf_seed(
         if created:
             summary.documents_created += 1
 
-        if document.embedded or document.extracted_markdown:
+        # extracted_markdown semantics: NULL = never extracted, "" = extraction
+        # attempted but the PDF has no text layer (scanned). Both embedded and
+        # already-attempted documents are skipped so scanned PDFs aren't
+        # re-downloaded on every nightly run.
+        if document.embedded or document.extracted_markdown is not None:
             summary.duplicates_skipped += 1
             continue
 

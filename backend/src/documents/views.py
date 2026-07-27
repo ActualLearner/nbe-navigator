@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Count, DateField, F, Func, Max, Min, Q, Value
+from django.db.models.functions import Coalesce, ExtractYear
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
@@ -75,18 +76,39 @@ def _apply_file_type_filter(queryset, file_type: str):
     )
 
 
+def _with_effective_published(queryset):
+    """Annotate the best-known publication date for sorting/filtering.
+
+    Prefers the content-parsed publication_date; falls back to a date built
+    from the WordPress upload-path year/month (day pinned to 1). Harvest
+    date (created_at) is deliberately never mixed into publication logic.
+    """
+    upload_path_date = Func(
+        F("upload_year"),
+        Coalesce(F("upload_month"), Value(1)),
+        Value(1),
+        function="make_date",
+        output_field=DateField(),
+    )
+    return queryset.annotate(
+        effective_published=Coalesce(
+            "publication_date", upload_path_date, output_field=DateField()
+        )
+    )
+
+
 def _apply_recent_filter(queryset, recent: str):
     if not recent:
         return queryset
-    now = timezone.now()
+    today = timezone.now().date()
     ranges = {
-        "week": now - timedelta(days=7),
-        "month": now - timedelta(days=31),
-        "quarter": now - timedelta(days=92),
+        "week": today - timedelta(days=7),
+        "month": today - timedelta(days=31),
+        "quarter": today - timedelta(days=92),
     }
     if recent not in ranges:
         raise ValidationError({"recent": "Use week, month, or quarter."})
-    return queryset.filter(created_at__gte=ranges[recent])
+    return queryset.filter(effective_published__gte=ranges[recent])
 
 
 def _saved_lookup_for(user, documents) -> dict[int, object]:
@@ -165,7 +187,7 @@ class DocumentIndexView(APIView):
                 }
             )
 
-        queryset = Document.objects.all()
+        queryset = _with_effective_published(Document.objects.all())
 
         if query:
             queryset = queryset.filter(
@@ -197,9 +219,9 @@ class DocumentIndexView(APIView):
             queryset = queryset.exclude(saved_by__user=request.user)
 
         if year_from:
-            queryset = queryset.filter(upload_year__gte=year_from)
+            queryset = queryset.filter(effective_published__year__gte=year_from)
         if year_to:
-            queryset = queryset.filter(upload_year__lte=year_to)
+            queryset = queryset.filter(effective_published__year__lte=year_to)
         if file_type:
             queryset = _apply_file_type_filter(queryset, file_type)
         queryset = _apply_recent_filter(queryset, recent)
@@ -230,13 +252,14 @@ class DocumentIndexView(APIView):
             raise ValidationError({"sort": "Use a supported sort value."})
 
         if sort in {"upload_year", "-upload_year"}:
-            direction = "-" if sort.startswith("-") else ""
-            queryset = queryset.order_by(
-                f"{direction}upload_year",
-                f"{direction}upload_month",
-                "title",
-                "-created_at",
+            # "Newest/oldest published" — prefer real publication dates, fall
+            # back to upload-path year/month; undated documents sort last.
+            published_order = (
+                F("effective_published").desc(nulls_last=True)
+                if sort.startswith("-")
+                else F("effective_published").asc(nulls_last=True)
             )
+            queryset = queryset.order_by(published_order, "title", "-created_at")
         elif sort in {"title", "category", "filename"}:
             queryset = queryset.order_by(sort, "-created_at")
         elif sort in {"-title", "-category", "-filename"}:
@@ -266,8 +289,8 @@ class DocumentIndexView(APIView):
         }
 
         year_stats = queryset.aggregate(
-            min_year=Min("upload_year"),
-            max_year=Max("upload_year"),
+            min_year=Min(ExtractYear("effective_published")),
+            max_year=Max(ExtractYear("effective_published")),
         )
 
         # One pass over filenames/URLs instead of an EXISTS probe per type.

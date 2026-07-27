@@ -1,11 +1,12 @@
 /* Shared formatting helpers for document metadata and URLs. */
 
-/** "YYYY" | "YYYY-MM" → "Mar 2026" (short) or "March 2026" (long). */
+/** "YYYY" | "YYYY-MM" | "YYYY-MM-DD" → "Mar 2026" / "March 2026" / "Mar 21, 2026". */
 export function formatPublicationLabel(value, { fallbackYear, style = 'short' } = {}) {
   if (!value) return fallbackYear ? String(fallbackYear) : 'Unknown'
-  const [year, month] = String(value).split('-')
+  const [year, month, day] = String(value).split('-')
   if (!month) return year
-  return new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', {
+  return new Date(Number(year), Number(month) - 1, day ? Number(day) : 1).toLocaleDateString('en-US', {
+    ...(day ? { day: 'numeric' } : {}),
     month: style,
     year: 'numeric',
   })

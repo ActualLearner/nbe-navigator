@@ -44,6 +44,10 @@ class DocumentSerializer(serializers.ModelSerializer):
         )
 
     def get_publication_date(self, obj) -> str | None:
+        # Prefer the date parsed from the document itself; fall back to the
+        # coarser WordPress upload-path year/month.
+        if obj.publication_date:
+            return obj.publication_date.isoformat()
         if obj.upload_year and obj.upload_month:
             return f"{obj.upload_year}-{obj.upload_month:02d}"
         if obj.upload_year:
@@ -86,8 +90,12 @@ class DocumentSerializer(serializers.ModelSerializer):
     def get_metadata(self, obj) -> dict:
         return {
             "display_title": self.get_display_title(obj),
-            "publication_year": obj.upload_year,
-            "publication_month": obj.upload_month,
+            "publication_year": (
+                obj.publication_date.year if obj.publication_date else obj.upload_year
+            ),
+            "publication_month": (
+                obj.publication_date.month if obj.publication_date else obj.upload_month
+            ),
             "source_host": self.get_source_host(obj),
             "source_page_host": self.get_source_page_host(obj),
             "file_extension": self.get_file_extension(obj),
