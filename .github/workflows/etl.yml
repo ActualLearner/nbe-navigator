@@ -46,4 +46,12 @@ jobs:
           # and has bitten before (#40) — do not "fix" one side without the other.
           EMBEDDINGS_MODEL: ${{ secrets.EMBEDDING_MODEL }}
           ALLOWED_HOSTS: localhost
-        run: python src/manage.py sync_nbe_docs
+        # migrate: idempotent; keeps the nightly run working even if Railway
+        # hasn't deployed the latest schema yet (its entrypoint also migrates).
+        # backfill_publication_dates: idempotent regex pass over stored
+        # markdown/titles — fills publication_date for pre-existing rows and
+        # heals dates whenever the parser improves.
+        run: |
+          python src/manage.py migrate --no-input
+          python src/manage.py backfill_publication_dates
+          python src/manage.py sync_nbe_docs

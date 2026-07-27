@@ -88,7 +88,7 @@ class EmbedPendingDocumentsTests(TestCase):
 
 class SummarizePendingTests(TestCase):
     @patch("documents.services.summarizer.generate_summary")
-    def test_summarize_embedded_documents_updates_summary(self, mock_generate_summary):
+    def test_summarize_pending_documents_updates_summary(self, mock_generate_summary):
         async def _fake_summary(markdown_text):
             return "Short summary"
 
@@ -103,7 +103,7 @@ class SummarizePendingTests(TestCase):
             summary=None,
         )
 
-        summary_ok, summary_err = etl.summarize_embedded_documents()
+        summary_ok, summary_err = etl.summarize_pending_documents()
 
         self.assertEqual(summary_ok, 1)
         self.assertEqual(summary_err, 0)
@@ -112,7 +112,7 @@ class SummarizePendingTests(TestCase):
         self.assertEqual(doc.summary, "Short summary")
 
     @patch("documents.services.summarizer.generate_summary")
-    def test_summarize_embedded_documents_counts_errors(self, mock_generate_summary):
+    def test_summarize_pending_documents_counts_errors(self, mock_generate_summary):
         async def _failing_summary(markdown_text):
             raise RuntimeError("boom")
 
@@ -127,7 +127,7 @@ class SummarizePendingTests(TestCase):
             summary=None,
         )
 
-        summary_ok, summary_err = etl.summarize_embedded_documents()
+        summary_ok, summary_err = etl.summarize_pending_documents()
 
         self.assertEqual(summary_ok, 0)
         self.assertEqual(summary_err, 1)
@@ -156,7 +156,7 @@ class SummarizerThresholdTests(TestCase):
             summary=None,
         )
 
-        summary_ok, summary_err = etl.summarize_embedded_documents()
+        summary_ok, summary_err = etl.summarize_pending_documents()
 
         self.assertEqual((summary_ok, summary_err), (0, 0))
         doc.refresh_from_db()

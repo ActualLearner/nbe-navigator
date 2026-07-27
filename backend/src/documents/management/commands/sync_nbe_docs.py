@@ -32,7 +32,7 @@ class Command(BaseCommand):
         from documents.services.etl import (
             embed_pending_documents,
             harvest_and_extract_seed,
-            summarize_embedded_documents,
+            summarize_pending_documents,
         )
 
         if not options["skip_harvest"]:
@@ -61,7 +61,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  embedded={embed_ok} errors={embed_err}")
 
             self.stdout.write("=== Stage 3: Summarize ===")
-            summary_ok, summary_err = summarize_embedded_documents()
+            summary_ok, summary_err = summarize_pending_documents()
             self.stdout.write(f"  summaries={summary_ok} errors={summary_err}")
 
         self.stdout.write("Done.")
