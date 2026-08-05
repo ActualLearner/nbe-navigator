@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en" data-palette="teal" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Birr AI — Document detail mockup v2</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<script src="switcher.js"></script>
+<script src="effects.js"></script>
+<style>
+  .head-band { position: relative; overflow: hidden; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .head-inner { max-width: 1060px; margin: 0 auto; padding: 26px 24px 30px; position: relative; z-index: 1; }
+  .crumb { font: 400 12px/1 "DM Mono"; color: var(--muted); }
+  .crumb a { color: var(--muted); text-decoration: none; }
+  .crumb a:hover { color: var(--accent); }
+  .chips-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 12px; }
+  .chip-warn { font: 500 11px/1 "DM Mono"; letter-spacing: .05em; padding: 5px 9px; border-radius: 7px; background: color-mix(in srgb, var(--accent-2) 18%, transparent); color: var(--accent-2); }
+  .head-inner h1 { font-size: clamp(22px, 3vw, 30px); max-width: 760px; }
+  .actions-row { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .metagrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-top: 22px; max-width: 860px; }
+  .metagrid > div { background: var(--surface); padding: 12px 16px; }
+  .metagrid .k { font: 400 10.5px/1 "DM Mono"; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .metagrid .v { font: 500 13.5px/1.4 "DM Sans"; margin-top: 6px; }
+  .metagrid .v.mono { font: 400 11.5px/1.4 "DM Mono"; word-break: break-all; }
+
+  .cols { max-width: 1060px; margin: 0 auto; padding: 28px 24px 80px; display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: start; }
+
+  /* Tabs: Summary / Extracted text */
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+  .tab { font: 500 13px/1 "DM Sans"; padding: 10px 14px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; }
+  .tab.on { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .summary-card { padding: 22px 24px; }
+  .summary-card .hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .summary-card .hd h2 { font-size: 16px; }
+  .summary-card p { font-size: 14.5px; }
+  .summary-card p + p { margin-top: 10px; }
+
+  .ask-block { margin-top: 20px; }
+  .ask-block .lbl { font: 500 10.5px/1 "DM Mono"; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+  .ask-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .ask-tile { padding: 13px 15px; font-size: 13.5px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; transition: border-color .15s; color: var(--text); text-align: left; }
+  .ask-tile:hover { border-color: var(--accent); color: var(--accent); }
+  .ask-strip { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  .ask-strip:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  .ask-strip input { flex: 1; border: 0; outline: 0; background: none; color: var(--text); font: 400 14px/1.4 "DM Sans"; padding: 6px 8px; }
+  .ask-strip .scope { font: 500 11px/1 "DM Sans"; color: var(--accent); background: var(--accent-soft); padding: 6px 10px; border-radius: 99px; flex: none; }
+
+  .side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 76px; }
+  .source-card { padding: 18px 20px; border-color: var(--accent); background: var(--accent-soft); position: relative; overflow: hidden; }
+  .source-card .guilloche.sm { top: -80px; right: -80px; }
+  .source-card h3 { font-size: 14px; color: var(--accent); margin-bottom: 6px; position: relative; }
+  .source-card p { font-size: 12px; color: var(--muted); margin-bottom: 14px; word-break: break-all; font-family: "DM Mono"; position: relative; }
+  .source-card .btn { position: relative; }
+
+  .panel { padding: 16px 18px; }
+  .panel h3 { font-size: 14px; margin-bottom: 10px; }
+  .ver { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .ver .vrow { padding: 11px 13px; font-size: 13px; }
+  .ver .vrow + .vrow { border-top: 1px solid var(--border); }
+  .ver .vrow.cur { background: var(--accent-soft); }
+  .ver .vrow .tag { font: 500 9.5px/1 "DM Mono"; letter-spacing: .06em; padding: 3px 6px; border-radius: 5px; margin-left: 6px; }
+  .ver .vrow.cur .tag { background: var(--accent); color: var(--accent-contrast); }
+  .ver .vrow:not(.cur) .tag { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+  .ver .d { font: 400 11px/1 "DM Mono"; color: var(--muted); margin-top: 4px; display: block; }
+  .rel-row { display: block; padding: 10px 0; font-size: 13px; text-decoration: none; color: var(--text); border-top: 1px solid var(--border); }
+  .rel-row:first-of-type { border-top: 0; padding-top: 0; }
+  .rel-row:hover { color: var(--accent); }
+  .rel-row .c { display: block; font: 400 10.5px/1 "DM Mono"; color: var(--muted); margin-top: 4px; letter-spacing: .05em; }
+  @media (max-width: 880px) { .cols { grid-template-columns: 1fr; } .metagrid { grid-template-columns: 1fr 1fr; } .side { position: static; } }
+</style>
+</head>
+<body>
+
+<nav class="topbar">
+  <a class="brand" href="landing.html"><b>Birr AI</b><span>NBE NAVIGATOR</span></a>
+  <div class="navlinks">
+    <a class="dest" href="chat.html">Chat</a>
+    <a class="dest active" href="documents.html">Documents</a>
+    <button class="btn btn-ghost" title="Theme">◐</button>
+    <a href="account.html" style="width:30px; height:30px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:grid; place-items:center; font:600 11px/1 'DM Sans'; margin-left:6px; text-decoration:none">AK</a>
+  </div>
+</nav>
+
+<div class="head-band">
+  <div class="bg-ledger"></div>
+  <div class="head-inner">
+    <div class="crumb"><a href="documents.html">Documents</a> / <a href="documents.html">Directives</a> / FXD-92-2026</div>
+    <div class="chips-row">
+      <span class="badge accent">DIRECTIVE</span>
+      <span class="badge">PDF · 412 KB · 28 PAGES</span>
+      <span class="chip-warn">SUPERSEDES FXD/88/2025</span>
+      <span class="badge">AI-INDEXED ✓</span>
+    </div>
+    <h1 class="display">Directive on Foreign Exchange Allocation and Utilisation No. FXD/92/2026</h1>
+    <div class="actions-row">
+      <a class="btn btn-primary" href="#">↓ Download from nbe.gov.et</a>
+      <a class="btn btn-outline" href="#">↗ View source page</a>
+      <button class="btn btn-outline">♡ Save</button>
+      <button class="btn btn-ghost">⎘ Copy link</button>
+    </div>
+    <div class="metagrid">
+      <div><div class="k">Published</div><div class="v">21 July 2026</div></div>
+      <div><div class="k">Category</div><div class="v">Directives</div></div>
+      <div><div class="k">First indexed</div><div class="v">22 July 2026</div></div>
+      <div><div class="k">Source</div><div class="v mono">nbe.gov.et/…/fxd-92-2026.pdf</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="cols">
+  <main>
+    <div class="tabs">
+      <span class="tab on">AI summary</span>
+      <span class="tab">Extracted text</span>
+    </div>
+
+    <div class="card summary-card">
+      <div class="hd">
+        <h2 class="display">Summary</h2>
+        <span class="badge">GENERATED · JUL 2026</span>
+      </div>
+      <p>This directive restructures how foreign exchange is allocated to importers, prioritizing essential goods — fuel, medicine, agricultural inputs — and introducing a quarterly review of allocation bands by the National Bank.</p>
+      <p>It supersedes FXD/88/2025 in full, tightens documentation requirements for FX applications, and obliges banks to publish their allocation queues monthly. Transition arrangements are covered in Article 19.</p>
+    </div>
+
+    <div class="ask-block">
+      <div class="lbl">Ask about this document</div>
+      <div class="ask-tiles">
+        <button class="ask-tile">What changed from FXD/88/2025?</button>
+        <button class="ask-tile">Who does this apply to?</button>
+        <button class="ask-tile">What are the reporting obligations?</button>
+        <button class="ask-tile">Summarize the transition rules</button>
+      </div>
+      <div class="ask-strip">
+        <span class="scope">⌗ This document</span>
+        <input placeholder="Ask anything about FXD/92/2026…">
+        <button class="btn btn-primary">Ask</button>
+      </div>
+    </div>
+  </main>
+
+  <aside class="side">
+    <div class="card source-card">
+      <svg class="guilloche sm" data-guilloche viewBox="0 0 600 600" aria-hidden="true"></svg>
+      <h3>Official source</h3>
+      <p>nbe.gov.et/directives/fxd-92-2026.pdf</p>
+      <a class="btn btn-primary" style="width:100%; justify-content:center" href="#">Open on nbe.gov.et ↗</a>
+    </div>
+
+    <div class="card panel">
+      <h3 class="display">Version history</h3>
+      <div class="ver">
+        <div class="vrow cur"><b>FXD/92/2026</b><span class="tag">CURRENT</span><span class="d">21 JUL 2026</span></div>
+        <div class="vrow muted">FXD/88/2025<span class="tag">SUPERSEDED</span><span class="d">30 APR 2025</span></div>
+        <div class="vrow muted">FXD/81/2024<span class="tag">SUPERSEDED</span><span class="d">05 SEP 2024</span></div>
+      </div>
+    </div>
+
+    <div class="card panel">
+      <h3 class="display">Related documents</h3>
+      <a class="rel-row" href="#">Retention &amp; Utilisation of Export Earnings FXD/70/2021 <span class="c">DIRECTIVE · 2021</span></a>
+      <a class="rel-row" href="#">Franco Valuta Imports Settlement Directive <span class="c">DIRECTIVE · FEB 2026</span></a>
+      <a class="rel-row" href="#">Public Notice on FX Bureau Licensing Window <span class="c">NOTICE · JUL 2026</span></a>
+    </div>
+  </aside>
+</div>
+
+<footer class="disclaimer">
+  Summaries are AI-generated and may contain errors — the official PDF is authoritative.
+</footer>
+
+</body>
+</html>

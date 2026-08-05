@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en" data-palette="teal" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Birr AI — Landing mockup v2</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&family=Noto+Serif+Ethiopic:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<script src="switcher.js"></script>
+<script src="effects.js"></script>
+<style>
+  .hero { max-width: 920px; margin: 0 auto; padding: 92px 24px 56px; text-align: center; }
+  .hero .provenance { font: 400 11px/1 "DM Mono"; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .hero h1 { font-size: clamp(38px, 6vw, 62px); margin-top: 18px; }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p.lede { margin: 22px auto 0; max-width: 560px; font-size: 17px; color: var(--muted); }
+  .hero .cta-row { margin-top: 32px; display: flex; gap: 12px; justify-content: center; align-items: center; }
+  .hero .btn { padding: 13px 22px; font-size: 15px; }
+  .hero .kbd-hint { font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; margin-left: 6px; }
+
+  /* Live demo frame */
+  .demo-frame { max-width: 720px; margin: 40px auto 0; text-align: left; }
+  .demo-frame .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--border); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--surface-2); }
+  .demo-frame .bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--border); }
+  .demo-frame .bar span { font: 400 11px/1 "DM Mono"; color: var(--muted); margin-left: 6px; }
+  .demo-body { border: 1px solid var(--border); border-radius: 0 0 14px 14px; background: var(--surface); padding: 20px 22px; min-height: 268px; }
+  .demo-q-row { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+  .demo-q-bubble { background: var(--accent); color: var(--accent-contrast); padding: 10px 14px; border-radius: 14px 14px 4px 14px; font-size: 14px; min-height: 38px; min-width: 60px; max-width: 85%; }
+  #demo-q::after { content: ""; display: inline-block; width: 2px; height: 14px; background: var(--accent-contrast); margin-left: 2px; vertical-align: text-bottom; animation: caret 1s step-end infinite; }
+  @keyframes caret { 50% { opacity: 0; } }
+  #demo-thinking { display: none; gap: 4px; padding: 4px 0; }
+  #demo-thinking.on { display: inline-flex; }
+  #demo-thinking i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: think 1.2s ease-in-out infinite; }
+  #demo-thinking i:nth-child(2) { animation-delay: .15s; } #demo-thinking i:nth-child(3) { animation-delay: .3s; }
+  @keyframes think { 40% { transform: translateY(-4px); opacity: .5; } }
+  .demo-answer { opacity: 0; transform: translateY(6px); transition: opacity .5s ease, transform .5s ease; height: 0; overflow: hidden; }
+  .demo-answer.shown { opacity: 1; transform: none; height: auto; }
+  .demo-answer p { font-size: 14px; }
+  .demo-answer p b { color: var(--text); }
+  .demo-cites { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .demo-cites a { font: 500 11px/1 "DM Mono"; color: var(--accent); border: 1px solid var(--border); padding: 6px 9px; border-radius: 7px; text-decoration: none; }
+  .demo-cites a:hover { border-color: var(--accent); }
+  .demo-doc-rows { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .demo-doc-rows .r { display: flex; gap: 10px; align-items: baseline; padding: 9px 12px; font-size: 13px; }
+  .demo-doc-rows .r + .r { border-top: 1px solid var(--border); }
+  .demo-doc-rows .r .c { font: 500 10px/1 "DM Mono"; color: var(--accent); background: var(--accent-soft); padding: 3px 6px; border-radius: 5px; flex: none; }
+  .demo-doc-rows .r .d { margin-left: auto; font: 400 11px/1 "DM Mono"; color: var(--muted); flex: none; }
+
+  /* Corpus-facts wall */
+  .facts { max-width: 1040px; margin: 64px auto 0; padding: 0 24px; }
+  .facts .bento { grid-template-columns: repeat(4, 1fr); }
+  .fact { padding: 26px 24px; text-align: left; }
+  .fact .stat-num, .fact .cnt { font: 600 32px/1 "Space Grotesk"; color: var(--text); letter-spacing: -0.02em; }
+  .fact .stat-num { font-family: "DM Mono"; font-weight: 500; }
+  .fact .k { display: block; font: 400 11px/1.4 "DM Mono"; color: var(--muted); letter-spacing: .07em; text-transform: uppercase; margin-top: 10px; }
+
+  /* Sections */
+  .sections { max-width: 1040px; margin: 0 auto; padding: 72px 24px 0; }
+  .sec-head h2 { font-size: clamp(24px, 3.4vw, 32px); max-width: 520px; }
+  .sec-head p { color: var(--muted); margin-top: 10px; max-width: 520px; font-size: 15px; }
+  section[data-numbered] { margin-bottom: 72px; }
+
+  .feat-bento { margin-top: 32px; }
+  .feat-bento.bento { grid-template-columns: repeat(6, 1fr); }
+  .feat-cell { padding: 26px 24px; }
+  .feat-cell.span-4 { grid-column: span 4; } .feat-cell.span-2 { grid-column: span 2; } .feat-cell.span-3 { grid-column: span 3; }
+  .feat-cell .ov { font: 500 10.5px/1 "DM Mono"; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+  .feat-cell h3 { font-size: 17px; margin: 10px 0 8px; }
+  .feat-cell p { font-size: 13.5px; color: var(--muted); }
+
+  /* Recently indexed strip */
+  .fresh { margin-top: 32px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+  .fresh .row { display: grid; grid-template-columns: 92px 1fr auto; gap: 16px; align-items: center; padding: 13px 20px; text-decoration: none; }
+  .fresh .row:hover { background: var(--surface-2); }
+  .fresh .row + .row { border-top: 1px solid var(--border); }
+  .fresh .dt { font: 400 12px/1 "DM Mono"; color: var(--muted); }
+  .fresh .tt { font-size: 14px; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .fresh .row .badge { justify-self: end; }
+
+  .final { position: relative; overflow: hidden; text-align: center; padding: 88px 24px 108px; border-top: 1px solid var(--border); margin-top: 72px; }
+  .final h2 { font-size: clamp(26px, 4vw, 38px); margin-bottom: 12px; position: relative; z-index: 1; }
+  .final p { color: var(--muted); margin-bottom: 26px; position: relative; z-index: 1; }
+  .final .btn { position: relative; z-index: 1; }
+  @media (max-width: 900px) { .facts .bento { grid-template-columns: repeat(2, 1fr); } .feat-bento.bento { grid-template-columns: 1fr !important; } .feat-cell { grid-column: auto !important; } }
+</style>
+</head>
+<body>
+
+<nav class="topbar">
+  <a class="brand" href="landing.html"><b>Birr AI</b><span>NBE NAVIGATOR</span></a>
+  <div class="navlinks">
+    <a class="dest" href="chat.html">Chat</a>
+    <a class="dest" href="documents.html">Documents</a>
+    <a class="btn btn-outline" href="#" style="margin-left:12px">Sign in</a>
+    <a class="btn btn-primary" href="#">Get started</a>
+  </div>
+</nav>
+
+<header class="hero hero-layers">
+  <div class="hero-glow"></div>
+  <div class="bg-dots"></div>
+  <div class="guilloche-wrap"><svg class="guilloche" data-guilloche viewBox="0 0 600 600" aria-hidden="true"></svg></div>
+
+  <span class="provenance">Built on public documents of the National Bank of Ethiopia</span>
+  <h1 class="display">Every NBE document.<br>One <em>conversation</em> away.</h1>
+  <p class="lede">Ask in plain language, or browse the full index of directives, proclamations, notices, and reports — every answer linked back to the official source.</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="chat.html">Ask Birr AI</a>
+    <a class="btn btn-outline" href="documents.html">Browse the index</a>
+    <span class="kbd-hint"><kbd>/</kbd> to search</span>
+  </div>
+
+  <!-- Autotyping product demo -->
+  <div class="demo-frame">
+    <div class="bar"><i></i><i></i><i></i><span>birr-ai.et/chat</span></div>
+    <div class="demo-body">
+      <div class="demo-q-row"><div class="demo-q-bubble"><span id="demo-q"></span></div></div>
+      <div id="demo-thinking"><i></i><i></i><i></i></div>
+
+      <div class="demo-answer" data-question="What are the minimum capital requirements for payment instrument issuers?">
+        <p>Under <b>Directive ONPS/01/2020</b>, a payment instrument issuer must maintain a minimum paid-up capital of <b>Birr 50 million</b>. Licensed banks and microfinance institutions instead apply for authorization, with capital assessed at the institutional level.</p>
+        <div class="demo-cites">
+          <a href="#">[1] ONPS/01/2020 · Licensing of Payment Instrument Issuers</a>
+          <a href="#">[2] Amendment Directive · 2023</a>
+        </div>
+      </div>
+
+      <div class="demo-answer" data-question="How many directives did NBE release this year?">
+        <p>NBE has released <b>14 directives</b> so far in 2026. The most recent:</p>
+        <div class="demo-doc-rows">
+          <div class="r"><span class="c">DIRECTIVE</span><span>Foreign Exchange Allocation FXD/92/2026</span><span class="d">JUL 2026</span></div>
+          <div class="r"><span class="c">DIRECTIVE</span><span>Reserve Requirement MFA/RR/12/2026</span><span class="d">JUL 2026</span></div>
+          <div class="r"><span class="c">DIRECTIVE</span><span>Franco Valuta Imports Settlement</span><span class="d">FEB 2026</span></div>
+        </div>
+      </div>
+
+      <div class="demo-answer" data-question="Do you have the FX directive from March 2024?">
+        <p>Yes — one document matches: <b>Foreign Exchange Directive FXD/81/2024, Amendment No. 2</b>, published March 2024.</p>
+        <div class="demo-cites"><a href="#">Open document ↗</a><a href="#">Download official PDF</a></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- Corpus facts wall: scramble hero stat + count-up secondaries -->
+<div class="facts reveal">
+  <div class="bento">
+    <div class="fact"><span class="stat-num" data-value="1,247" data-stagger="0">0,000</span><span class="k">Documents indexed</span></div>
+    <div class="fact"><span class="cnt" data-countup="207" data-stagger="1">0</span><span class="k">Directives</span></div>
+    <div class="fact"><span class="cnt" data-countup="32" data-stagger="2">0</span><span class="k">Years covered</span></div>
+    <div class="fact"><span class="cnt" data-countup="11" data-stagger="3">0</span><span class="k">Categories harvested</span></div>
+  </div>
+</div>
+
+<!-- Document ticker -->
+<div class="marquee reveal" style="margin-top:64px" aria-label="Recently indexed NBE documents">
+  <ul class="marquee__content">
+    <li><b>FXD/92/2026</b> Foreign Exchange Allocation &amp; Utilisation</li>
+    <li><b>MFA/RR/12/2026</b> Reserve Requirement Directive</li>
+    <li><b>ONPS/01/2020</b> Payment Instrument Issuers Licensing</li>
+    <li><b>1360/2025</b> Banking Business Proclamation</li>
+    <li><b>Q3 2025/26</b> Quarterly Bulletin</li>
+    <li><b>FIS/01/2024</b> Financial Stability Report</li>
+  </ul>
+  <ul class="marquee__content" aria-hidden="true">
+    <li><b>FXD/92/2026</b> Foreign Exchange Allocation &amp; Utilisation</li>
+    <li><b>MFA/RR/12/2026</b> Reserve Requirement Directive</li>
+    <li><b>ONPS/01/2020</b> Payment Instrument Issuers Licensing</li>
+    <li><b>1360/2025</b> Banking Business Proclamation</li>
+    <li><b>Q3 2025/26</b> Quarterly Bulletin</li>
+    <li><b>FIS/01/2024</b> Financial Stability Report</li>
+  </ul>
+</div>
+
+<main class="numbered sections">
+
+  <section data-numbered class="reveal">
+    <div class="sec-head">
+      <h2 class="display">Ask like you'd ask a colleague.</h2>
+      <p>Content questions, exact counts, availability checks, comparisons — the collection answers in plain language, and every substantive claim carries its source.</p>
+    </div>
+    <div class="bento feat-bento">
+      <div class="feat-cell span-4">
+        <span class="ov">Grounded answers</span>
+        <h3 class="display">Citations, not vibes</h3>
+        <p>Answers separate prose from evidence. Counts come from the database, never estimated from retrieved text — when we say 14 directives, it's a COUNT(*), not a guess.</p>
+      </div>
+      <div class="feat-cell span-2">
+        <span class="ov">Follow-ups</span>
+        <h3 class="display">Context carries</h3>
+        <p>"Summarize it." "Compare them." Pronouns resolve against your conversation.</p>
+      </div>
+      <div class="feat-cell span-2">
+        <span class="ov">Scoped chat</span>
+        <h3 class="display">Pin a document</h3>
+        <p>Open any document and ask questions scoped to just that file.</p>
+      </div>
+      <div class="feat-cell span-2">
+        <span class="ov">Availability</span>
+        <h3 class="display">Honest misses</h3>
+        <p>If a document isn't in the collection, Birr AI says so instead of improvising.</p>
+      </div>
+      <div class="feat-cell span-2">
+        <span class="ov">Recency</span>
+        <h3 class="display">What's new</h3>
+        <p>"What did NBE release last quarter?" resolves against real publication dates.</p>
+      </div>
+    </div>
+  </section>
+
+  <section data-numbered class="reveal">
+    <div class="sec-head">
+      <h2 class="display">A real index, synced nightly.</h2>
+      <p>Search, filter by category and date, sort by newest — and jump straight to the official download on nbe.gov.et. We never re-host or proxy files.</p>
+    </div>
+    <div class="fresh">
+      <a class="row" href="#"><span class="dt">2026-07-21</span><span class="tt">Directive on Foreign Exchange Allocation and Utilisation No. FXD/92/2026</span><span class="badge accent">DIRECTIVE</span></a>
+      <a class="row" href="#"><span class="dt">2026-07-18</span><span class="tt">Public Notice on Interest Rate Corridor Adjustment</span><span class="badge">NOTICE</span></a>
+      <a class="row" href="#"><span class="dt">2026-07-11</span><span class="tt">Quarterly Macroeconomic and Financial Sector Report — Q3 2025/26</span><span class="badge">REPORT</span></a>
+      <a class="row" href="#"><span class="dt">2026-07-02</span><span class="tt">Reserve Requirement Directive No. MFA/RR/12/2026</span><span class="badge accent">DIRECTIVE</span></a>
+    </div>
+  </section>
+
+  <section data-numbered class="reveal">
+    <div class="sec-head">
+      <h2 class="display">Verify everything.</h2>
+      <p>Birr AI is an independent tool, not an official NBE product. Sources are separated from answers by design, so checking the original text is always one click.</p>
+    </div>
+  </section>
+
+</main>
+
+<section class="final">
+  <span class="watermark" aria-hidden="true">ብር</span>
+  <h2 class="display">Start with a question.</h2>
+  <p>Free during beta. Browsing the index requires no account at all.</p>
+  <a class="btn btn-primary" href="chat.html">Open Birr AI</a>
+</section>
+
+<footer class="disclaimer">
+  Birr AI is an independent tool and not an official NBE product. It does not provide legal or compliance advice — always verify against the official source documents.
+</footer>
+
+</body>
+</html>
