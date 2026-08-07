@@ -1,8 +1,8 @@
 # v2 Decisions — Batch Grilling Record
 
-Status: **awaiting review**. Every open question in [prd-v2.md](../prd-v2.md) answered with a recommended path, alternatives, and rationale. Written by a high-capability agent session (Opus 4.8) so that lower-capability implementation agents never have to make these calls themselves. Approved items should be treated as settled; each ticket references these by number (D1, D2, …).
+Status: **awaiting review**. Every open question in [prd-v2.md](../product/prd-v2.md) answered with a recommended path, alternatives, and rationale. Written by a high-capability agent session (Opus 4.8) so that lower-capability implementation agents never have to make these calls themselves. Approved items should be treated as settled; each ticket references these by number (D1, D2, …).
 
-Existing v1 decisions in [decisions.md](../decisions.md) still hold unless explicitly superseded here.
+Existing v1 decisions in [decisions.md](decisions.md) still hold unless explicitly superseded here.
 
 ---
 
@@ -236,7 +236,7 @@ Other Documents, Draft Laws (pressable nav links)
 
 ### D16. Golden dataset format
 
-**Decision:** YAML files in-repo: `backend/src/evals/golden/*.yaml`, one file per question category (counts, availability, lists, facts, summaries, comparisons, scoped). Each case: `id`, `question`, `expected_intent`, `expected_sources` (list of source_urls or document titles), `reference_answer` (optional, for judge), `min_faithfulness` (optional override), `tags`. Seed with ~40 cases derived from docs/likely-user-questions.md; grow via feedback promotion (D19).
+**Decision:** YAML files in-repo: `backend/src/evals/golden/*.yaml`, one file per question category (counts, availability, lists, facts, summaries, comparisons, scoped). Each case: `id`, `question`, `expected_intent`, `expected_sources` (list of source_urls or document titles), `reference_answer` (optional, for judge), `min_faithfulness` (optional override), `tags`. Seed with ~40 cases derived from docs/reference/likely-user-questions.md; grow via feedback promotion (D19).
 
 **Why:** YAML in git = versioned, reviewable, diffable; per-category files keep merge conflicts away when agents add cases in parallel.
 

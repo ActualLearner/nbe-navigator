@@ -4,7 +4,7 @@ Guidance for AI agents working in this repository.
 
 ## Project
 
-NBE Navigator (product name: Birr-AI) — an AI-powered document navigator and RAG chatbot for National Bank of Ethiopia documents. Django/DRF backend (`backend/`), React frontend (`frontend/`). See `docs/prd.md` (v1, shipped scope) and `docs/prd-v2.md` (planned v2 scope).
+NBE Navigator (product name: Birr-AI) — an AI-powered document navigator and RAG chatbot for National Bank of Ethiopia documents. Django/DRF backend (`backend/`), React frontend (`frontend/`). See `docs/product/prd.md` (v1, shipped scope) and `docs/product/prd-v2.md` (planned v2 scope). `docs/README.md` maps the full documentation set.
 
 ## Agent skills
 

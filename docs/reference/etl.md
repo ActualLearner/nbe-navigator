@@ -74,7 +74,7 @@ fetching `1, 2, 3, …` until one of these stops it:
 
 This is plain server-rendered pagination over `requests` — no headless browser —
 so it preserves the free-runner memory profile (see
-[ADR 0002](adr/0002-paginated-harvest.md)). Discovery now sees the full category
+[ADR 0002](../adr/0002-paginated-harvest.md)). Discovery now sees the full category
 (e.g. ~207 directives) instead of only the first page.
 
 It does not download PDFs. Downloading belongs to

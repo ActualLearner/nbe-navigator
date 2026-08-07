@@ -314,4 +314,4 @@ UI and confirm tokens stream instead of the generic error.
 
 - `backend/src/chat/services/rag_chain.py` (primary)
 - `backend/src/chat/tests.py` (tests)
-- `docs/fixes/38-chat-pipeline-signatures.md` (this doc)
+- `docs/archive/fixes/38-chat-pipeline-signatures.md` (this doc)

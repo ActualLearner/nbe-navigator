@@ -1,14 +1,14 @@
 # v2 Planning Handoff
 
-Purpose: if this session dies, a fresh agent (likely Gemini-class) + the user can continue exactly from here. Read `AGENTS.md`, `CONTEXT.md`, `docs/prd-v2.md`, and `docs/design/v2-decisions.md` before doing anything.
+Purpose: if this session dies, a fresh agent (likely Gemini-class) + the user can continue exactly from here. Read `AGENTS.md`, `CONTEXT.md`, `docs/product/prd-v2.md`, and `docs/decisions/v2-decisions.md` before doing anything.
 
 ## State (2026-07-28)
 
 **Done this session:**
-- `docs/prd-v2.md` — v2 requirements, milestones reordered (M1 ingestion → M2 index+alerts → M3 router+deterministic evals → M4 orgs → M5 uploads → M6 model tiers + rate limiting → M7 full eval framework LAST). **BYOK was dropped** (user decision): users never handle API keys; answer-model power comes from subscription tiers (admin-assigned in v2, billing is v3), with per-tier rate limiting on LLM-costing endpoints — see D35/D36.
-- `docs/design/v2-decisions.md` — D1–D42, all decisions with rationale. **User has reviewed and approved M1, M2, and the M3/M7 eval split (D15 hybrid Ragas, D18 tiered CI with ZERO API calls on PRs).** D10–D11 updated (one-click stop-all-alerts + email design consolidation with Supabase auth templates).
+- `docs/product/prd-v2.md` — v2 requirements, milestones reordered (M1 ingestion → M2 index+alerts → M3 router+deterministic evals → M4 orgs → M5 uploads → M6 model tiers + rate limiting → M7 full eval framework LAST). **BYOK was dropped** (user decision): users never handle API keys; answer-model power comes from subscription tiers (admin-assigned in v2, billing is v3), with per-tier rate limiting on LLM-costing endpoints — see D35/D36.
+- `docs/decisions/v2-decisions.md` — D1–D42, all decisions with rationale. **User has reviewed and approved M1, M2, and the M3/M7 eval split (D15 hybrid Ragas, D18 tiered CI with ZERO API calls on PRs).** D10–D11 updated (one-click stop-all-alerts + email design consolidation with Supabase auth templates).
 - `CONTEXT.md` — domain glossary. `AGENTS.md` + `docs/agents/*` — skills config (GitHub tracker, default triage labels). Labels created on repo.
-- `docs/design/v3-ideas.md` — pricing ladder idea + v3 parking lot. Do not ticket.
+- `docs/product/v3-ideas.md` — pricing ladder idea + v3 parking lot. Do not ticket.
 - Site investigations: NBE=WordPress, ESX=WordPress, ECMA=WordPress, MoR=custom JSON API (`/api/domestic-proclamation-by-category/{id}`, plans endpoint; frontend pagination). All in D8.
 - M1+M2 tickets: being published to GitHub Issues (see repo issues, labels `ready-for-agent`/`ready-for-human`, "Blocked by" lines in bodies). Status below.
 

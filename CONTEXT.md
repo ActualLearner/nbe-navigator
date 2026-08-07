@@ -1,6 +1,6 @@
 # CONTEXT.md — Domain Glossary
 
-The shared language for this repo. Agents: use these terms exactly in code, issues, tests, and docs — don't drift to synonyms. Terms marked *(v2)* refer to planned work specified in [docs/prd-v2.md](docs/prd-v2.md) and decided in [docs/design/v2-decisions.md](docs/design/v2-decisions.md).
+The shared language for this repo. Agents: use these terms exactly in code, issues, tests, and docs — don't drift to synonyms. Terms marked *(v2)* refer to planned work specified in [docs/product/prd-v2.md](docs/product/prd-v2.md) and decided in [docs/decisions/v2-decisions.md](docs/decisions/v2-decisions.md).
 
 ## Product
 

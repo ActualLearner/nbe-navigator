@@ -87,7 +87,7 @@ Answer and retrieval quality become measurable, versioned, and regression-gated.
 
 ### Requirements
 
-- **Golden dataset:** a curated, versioned set of questions with expected source documents and reference answers, spanning the question types in docs/likely-user-questions.md (counts, availability, lists, facts, summaries, comparisons, scoped questions) and all active sources.
+- **Golden dataset:** a curated, versioned set of questions with expected source documents and reference answers, spanning the question types in docs/reference/likely-user-questions.md (counts, availability, lists, facts, summaries, comparisons, scoped questions) and all active sources.
 - **Retrieval metrics:** for each golden question, measure whether the expected documents/chunks were retrieved (precision/recall-style scoring).
 - **Answer metrics:** measure faithfulness/groundedness of generated answers against retrieved context (LLM-as-judge is acceptable), and correctness of structured answers (counts, availability) which can be checked exactly.
 - **Regression gate:** the harness runs in CI; a change that degrades scores beyond a threshold fails the pipeline. Scores are tracked over time.
@@ -195,7 +195,7 @@ Two distinct upload surfaces, deliberately separate:
 
 ## 15. Decisions
 
-All open questions from v2 planning are resolved in [docs/design/v2-decisions.md](design/v2-decisions.md). That document is the authoritative record of every architectural and product decision for v2, with rationale and rejected alternatives. Implementation agents must read it before starting any ticket.
+All open questions from v2 planning are resolved in [docs/decisions/v2-decisions.md](../decisions/v2-decisions.md). That document is the authoritative record of every architectural and product decision for v2, with rationale and rejected alternatives. Implementation agents must read it before starting any ticket.
 
 ### Watch items (not decisions — monitor over time)
 

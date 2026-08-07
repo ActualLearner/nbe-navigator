@@ -191,4 +191,4 @@ not performed here per task constraints):
 ## 9. Files
 
 - `frontend/vercel.json` (the fix)
-- `docs/fixes/39-chat-refresh-404.md` (this doc)
+- `docs/archive/fixes/39-chat-refresh-404.md` (this doc)
