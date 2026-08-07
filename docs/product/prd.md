@@ -1,5 +1,7 @@
 # PRD: Birr-AI
 
+> Planned v2 features (multi-source ingestion, alerts, eval harness, router evolution, multitenancy, uploads, model tiers) are specified separately in [prd-v2.md](prd-v2.md).
+
 ## 1. Overview
 
 Birr-AI is a web product for exploring, searching, and understanding public documents from the National Bank of Ethiopia.

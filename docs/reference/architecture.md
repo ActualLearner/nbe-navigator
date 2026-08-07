@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document describes how Birr-AI should be built to satisfy the product requirements in [`prd.md`](prd.md).
+This document describes how Birr-AI should be built to satisfy the product requirements in [`prd.md`](../product/prd.md).
 
 The product has two main surfaces:
 
@@ -317,7 +317,7 @@ Potential search approach:
 
 ## 11. Ingestion and Refresh
 
-The ETL design is documented in `docs/etl.md`. This section defines the
+The ETL design is documented in `docs/reference/etl.md`. This section defines the
 architectural boundary.
 
 Ingestion responsibilities:
@@ -397,12 +397,12 @@ Security requirements:
 
 Recommended docs:
 
-- `docs/prd.md`: product requirements.
-- `docs/architecture.md`: system architecture and major technical choices.
-- `docs/data-model.md`: entities, relationships, and important fields.
-- `docs/etl.md`: source discovery, extraction, refresh, retries, and indexing.
-- `docs/api.md`: backend API contracts.
-- `docs/decisions.md`: lightweight architecture/product decision log.
+- `docs/product/prd.md`: product requirements.
+- `docs/reference/architecture.md`: system architecture and major technical choices.
+- `docs/reference/data-model.md`: entities, relationships, and important fields.
+- `docs/reference/etl.md`: source discovery, extraction, refresh, retries, and indexing.
+- `docs/reference/api.md`: backend API contracts.
+- `docs/decisions/decisions.md`: lightweight architecture/product decision log.
 - `docs/adr/`: focused architecture decision records.
 
 ## 16. Open Architecture Decisions

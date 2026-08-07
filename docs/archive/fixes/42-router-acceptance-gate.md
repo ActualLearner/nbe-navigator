@@ -80,7 +80,7 @@ Full suite (`chat documents users`): **57 pass, 1 skipped**.
 | File | Change |
 |------|--------|
 | `backend/src/chat/test_router.py` | Rewritten — adds `analyze_question_plan` call, intent/categories/selection assertions, replaces `print` with `self.assertEqual` |
-| `docs/fixes/42-router-acceptance-gate.md` | This document |
+| `docs/archive/fixes/42-router-acceptance-gate.md` | This document |
 
 ## Scope
 

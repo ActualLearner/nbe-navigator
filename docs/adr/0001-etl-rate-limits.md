@@ -69,5 +69,5 @@ At-least-once processing is enough because:
 
 ## Related Documents
 
-- `docs/etl.md`
-- `docs/architecture.md`
+- `docs/reference/etl.md`
+- `docs/reference/architecture.md`

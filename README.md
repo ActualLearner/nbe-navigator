@@ -125,13 +125,14 @@ frontend/
 └── .env.example
 docker-compose.yml                   # Local full-stack dev
 docs/
-├── prd.md                           # Product Requirements Document (PRD)
-├── architecture.md                  # Architecture overview
-├── etl.md                           # Nightly synchronous ETL design
-├── api.md                           # Implemented backend API surface
-├── data-model.md                    # Django model and vector table summary
-├── decisions.md                     # Decision log
-└── adr/                             # Architecture Decision Records
+├── README.md                        # Map of all documentation
+├── product/                         # PRDs (v1 shipped, v2 planned), handoff, ideas
+├── decisions/                       # Decision logs (v1 + v2 D1–D42)
+├── adr/                             # Architecture Decision Records
+├── reference/                       # architecture, api, data-model, etl, environment
+├── design/                          # UI design artifacts (screens, mockups)
+├── agents/                          # Agent/skill configuration
+└── archive/                         # Historical docs and fix write-ups
 ```
 
 ---
@@ -151,31 +152,31 @@ docs/
 GitHub Actions runs nightly and calls `manage.py sync_nbe_docs`. The sync path
 is single-process and synchronous: harvest, embed, then summarize. Manual
 one-off triggers remain at `/api/etl/harvest/` and `/api/etl/embed/`. See
-[`docs/architecture.md`](docs/architecture.md#11-ingestion-and-refresh) and
-[`docs/etl.md`](docs/etl.md).
+[`docs/reference/architecture.md`](docs/reference/architecture.md#11-ingestion-and-refresh) and
+[`docs/reference/etl.md`](docs/reference/etl.md).
 
 ### ✅ Phase 3 — Frontend
 
 A React/Vite web UI provides chat and document browsing experiences.
 
-### 🔜 Phase 4 — Multi-tenancy & Private Uploads
+### 🔜 Phase 4 — v2
 
-Allow startups to securely upload their own business plans and internal policies to cross-reference against NBE rules. Each tenant gets isolated vector namespaces within pgvector.
-
-### 🔜 Phase 5 — Bring Your Own Key (BYOK)
-
-Let users supply their own Groq or OpenAI API keys to manage their own rate limits and keep API costs off the platform.
+Multi-source ingestion, alerts, eval harness, multitenancy, private uploads, and
+model tiers — specified in [`docs/product/prd-v2.md`](docs/product/prd-v2.md)
+with decisions in [`docs/decisions/v2-decisions.md`](docs/decisions/v2-decisions.md).
+(BYOK was considered and dropped — see D35/D36.)
 
 ---
 
 ## Docs
 
-For architecture, design decisions, and the full product spec:
+Start at [`docs/README.md`](docs/README.md) — the map of all documentation. Highlights:
 
-- [`docs/architecture.md`](docs/architecture.md) — system architecture and ingestion boundaries
-- [`docs/decisions.md`](docs/decisions.md) — lightweight product and architecture decisions
+- [`docs/reference/architecture.md`](docs/reference/architecture.md) — system architecture and ingestion boundaries
+- [`docs/decisions/`](docs/decisions/) — product and architecture decision logs (v1 + v2)
 - [`docs/adr/`](docs/adr/) — focused architecture decision records
-- [`docs/prd.md`](docs/prd.md) — product requirements document
+- [`docs/product/prd.md`](docs/product/prd.md) — product requirements (v1, shipped)
+- [`docs/product/prd-v2.md`](docs/product/prd-v2.md) — v2 requirements (planned)
 
 ---
 
@@ -197,7 +198,7 @@ fail.
 
 ## Environment variables
 
-See [docs/environment.md](docs/environment.md) for the authoritative list of
+See [docs/reference/environment.md](docs/reference/environment.md) for the authoritative list of
 required variables per surface (frontend build, backend runtime, ETL) and where
 each is validated.
 

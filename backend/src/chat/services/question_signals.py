@@ -50,7 +50,7 @@ _YEAR_RE = re.compile(r"\b(19|20)\d{2}\b")
 
 # Markers that a question is scoped to a document already in play ("this
 # directive", "answer using only this document", "section 4"). Q46–Q50 in
-# docs/likely-user-questions.md §10 use this phrasing.
+# docs/reference/likely-user-questions.md §10 use this phrasing.
 _SCOPE_RE = re.compile(
     r"\bthis (document|directive|regulation|proclamation|notice|guideline|"
     r"report|bulletin|form|circular)\b|"
