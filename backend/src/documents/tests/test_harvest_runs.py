@@ -1,0 +1,130 @@
+"""HarvestRun observability — sync_docs writes per-source run records.
+
+Seam under test: the sync_docs management command's recording behavior.
+ETL stage functions are mocked; the HarvestRun rows are the observable
+output.
+"""
+
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.test import TestCase
+from documents.models import HarvestRun
+from documents.services.pdf_harvester import HarvestSummary
+from documents.tests.factories import seed_sources, source
+
+HARVEST = "documents.services.etl.harvest_source"
+EMBED = "documents.services.etl.embed_pending_documents"
+SUMMARIZE = "documents.services.etl.summarize_pending_documents"
+
+
+class _EsxConnector:
+    slug = "esx"
+
+    def __init__(self, **kwargs):
+        pass
+
+    @property
+    def source(self):
+        return source("esx")
+
+
+class SyncDocsHarvestRunTests(TestCase):
+    def setUp(self):
+        # The test DB runs the 0005 data migration, so all four sources exist.
+        seed_sources()
+
+    def test_harvest_stage_writes_per_source_run_with_counts(self):
+        summary = HarvestSummary(
+            pages_visited=4,
+            pdf_links_found=6,
+            documents_created=3,
+            duplicates_skipped=3,
+            extracted=2,
+            errors=["boom"],
+        )
+        with patch(HARVEST, return_value=summary):
+            call_command("sync_docs", "--source", "nbe", "--stage", "harvest")
+
+        run = HarvestRun.objects.get(source=source("nbe"))
+        self.assertEqual(run.trigger, "cli")
+        self.assertEqual(run.discovered, 6)
+        self.assertEqual(run.new_documents, 3)
+        self.assertEqual(run.extracted, 2)
+        self.assertEqual(run.failed, 1)
+        self.assertIn("boom", run.errors)
+        self.assertIsNotNone(run.started_at)
+        self.assertIsNotNone(run.finished_at)
+
+    def test_trigger_flag_is_recorded_on_run(self):
+        with patch(HARVEST, return_value=HarvestSummary()):
+            call_command(
+                "sync_docs",
+                "--source",
+                "nbe",
+                "--stage",
+                "harvest",
+                "--trigger",
+                "scheduler",
+            )
+
+        run = HarvestRun.objects.get(source=source("nbe"))
+        self.assertEqual(run.trigger, "scheduler")
+
+    def test_embed_and_summarize_stages_update_run_counts(self):
+        with patch(
+            HARVEST,
+            return_value=HarvestSummary(
+                pages_visited=1, pdf_links_found=2, documents_created=2, extracted=2
+            ),
+        ), patch(EMBED, return_value=(5, 1)) as mock_embed, patch(
+            SUMMARIZE, return_value=(3, 0)
+        ) as mock_summarize:
+            call_command("sync_docs", "--source", "nbe", "--stage", "all")
+
+        mock_embed.assert_called_once()
+        mock_summarize.assert_called_once()
+        run = HarvestRun.objects.get(source=source("nbe"))
+        self.assertEqual(run.embedded, 5)
+        self.assertEqual(run.summarized, 3)
+        self.assertEqual(run.failed, 1)
+
+    def test_connector_failure_captured_without_blocking_other_sources(self):
+        results = {"calls": []}
+
+        def fake_harvest(connector):
+            results["calls"].append(connector.slug)
+            if connector.slug == "nbe":
+                raise RuntimeError("nbe exploded")
+            return HarvestSummary(
+                pages_visited=2, pdf_links_found=1, documents_created=1, extracted=1
+            )
+
+        from documents.connectors import CONNECTOR_REGISTRY
+
+        with patch.dict(CONNECTOR_REGISTRY, {"esx": _EsxConnector}), patch(
+            HARVEST, side_effect=fake_harvest
+        ), patch(EMBED, return_value=(0, 0)), patch(SUMMARIZE, return_value=(0, 0)):
+            call_command("sync_docs", "--all")
+
+        self.assertEqual(set(results["calls"]), {"nbe", "esx"})
+
+        nbe_run = HarvestRun.objects.get(source=source("nbe"))
+        esx_run = HarvestRun.objects.get(source=source("esx"))
+        self.assertIn("nbe exploded", nbe_run.errors)
+        self.assertGreater(nbe_run.failed, 0)
+        self.assertEqual(esx_run.discovered, 1)
+        self.assertEqual(esx_run.new_documents, 1)
+
+    def test_every_invocation_produces_per_source_runs(self):
+        with patch(HARVEST, return_value=HarvestSummary()), patch(
+            EMBED, return_value=(0, 0)
+        ), patch(SUMMARIZE, return_value=(0, 0)):
+            call_command("sync_docs", "--source", "nbe")
+
+        self.assertEqual(HarvestRun.objects.filter(source=source("nbe")).count(), 1)
+
+    def test_harvest_run_registered_in_admin(self):
+        from django.contrib import admin
+
+        self.assertIn(HarvestRun, admin.site._registry)

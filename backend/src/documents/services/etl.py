@@ -129,6 +129,7 @@ def harvest_source(connector: Connector) -> HarvestSummary:
             continue
 
         persist_extracted_markdown(document, markdown_text)
+        summary.extracted += 1
         logger.info(
             "Completed extraction for file %d/%d: %s", index, total_files, label
         )
@@ -136,19 +137,24 @@ def harvest_source(connector: Connector) -> HarvestSummary:
     return summary
 
 
-def embed_pending_documents() -> tuple[int, int]:
-    """Embed harvested documents that have markdown but are not embedded."""
+def embed_pending_documents(source=None) -> tuple[int, int]:
+    """Embed harvested documents that have markdown but are not embedded.
+
+    ``source`` optionally scopes the pass to one Source (used by ``sync_docs``
+    when recording per-source run counts); None means all sources.
+    """
     embed_ok = embed_err = 0
 
     # iterator(): each row carries the full extracted markdown, so loading the
     # whole backlog (300+ documents) into a list at once is real memory.
-    pending = (
+    queryset = (
         Document.objects.filter(embedded=False)
         .exclude(extracted_markdown__isnull=True)
         .exclude(extracted_markdown="")
-        .order_by("created_at")
-        .iterator(chunk_size=10)
     )
+    if source is not None:
+        queryset = queryset.filter(source=source)
+    pending = queryset.order_by("created_at").iterator(chunk_size=10)
 
     for doc in pending:
         markdown_text = doc.extracted_markdown or ""
@@ -167,24 +173,28 @@ def embed_pending_documents() -> tuple[int, int]:
     return embed_ok, embed_err
 
 
-def summarize_pending_documents() -> tuple[int, int]:
+def summarize_pending_documents(source=None) -> tuple[int, int]:
     """Summarize documents with extracted markdown that still lack summaries.
 
     Deliberately independent of embedding status: the Gemini embed stage runs
     under a daily quota and can lag by weeks, and a summary only needs the
     markdown — gating on embedded=True starved the summary queue.
+
+    ``source`` optionally scopes the pass to one Source (used by ``sync_docs``
+    when recording per-source run counts); None means all sources.
     """
     from documents.services.summarizer import CONTENT_THRESHOLD, generate_summary
 
     summaries_created = summary_errors = 0
 
-    pending = (
+    queryset = (
         Document.objects.filter(summary__isnull=True)
         .exclude(extracted_markdown__isnull=True)
         .exclude(extracted_markdown="")
-        .order_by("created_at")
-        .iterator(chunk_size=10)
     )
+    if source is not None:
+        queryset = queryset.filter(source=source)
+    pending = queryset.order_by("created_at").iterator(chunk_size=10)
 
     for doc in pending:
         if len(doc.extracted_markdown.strip()) < CONTENT_THRESHOLD:

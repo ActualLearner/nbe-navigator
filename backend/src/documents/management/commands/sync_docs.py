@@ -4,6 +4,10 @@ Replaces ``sync_nbe_docs``: selects sources with ``--source <slug>[,slug]``
 or ``--all`` and pipeline stages with ``--stage harvest|embed|summarize|all``.
 ``--all`` harvests active sources concurrently (different domains, no shared
 rate limit, D1); one source failing never blocks the others.
+
+Every invocation writes a :class:`~documents.models.HarvestRun` per source so
+scheduled runs are observable (PRD §12): started/finished timestamps,
+per-stage counts, truncated error text, and the triggering mode.
 """
 
 from __future__ import annotations
@@ -12,8 +16,21 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+
+# Keep run records readable in the admin; a runaway connector must not fill
+# the errors column with megabytes of text.
+ERRORS_LIMIT = 4000
+
+
+def _truncate_errors(text: str, limit: int = ERRORS_LIMIT) -> str:
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    omitted = len(text) - limit
+    return f"{text[:limit]}... ({omitted} more chars truncated)"
 
 
 class Command(BaseCommand):
@@ -39,11 +56,19 @@ class Command(BaseCommand):
             default="all",
             help="Pipeline stages to run (default: all).",
         )
+        parser.add_argument(
+            "--trigger",
+            choices=["scheduler", "manual", "cli"],
+            default="cli",
+            help="How this run was triggered (recorded on HarvestRun).",
+        )
 
     def handle(self, *args, **options):
         from documents.connectors import active_connectors, get_connector
+        from documents.models import HarvestRun
 
         stage = options["stage"]
+        trigger = options["trigger"]
 
         if options["all"]:
             connectors = active_connectors()
@@ -55,16 +80,29 @@ class Command(BaseCommand):
         else:
             raise CommandError("Provide --source <slug>[,slug] or --all.")
 
-        if stage in ("harvest", "all"):
-            self._run_harvest(connectors, concurrent=bool(options["all"]))
-        if stage in ("embed", "all"):
-            self._run_embed()
-        if stage in ("summarize", "all"):
-            self._run_summarize()
+        runs = {
+            connector.slug: HarvestRun.objects.create(
+                source=connector.source, trigger=trigger
+            )
+            for connector in connectors
+        }
+
+        try:
+            if stage in ("harvest", "all"):
+                self._run_harvest(connectors, runs, concurrent=bool(options["all"]))
+            if stage in ("embed", "all"):
+                self._run_embed(runs)
+            if stage in ("summarize", "all"):
+                self._run_summarize(runs)
+        finally:
+            now = timezone.now()
+            for run in runs.values():
+                run.finished_at = now
+                run.save(update_fields=["finished_at"])
 
         self.stdout.write("Done.")
 
-    def _run_harvest(self, connectors, *, concurrent: bool):
+    def _run_harvest(self, connectors, runs, *, concurrent: bool):
         if not connectors:
             self.stdout.write("=== Stage 1: Harvest ===\n  no connectors to run")
             return
@@ -80,44 +118,77 @@ class Command(BaseCommand):
                 }
                 for future in as_completed(futures):
                     connector = futures[future]
-                    self._report(connector, future.result())
+                    self._record(connector, runs[connector.slug], future.result())
             return
 
         for connector in connectors:
-            self._report(connector, self._harvest_one(connector))
+            self._record(connector, runs[connector.slug], self._harvest_one(connector))
 
     def _harvest_one(self, connector):
-        """Run one connector's harvest; never raise — failure is reported."""
+        """Run one connector's harvest; return (summary, error) — never raise.
+
+        Returns ``(None, error_text)`` when the connector raised, so the
+        caller can record the failure without the worker thread touching the
+        database (threads may not outlive a run and must not hold connections).
+        """
         from documents.services.etl import harvest_source
 
         try:
-            return harvest_source(connector)
-        except Exception:
+            return harvest_source(connector), None
+        except Exception as exc:
             logger.exception("Harvest failed for source %s", connector.slug)
-            return None
+            return None, str(exc)
 
-    def _report(self, connector, summary) -> None:
-        if summary is None:
+    def _record(self, connector, run, result) -> None:
+        summary, error = result
+        if error is not None:
+            run.failed += 1
+            run.errors = _truncate_errors(f"{connector.slug}: {error}")
+            run.save(update_fields=["failed", "errors"])
             self.stdout.write(f"  FAILED: {connector.slug} (see logs)")
             return
+
+        run.discovered = summary.pdf_links_found
+        run.new_documents = summary.documents_created
+        run.extracted = summary.extracted
+        run.failed += len(summary.errors)
+        run.errors = _truncate_errors("\n".join(summary.errors))
+        run.save(
+            update_fields=[
+                "discovered",
+                "new_documents",
+                "extracted",
+                "failed",
+                "errors",
+            ]
+        )
         self.stdout.write(
             f"  {connector.slug}: pages={summary.pages_visited} "
             f"created={summary.documents_created} "
+            f"extracted={summary.extracted} "
             f"skipped={summary.duplicates_skipped} errors={len(summary.errors)}"
         )
         for err in summary.errors:
             logger.warning(err)
 
-    def _run_embed(self):
+    def _run_embed(self, runs):
         from documents.services.etl import embed_pending_documents
 
         self.stdout.write("=== Stage 2: Embed ===")
-        embed_ok, embed_err = embed_pending_documents()
-        self.stdout.write(f"  embedded={embed_ok} errors={embed_err}")
+        for slug, run in runs.items():
+            embed_ok, embed_err = embed_pending_documents(source=run.source)
+            run.embedded = embed_ok
+            run.failed += embed_err
+            run.save(update_fields=["embedded", "failed"])
+            self.stdout.write(f"  {slug}: embedded={embed_ok} errors={embed_err}")
 
-    def _run_summarize(self):
+    def _run_summarize(self, runs):
         from documents.services.etl import summarize_pending_documents
 
         self.stdout.write("=== Stage 3: Summarize ===")
-        summary_ok, summary_err = summarize_pending_documents()
-        self.stdout.write(f"  summaries={summary_ok} errors={summary_err}")
+        for slug, run in runs.items():
+            summary_ok, summary_err = summarize_pending_documents(source=run.source)
+            run.summarized = summary_ok
+            run.failed += summary_err
+            run.save(update_fields=["summarized", "failed"])
+            self.stdout.write(f"  {slug}: summaries={summary_ok} errors={summary_err}")
