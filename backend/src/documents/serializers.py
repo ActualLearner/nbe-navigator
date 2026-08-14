@@ -2,7 +2,7 @@ from urllib.parse import urlparse
 
 from rest_framework import serializers
 
-from .models import Document
+from .models import Document, Source
 
 
 def _filename_from_url(url: str) -> str:
@@ -137,3 +137,12 @@ class DocumentSerializer(serializers.ModelSerializer):
 class DocumentDetailSerializer(DocumentSerializer):
     class Meta(DocumentSerializer.Meta):
         fields = DocumentSerializer.Meta.fields + ["extracted_markdown"]
+
+
+class SourceSerializer(serializers.ModelSerializer):
+    document_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Source
+        fields = ["slug", "name", "document_count"]
+        read_only_fields = fields

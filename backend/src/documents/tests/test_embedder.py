@@ -5,8 +5,8 @@ import os
 from asgiref.sync import async_to_sync
 from core.vector_store import get_vector_store
 from django.test import TestCase
-from documents.models import Document
 from documents.services.embedder import embed_document
+from documents.tests.factories import create_document
 
 
 class EmbedderIdempotencyTests(TestCase):
@@ -18,7 +18,7 @@ class EmbedderIdempotencyTests(TestCase):
         # ensure test adapter
         os.environ["VECTOR_ADAPTER"] = "dummy"
 
-        doc = Document.objects.create(
+        doc = create_document(
             filename="test.pdf",
             title="Test",
             source_url="https://nbe.gov.et/files/test.pdf",
@@ -59,7 +59,7 @@ class EmbedderUpsertSeamTests(TestCase):
     def test_embed_document_deletes_previous_chunks_first(self):
         from unittest.mock import AsyncMock, patch
 
-        doc = Document.objects.create(
+        doc = create_document(
             filename="upsert.pdf",
             title="Upsert",
             source_url="https://nbe.gov.et/files/upsert.pdf",

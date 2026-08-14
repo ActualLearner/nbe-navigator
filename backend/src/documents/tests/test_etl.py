@@ -4,13 +4,13 @@ from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
-from documents.models import Document
 from documents.services import etl
 from documents.services.pdf_harvester import (
     DiscoveredPdf,
     PdfHarvestSummary,
     PendingPdf,
 )
+from documents.tests.factories import create_document
 
 
 class HarvestAndExtractSeedTests(TestCase):
@@ -20,7 +20,7 @@ class HarvestAndExtractSeedTests(TestCase):
     def test_harvest_and_extract_seed_persists_markdown(
         self, mock_harvest_pdf_seed, mock_download_pdf_to_file, mock_sleep
     ):
-        doc = Document.objects.create(
+        doc = create_document(
             filename="seed.pdf",
             title="Seed",
             source_url="https://example.com/seed.pdf",
@@ -69,7 +69,7 @@ class EmbedPendingDocumentsTests(TestCase):
 
         mock_embed_document.side_effect = _fake_embed
 
-        doc = Document.objects.create(
+        doc = create_document(
             filename="doc.pdf",
             title="Doc",
             source_url="https://example.com/doc.pdf",
@@ -94,7 +94,7 @@ class SummarizePendingTests(TestCase):
 
         mock_generate_summary.side_effect = _fake_summary
 
-        doc = Document.objects.create(
+        doc = create_document(
             filename="summary.pdf",
             title="Summary",
             source_url="https://example.com/summary.pdf",
@@ -118,7 +118,7 @@ class SummarizePendingTests(TestCase):
 
         mock_generate_summary.side_effect = _failing_summary
 
-        Document.objects.create(
+        create_document(
             filename="summary-error.pdf",
             title="Summary Error",
             source_url="https://example.com/summary-error.pdf",
@@ -147,7 +147,7 @@ class SummarizerThresholdTests(TestCase):
     def test_short_document_is_marked_done_with_empty_summary(self):
         # The ETL queue must not retry permanently-short documents forever:
         # they get summary="" (rendered as "no summary") and leave the queue.
-        doc = Document.objects.create(
+        doc = create_document(
             filename="tiny.pdf",
             title="Tiny",
             source_url="https://example.com/tiny.pdf",

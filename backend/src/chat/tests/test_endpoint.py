@@ -3,7 +3,7 @@
 from asgiref.sync import async_to_sync
 from chat.models import ChatMessage, ChatSession
 from django.test import TransactionTestCase
-from documents.models import Document
+from documents.tests.factories import create_document
 from rest_framework.test import APIClient
 from users.models import User
 
@@ -72,7 +72,7 @@ class ChatEndpointTests(TransactionTestCase):
         self.client.force_authenticate(user=self.user)
         from unittest.mock import AsyncMock, patch
 
-        doc = Document.objects.create(
+        doc = create_document(
             filename="pinned.pdf",
             title="Pinned Doc",
             category="Directives",

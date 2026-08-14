@@ -5,7 +5,7 @@ import uuid
 from chat.services.question_signals import analyze_question_plan
 from chat.services.structured_retrieval import build_structured_context
 from django.test import TestCase
-from documents.models import Document
+from documents.tests.factories import create_document
 
 from .helpers import TODAY as _TODAY
 
@@ -18,7 +18,7 @@ class StructuredRetrievalTests(TestCase):
         defaults.setdefault(
             "source_url", f"https://nbe.gov.et/files/{uuid.uuid4().hex}.pdf"
         )
-        return Document.objects.create(**defaults)
+        return create_document(**defaults)
 
     def test_counts_only_matching_category_and_window(self):
         self._make(category="Directives", upload_year=2026, upload_month=5, title="A")

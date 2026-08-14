@@ -1,8 +1,10 @@
 import uuid
 
+from django.db import IntegrityError
 from django.test import TestCase
 from documents.models import Document
-from documents.views import DocumentDetailView, DocumentIndexView
+from documents.tests.factories import create_document, seed_sources, source
+from documents.views import DocumentDetailView, DocumentIndexView, SourceListView
 from rest_framework.test import APIRequestFactory, force_authenticate
 from users.models import User
 
@@ -14,7 +16,7 @@ class DocumentIndexApiTests(TestCase):
             supabase_id=uuid.uuid4(), email="tester@example.com"
         )
 
-        Document.objects.create(
+        create_document(
             filename="alpha.pdf",
             title="Alpha Policy",
             source_url="https://nbe.gov.et/files/alpha.pdf",
@@ -24,7 +26,7 @@ class DocumentIndexApiTests(TestCase):
             summary="Alpha summary",
             embedded=True,
         )
-        Document.objects.create(
+        create_document(
             filename="beta.pdf",
             title="Beta Notice",
             source_url="https://nbe.gov.et/files/beta.pdf",
@@ -63,12 +65,74 @@ class DocumentIndexApiTests(TestCase):
         self.assertIn("extracted_markdown", response.data)
 
 
+class SourceApiTests(TestCase):
+    def test_sources_endpoint_lists_seeded_sources_with_document_counts(self):
+        seed_sources()
+        nbe = source("nbe")
+        esx = source("esx")
+        create_document(
+            filename="alpha.pdf",
+            title="Alpha Policy",
+            source_url="https://nbe.gov.et/files/source-alpha.pdf",
+            source=nbe,
+        )
+        create_document(
+            filename="beta.pdf",
+            title="Beta Notice",
+            source_url="https://nbe.gov.et/files/source-beta.pdf",
+            source=nbe,
+        )
+        create_document(
+            filename="listing.pdf",
+            title="Listing Rules",
+            source_url="https://esx.et/files/listing.pdf",
+            source=esx,
+        )
+
+        request = APIRequestFactory().get("/api/sources/")
+        response = SourceListView.as_view()(request)
+
+        self.assertEqual(response.status_code, 200)
+        by_slug = {row["slug"]: row for row in response.data}
+        self.assertEqual(set(by_slug), {"nbe", "esx", "ecma", "mor"})
+        self.assertEqual(
+            by_slug["nbe"],
+            {
+                "slug": "nbe",
+                "name": "National Bank of Ethiopia",
+                "document_count": 2,
+            },
+        )
+        self.assertEqual(by_slug["esx"]["document_count"], 1)
+        self.assertEqual(by_slug["ecma"]["document_count"], 0)
+        self.assertEqual(by_slug["mor"]["document_count"], 0)
+
+    def test_source_url_remains_global_dedupe_key(self):
+        nbe = source("nbe")
+        esx = source("esx")
+        source_url = "https://shared.example.com/regulation.pdf"
+        create_document(
+            filename="nbe.pdf",
+            title="NBE Copy",
+            source_url=source_url,
+            source=nbe,
+        )
+
+        with self.assertRaises(IntegrityError):
+            create_document(
+                filename="esx.pdf",
+                title="ESX Copy",
+                source_url=source_url,
+                source=esx,
+            )
+
+
 class DocumentCanonicalRouteTests(TestCase):
     def setUp(self):
         self.user = User.objects.create(
             supabase_id=uuid.uuid4(), email="route@example.com"
         )
-        Document.objects.create(
+        create_document(
             filename="route.pdf",
             title="Route Document",
             source_url="https://nbe.gov.et/files/route.pdf",
@@ -109,7 +173,7 @@ class DocumentPublicAccessTests(TestCase):
         from rest_framework.test import APIClient
 
         self.client = APIClient()  # no authentication
-        self.document = Document.objects.create(
+        self.document = create_document(
             filename="public.pdf",
             title="Public Directive",
             source_url="https://nbe.gov.et/files/public.pdf",
@@ -156,7 +220,7 @@ class SavedDocumentApiTests(TestCase):
         self.other_user = User.objects.create(
             supabase_id=uuid.uuid4(), email="other@example.com"
         )
-        self.document = Document.objects.create(
+        self.document = create_document(
             filename="saved.pdf",
             title="Saved Directive",
             source_url="https://nbe.gov.et/files/saved.pdf",
@@ -188,7 +252,7 @@ class SavedDocumentApiTests(TestCase):
         from documents.models import SavedDocument
 
         SavedDocument.objects.create(user=self.user, document=self.document)
-        other_document = Document.objects.create(
+        other_document = create_document(
             filename="other.pdf",
             title="Other Saved Directive",
             source_url="https://nbe.gov.et/files/other.pdf",
