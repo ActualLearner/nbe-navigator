@@ -48,6 +48,20 @@ class HarvestRunMigrationTests(TransactionTestCase):
         return executor.loader.project_state(targets).apps
 
     def test_harvestrun_table_is_created(self):
+        # Ensure the Source row exists regardless of test ordering: 0005's data
+        # migration may not have re-run if a prior migration test left the
+        # documents app at 0005 with a flushed Source table.
+        old_apps = self._migrate(self.migrate_from)
+        OldSource = old_apps.get_model("documents", "Source")
+        OldSource.objects.get_or_create(
+            slug="nbe",
+            defaults={
+                "name": "National Bank of Ethiopia",
+                "institution": "National Bank of Ethiopia",
+                "homepage_url": "https://nbe.gov.et",
+            },
+        )
+
         new_apps = self._migrate(self.migrate_to)
         HarvestRun = new_apps.get_model("documents", "HarvestRun")
         Source = new_apps.get_model("documents", "Source")

@@ -89,6 +89,42 @@ class SyncDocsHarvestRunTests(TestCase):
         self.assertEqual(run.summarized, 3)
         self.assertEqual(run.failed, 1)
 
+    def test_stage_embed_is_scoped_to_selected_source(self):
+        """Regression (#67): --source must scope embed/summarize to that source.
+
+        The merged #67 sync_docs ran embed/summarize globally, so
+        ``--source nbe --stage embed`` embedded every source's pending
+        documents. Per D7 the --source flag selects which sources sync; every
+        stage must respect it.
+        """
+        nbe = source("nbe")
+        source("esx")
+        with patch(HARVEST, return_value=HarvestSummary()), patch(
+            EMBED, return_value=(0, 0)
+        ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
+            call_command("sync_docs", "--source", "nbe", "--stage", "all")
+
+        mock_embed.assert_called_once_with(source=nbe)
+        mock_summarize.assert_called_once_with(source=nbe)
+
+    def test_all_scopes_embed_and_summarize_per_source(self):
+        """--all embeds/summarizes each source with its own source scoping."""
+        from documents.connectors import CONNECTOR_REGISTRY
+
+        with patch.dict(CONNECTOR_REGISTRY, {"esx": _EsxConnector}), patch(
+            HARVEST, return_value=HarvestSummary()
+        ), patch(EMBED, return_value=(0, 0)) as mock_embed, patch(
+            SUMMARIZE, return_value=(0, 0)
+        ) as mock_summarize:
+            call_command("sync_docs", "--all")
+
+        embed_sources = {c.kwargs["source"].slug for c in mock_embed.call_args_list}
+        summarize_sources = {
+            c.kwargs["source"].slug for c in mock_summarize.call_args_list
+        }
+        self.assertEqual(embed_sources, {"nbe", "esx"})
+        self.assertEqual(summarize_sources, {"nbe", "esx"})
+
     def test_connector_failure_captured_without_blocking_other_sources(self):
         results = {"calls": []}
 
