@@ -1,9 +1,40 @@
 from django.db import models
 
 
+class Source(models.Model):
+    NBE_SLUG = "nbe"
+
+    slug = models.SlugField(max_length=32, unique=True)
+    name = models.CharField(max_length=255)
+    institution = models.CharField(max_length=255)
+    homepage_url = models.URLField(max_length=1000)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return self.name
+
+
 class Document(models.Model):
+    class DocKind(models.TextChoices):
+        FILE = "file", "File"
+        HTML_PAGE = "html_page", "HTML page"
+
     filename = models.CharField(max_length=255)
     title = models.CharField(max_length=500, blank=True)
+    source = models.ForeignKey(
+        Source,
+        on_delete=models.PROTECT,
+        related_name="documents",
+    )
+    doc_kind = models.CharField(
+        max_length=20,
+        choices=DocKind.choices,
+        default=DocKind.FILE,
+    )
     source_url = models.URLField(max_length=1000, unique=True)
     source_page = models.URLField(max_length=1000, blank=True)
     category = models.CharField(max_length=255, blank=True)

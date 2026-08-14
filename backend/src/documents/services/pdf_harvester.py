@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlu
 
 import requests
 from bs4 import BeautifulSoup
-from documents.models import Document
+from documents.models import Document, Source
 from documents.scraper_config import PdfSeed
 
 logger = logging.getLogger(__name__)
@@ -300,18 +300,23 @@ def download_pdf_to_file(
     return pdf_path
 
 
-def register_document(pdf: DiscoveredPdf) -> tuple[Document, bool]:
+def register_document(
+    pdf: DiscoveredPdf, *, source: Source | None = None
+) -> tuple[Document, bool]:
     """
     Create or update a Document record keyed on source_url.
 
     Returns (document, created).  Does NOT download bytes — the caller
     decides whether a download is needed based on the returned flags.
     """
+    source = source or Source.objects.get(slug=Source.NBE_SLUG)
     document, created = Document.objects.get_or_create(
         source_url=pdf.source_url,
         defaults={
             "filename": Path(urlparse(pdf.source_url).path).name,
             "title": pdf.title,
+            "source": source,
+            "doc_kind": Document.DocKind.FILE,
             "source_page": pdf.source_page,
             "category": pdf.category,
             "upload_year": pdf.upload_year,
@@ -428,6 +433,7 @@ def harvest_pdf_seed(
             summary.errors.append(f"{detail_url}: no PDF found on detail page")
 
     registered_urls: set[str] = set()
+    nbe_source = Source.objects.get(slug=Source.NBE_SLUG)
     for pdf in direct_pdfs:
         # A direct link and a detail page can resolve to the same PDF; register
         # each source_url once.
@@ -436,7 +442,7 @@ def harvest_pdf_seed(
         registered_urls.add(pdf.source_url)
         summary.pdf_links_found += 1
 
-        document, created = register_document(pdf)
+        document, created = register_document(pdf, source=nbe_source)
 
         if created:
             summary.documents_created += 1

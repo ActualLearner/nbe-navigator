@@ -1,7 +1,6 @@
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
-from documents.models import Document
 from documents.services import etl
 from documents.services.summarizer import (
     ELISION_MARKER,
@@ -9,6 +8,7 @@ from documents.services.summarizer import (
     fit_to_token_budget,
 )
 from documents.services.token_utils import estimate_tokens
+from documents.tests.factories import create_document
 
 
 class FitToTokenBudgetTests(SimpleTestCase):
@@ -35,7 +35,7 @@ class SummarizeQueueTests(TestCase):
 
         mock_generate_summary.side_effect = _fake_summary
 
-        doc = Document.objects.create(
+        doc = create_document(
             filename="unembedded.pdf",
             title="Unembedded",
             source_url="https://example.com/unembedded.pdf",
@@ -52,14 +52,14 @@ class SummarizeQueueTests(TestCase):
 
     @patch("documents.services.summarizer.generate_summary")
     def test_documents_without_markdown_are_not_queued(self, mock_generate_summary):
-        Document.objects.create(
+        create_document(
             filename="empty.pdf",
             title="Empty",
             source_url="https://example.com/empty.pdf",
             extracted_markdown="",
             summary=None,
         )
-        Document.objects.create(
+        create_document(
             filename="never-extracted.pdf",
             title="Never",
             source_url="https://example.com/never.pdf",

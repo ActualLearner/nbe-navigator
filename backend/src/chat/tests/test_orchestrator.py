@@ -4,7 +4,7 @@ from datetime import date
 
 from chat.services.rag_chain import RagChatBot
 from django.test import TestCase, TransactionTestCase
-from documents.models import Document
+from documents.tests.factories import create_document
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
@@ -42,7 +42,7 @@ class OrchestratorWiringTests(TransactionTestCase):
         else:
             last_year, last_month = today.year, today.month - 1
 
-        Document.objects.create(
+        create_document(
             filename="x.pdf",
             title="Directive X",
             category="Directives",
@@ -186,7 +186,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
         document's source_url survive retrieval, the pinned document appears
         in the structured payload, and other corpus documents do not leak
         into sources (issues #41/#46)."""
-        pinned = Document.objects.create(
+        pinned = create_document(
             filename="pinned.pdf",
             title="Payment Instrument Issuer Directive",
             category="Directives",
@@ -194,7 +194,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
             upload_year=2024,
             upload_month=7,
         )
-        Document.objects.create(
+        create_document(
             filename="other.pdf",
             title="Negarit Gazeta",
             category="Regulation",
@@ -225,7 +225,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
     def test_pinned_document_without_embedded_chunks_falls_back_to_corpus(self):
         """If the pinned document has no embedded chunks, retrieval must fall
         back to the unfiltered set instead of answering from empty context."""
-        pinned = Document.objects.create(
+        pinned = create_document(
             filename="unembedded.pdf",
             title="Unembedded Directive",
             category="Directives",

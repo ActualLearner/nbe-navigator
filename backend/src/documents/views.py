@@ -13,8 +13,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Document, SavedDocument
-from .serializers import DocumentDetailSerializer, DocumentSerializer
+from .models import Document, SavedDocument, Source
+from .serializers import DocumentDetailSerializer, DocumentSerializer, SourceSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,18 @@ class DocumentPagination(PageNumberPagination):
     page_size_query_param = "page_size"
     max_page_size = 48
     page_query_param = "page"
+
+
+class SourceListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        queryset = (
+            Source.objects.filter(active=True)
+            .annotate(document_count=Count("documents"))
+            .order_by("slug")
+        )
+        return Response(SourceSerializer(queryset, many=True).data)
 
 
 def _parse_bool(value: str, name: str) -> bool | None:

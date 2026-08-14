@@ -1,11 +1,11 @@
 from datetime import date
 
 from django.test import SimpleTestCase, TestCase
-from documents.models import Document
 from documents.serializers import DocumentSerializer
 from documents.services import etl
 from documents.services.extractor import markdown_has_content
 from documents.services.publication_date import parse_publication_date
+from documents.tests.factories import create_document
 
 
 class ParsePublicationDateTests(SimpleTestCase):
@@ -65,7 +65,7 @@ class MarkdownHasContentTests(SimpleTestCase):
 
 class PersistExtractedMarkdownTests(TestCase):
     def test_persist_sets_publication_date_from_content(self):
-        doc = Document.objects.create(
+        doc = create_document(
             filename="dated.pdf",
             title="Directive",
             source_url="https://example.com/dated.pdf",
@@ -77,7 +77,7 @@ class PersistExtractedMarkdownTests(TestCase):
         self.assertEqual(doc.publication_date, date(2025, 12, 31))
 
     def test_persist_leaves_date_null_when_unparsable(self):
-        doc = Document.objects.create(
+        doc = create_document(
             filename="undated.pdf",
             title="Notice",
             source_url="https://example.com/undated.pdf",
@@ -89,7 +89,7 @@ class PersistExtractedMarkdownTests(TestCase):
 
 class PublicationDateSerializationTests(TestCase):
     def test_serializer_prefers_parsed_date_over_upload_path(self):
-        doc = Document.objects.create(
+        doc = create_document(
             filename="doc.pdf",
             title="Doc",
             source_url="https://example.com/doc.pdf",
@@ -103,7 +103,7 @@ class PublicationDateSerializationTests(TestCase):
         self.assertEqual(data["metadata"]["publication_month"], 7)
 
     def test_serializer_falls_back_to_upload_path(self):
-        doc = Document.objects.create(
+        doc = create_document(
             filename="doc2.pdf",
             title="Doc 2",
             source_url="https://example.com/doc2.pdf",
@@ -116,14 +116,14 @@ class PublicationDateSerializationTests(TestCase):
 
 class NewestPublishedSortTests(TestCase):
     def test_sort_prefers_parsed_dates_and_mixes_fallback(self):
-        older = Document.objects.create(
+        older = create_document(
             filename="older.pdf",
             title="Older",
             source_url="https://example.com/older.pdf",
             upload_year=2026,
             upload_month=1,
         )
-        newer = Document.objects.create(
+        newer = create_document(
             filename="newer.pdf",
             title="Newer",
             source_url="https://example.com/newer.pdf",
@@ -131,7 +131,7 @@ class NewestPublishedSortTests(TestCase):
             upload_month=3,
             publication_date=date(2026, 7, 21),
         )
-        undated = Document.objects.create(
+        undated = create_document(
             filename="undated.pdf",
             title="Undated",
             source_url="https://example.com/undated.pdf",
@@ -143,7 +143,7 @@ class NewestPublishedSortTests(TestCase):
         self.assertEqual(ids, [newer.pk, older.pk, undated.pk])
 
     def test_year_filter_uses_effective_publication_year(self):
-        Document.objects.create(
+        create_document(
             filename="a.pdf",
             title="A",
             source_url="https://example.com/a.pdf",
@@ -151,7 +151,7 @@ class NewestPublishedSortTests(TestCase):
             upload_month=5,
             publication_date=date(2026, 7, 21),
         )
-        Document.objects.create(
+        create_document(
             filename="b.pdf",
             title="B",
             source_url="https://example.com/b.pdf",

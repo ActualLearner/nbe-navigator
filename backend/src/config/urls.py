@@ -6,6 +6,7 @@ from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
 from django.views.decorators.csrf import csrf_exempt
+from documents.views import SourceListView
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,7 @@ urlpatterns = [
     path("api/health/", health),
     path("api/etl/harvest/", trigger_harvest),
     path("api/etl/embed/", trigger_embed),
+    path("api/sources/", SourceListView.as_view(), name="source-list"),
     path("api/", include("users.urls")),
     path("api/documents/", include("documents.urls")),
     path("api/", include("chat.urls")),
