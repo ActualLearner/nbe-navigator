@@ -4,61 +4,149 @@ from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
+from documents.connectors.base import DiscoveredItem
+from documents.connectors.nbe import NbePdfConnector
 from documents.services import etl
-from documents.services.pdf_harvester import (
-    DiscoveredPdf,
-    PdfHarvestSummary,
-    PendingPdf,
-)
-from documents.tests.factories import create_document
+from documents.tests.factories import create_document, source
 
 
-class HarvestAndExtractSeedTests(TestCase):
+class _DiscoveringConnector(NbePdfConnector):
+    """NBE-shaped connector whose discover() yields canned items."""
+
+    def __init__(self, items, **kwargs):
+        super().__init__(**kwargs)
+        self.items = items
+        self.pages_visited = 1
+
+    def discover(self):
+        return iter(self.items)
+
+
+def _item(url: str, title: str = "Seed") -> DiscoveredItem:
+    return DiscoveredItem(
+        source_url=url,
+        title=title,
+        category="Test",
+        source_page="https://nbe.gov.et/mandates/directives/",
+        upload_year=None,
+        upload_month=None,
+    )
+
+
+class HarvestSourceTests(TestCase):
     @patch("documents.services.etl.time.sleep")
     @patch("documents.services.etl.download_pdf_to_file")
-    @patch("documents.services.etl.harvest_pdf_seed")
-    def test_harvest_and_extract_seed_persists_markdown(
-        self, mock_harvest_pdf_seed, mock_download_pdf_to_file, mock_sleep
+    def test_harvest_source_persists_markdown(
+        self, mock_download_pdf_to_file, mock_sleep
     ):
-        doc = create_document(
-            filename="seed.pdf",
-            title="Seed",
-            source_url="https://example.com/seed.pdf",
-        )
-        discovered_pdf = DiscoveredPdf(
-            source_url="https://example.com/seed.pdf",
-            title="Seed",
-            category="Test",
-            source_page="https://example.com/seed",
-            upload_year=None,
-            upload_month=None,
-        )
+        nbe = source("nbe")
+        discovered = _item("https://example.com/seed.pdf")
 
         temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
         pdf_path = Path(temp_file.name)
         temp_file.close()
 
-        mock_harvest_pdf_seed.return_value = (
-            PdfHarvestSummary(pages_visited=1, pdf_links_found=1, documents_created=0),
-            [PendingPdf(document=doc, pdf=discovered_pdf)],
-        )
         mock_download_pdf_to_file.return_value = pdf_path
 
         real_extract = etl.extract_pdf_to_text
         etl.extract_pdf_to_text = lambda path, title=None: "# extracted markdown"
 
         try:
-            summary = etl.harvest_and_extract_seed(
-                type("Seed", (), {"url": "https://example.com/seed"})()
-            )
+            summary = etl.harvest_source(_DiscoveringConnector([discovered]))
             self.assertEqual(summary.pages_visited, 1)
 
-            doc.refresh_from_db()
-            self.assertEqual(doc.extracted_markdown, "# extracted markdown")
+            document = nbe.documents.get(source_url=discovered.source_url)
+            self.assertEqual(document.extracted_markdown, "# extracted markdown")
             self.assertFalse(pdf_path.exists())
             mock_download_pdf_to_file.assert_called_once()
         finally:
             etl.extract_pdf_to_text = real_extract
+
+    @patch("documents.services.etl.time.sleep")
+    def test_harvest_source_skips_embedded_and_already_extracted(self, mock_sleep):
+        nbe = source("nbe")
+        embedded_url = "https://example.com/embedded.pdf"
+        extracted_url = "https://example.com/extracted.pdf"
+        create_document(
+            filename="embedded.pdf",
+            title="Embedded",
+            source_url=embedded_url,
+            source=nbe,
+            embedded=True,
+        )
+        create_document(
+            filename="extracted.pdf",
+            title="Extracted",
+            source_url=extracted_url,
+            source=nbe,
+            embedded=False,
+            extracted_markdown="# done",
+        )
+
+        connector = _DiscoveringConnector([_item(embedded_url), _item(extracted_url)])
+        summary = etl.harvest_source(connector)
+
+        self.assertEqual(summary.pdf_links_found, 2)
+        self.assertEqual(summary.documents_created, 0)
+        self.assertEqual(summary.duplicates_skipped, 2)
+        self.assertEqual(summary.errors, [])
+
+    @patch("documents.services.etl.time.sleep")
+    @patch("documents.services.etl.download_pdf_to_file")
+    def test_harvest_source_collects_download_errors(
+        self, mock_download_pdf_to_file, mock_sleep
+    ):
+        import requests
+
+        mock_download_pdf_to_file.side_effect = requests.RequestException("boom")
+
+        connector = _DiscoveringConnector([_item("https://example.com/broken.pdf")])
+        summary = etl.harvest_source(connector)
+
+        self.assertEqual(summary.documents_created, 1)
+        self.assertEqual(len(summary.errors), 1)
+        self.assertIn("boom", summary.errors[0])
+
+    @patch("documents.services.etl.time.sleep")
+    def test_harvest_source_reregistering_existing_corpus_creates_nothing(
+        self, mock_sleep
+    ):
+        """Idempotency proof: re-running harvest registers zero new documents."""
+        nbe = source("nbe")
+        urls = [
+            "https://example.com/a.pdf",
+            "https://example.com/b.pdf",
+            "https://example.com/c.pdf",
+        ]
+        create_document(
+            filename="a.pdf",
+            title="A",
+            source_url=urls[0],
+            source=nbe,
+            embedded=True,
+        )
+        create_document(
+            filename="b.pdf",
+            title="B",
+            source_url=urls[1],
+            source=nbe,
+            embedded=False,
+            extracted_markdown="# extracted",
+        )
+        create_document(
+            filename="c.pdf",
+            title="C",
+            source_url=urls[2],
+            source=nbe,
+            embedded=True,
+        )
+
+        connector = _DiscoveringConnector([_item(url) for url in urls])
+        summary = etl.harvest_source(connector)
+
+        self.assertEqual(summary.documents_created, 0)
+        self.assertEqual(summary.duplicates_skipped, 3)
+        self.assertEqual(nbe.documents.count(), 3)
 
 
 class EmbedPendingDocumentsTests(TestCase):

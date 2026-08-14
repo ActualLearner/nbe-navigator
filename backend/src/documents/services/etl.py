@@ -8,17 +8,20 @@ import time
 from pathlib import Path
 
 import requests
+from documents.connectors.base import (
+    INTER_REQUEST_DELAY,
+    Connector,
+    build_requests_session,
+)
 from documents.models import Document
-from documents.scraper_config import PdfSeed
 from documents.services.embedder import embed_document
 from documents.services.errors import DailyQuotaError
 from documents.services.extractor import extract_pdf_to_text
 from documents.services.pdf_harvester import (
-    INTER_REQUEST_DELAY,
-    PdfHarvestSummary,
-    build_requests_session,
+    HarvestSummary,
+    PendingItem,
     download_pdf_to_file,
-    harvest_pdf_seed,
+    register_document,
 )
 from documents.services.publication_date import parse_publication_date
 
@@ -52,20 +55,55 @@ def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
     Document.objects.filter(pk=document.pk).update(**updates)
 
 
-def harvest_and_extract_seed(seed: PdfSeed) -> PdfHarvestSummary:
-    """Harvest one PDF seed and persist extracted markdown for new documents."""
-    summary, pending = harvest_pdf_seed(seed)
+def harvest_source(connector: Connector) -> HarvestSummary:
+    """Run one source connector's harvest: discover, register, download, extract.
+
+    Discovery stats (pages visited, page errors) come from the connector;
+    registration and download/extract stats are collected here. One broken
+    page or download never aborts the rest of the run — errors accumulate in
+    ``summary.errors``.
+    """
+    summary = HarvestSummary()
     http = build_requests_session()
+    source = connector.source
+
+    pending: list[PendingItem] = []
+    seen_urls: set[str] = set()
+    for item in connector.discover():
+        # A document can surface on several seed categories or detail pages;
+        # register each source_url once per run.
+        if item.source_url in seen_urls:
+            continue
+        seen_urls.add(item.source_url)
+        summary.pdf_links_found += 1
+
+        document, created = register_document(item, source=source)
+
+        if created:
+            summary.documents_created += 1
+
+        # extracted_markdown semantics: NULL = never extracted, "" = extraction
+        # attempted but the PDF has no text layer (scanned). Both embedded and
+        # already-attempted documents are skipped so scanned PDFs aren't
+        # re-downloaded on every nightly run.
+        if document.embedded or document.extracted_markdown is not None:
+            summary.duplicates_skipped += 1
+            continue
+
+        pending.append(PendingItem(document=document, item=item))
+
+    summary.pages_visited = connector.pages_visited
+    summary.errors.extend(connector.errors)
 
     total_files = len(pending)
     for index, item in enumerate(pending, start=1):
         document = item.document
-        label = document.filename or document.title or seed.url
+        label = document.filename or document.title or item.item.source_page
         try:
             logger.info("Downloading file %d/%d: %s", index, total_files, label)
             time.sleep(INTER_REQUEST_DELAY)
             pdf_path = download_pdf_to_file(
-                item.pdf.source_url,
+                item.item.source_url,
                 session=http,
                 label=label,
                 position=index,
@@ -73,13 +111,13 @@ def harvest_and_extract_seed(seed: PdfSeed) -> PdfHarvestSummary:
             )
         except requests.RequestException as exc:
             logger.warning(
-                "Failed to download PDF %s", item.pdf.source_url, exc_info=True
+                "Failed to download PDF %s", item.item.source_url, exc_info=True
             )
-            summary.errors.append(f"{item.pdf.source_url}: {exc}")
+            summary.errors.append(f"{item.item.source_url}: {exc}")
             continue
         except Exception:
-            logger.exception("Failed to download PDF %s", item.pdf.source_url)
-            summary.errors.append(f"{item.pdf.source_url}: download failed")
+            logger.exception("Failed to download PDF %s", item.item.source_url)
+            summary.errors.append(f"{item.item.source_url}: download failed")
             continue
 
         try:

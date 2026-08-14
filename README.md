@@ -82,7 +82,7 @@ The root Compose stack starts PostgreSQL with pgvector, the Django API, and the 
 Run the same synchronous ETL command used by the nightly GitHub Actions workflow:
 
 ```bash
-docker compose exec backend python src/manage.py sync_nbe_docs
+docker compose exec backend python src/manage.py sync_docs --all
 ```
 
 The command harvests the configured NBE seed pages, registers new documents,
@@ -111,10 +111,11 @@ backend/
 │   ├── chat/                        # Chat session & message models, RAG view
 │   │   └── services/rag_chain.py    # Core RAG chain (history-aware retriever)
 │   ├── documents/                   # Document model, ETL services, API views
-│   │   ├── services/pdf_harvester.py # NBE seed scraping and PDF discovery
+│   │   ├── connectors/               # Per-source connector classes + registry
+│   │   ├── services/pdf_harvester.py # registration and PDF download helpers
 │   │   ├── services/extractor.py     # pymupdf4llm → Markdown extraction
 │   │   ├── services/embedder.py      # Markdown chunks → Gemini → pgvector
-│   │   └── management/commands/sync_nbe_docs.py
+│   │   └── management/commands/sync_docs.py
 │   ├── core/                        # Shared singletons (vector store, DB pool)
 │   └── config/                      # Django settings, URLs, WSGI
 ├── Dockerfile
@@ -149,7 +150,7 @@ docs/
 
 ### ✅ Phase 2 — Automated ETL / Document Sync
 
-GitHub Actions runs nightly and calls `manage.py sync_nbe_docs`. The sync path
+GitHub Actions runs nightly and calls `manage.py sync_docs --all`. The sync path
 is single-process and synchronous: harvest, embed, then summarize. Manual
 one-off triggers remain at `/api/etl/harvest/` and `/api/etl/embed/`. See
 [`docs/reference/architecture.md`](docs/reference/architecture.md#11-ingestion-and-refresh) and

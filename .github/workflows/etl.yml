@@ -54,4 +54,4 @@ jobs:
         run: |
           python src/manage.py migrate --no-input
           python src/manage.py backfill_publication_dates
-          python src/manage.py sync_nbe_docs
+          python src/manage.py sync_docs --all

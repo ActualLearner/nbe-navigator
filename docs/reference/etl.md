@@ -7,10 +7,11 @@ pipeline is intentionally synchronous and single-process. A nightly GitHub
 Actions workflow calls one Django management command:
 
 ```bash
-python src/manage.py sync_nbe_docs
+python src/manage.py sync_docs --all
 ```
 
-The command runs three stages in order:
+`--all` harvests every active source connector concurrently (one source failing
+never blocks the others), then the command runs the remaining stages in order:
 
 1. Harvest and extract PDFs from configured NBE seed pages.
 2. Embed extracted Markdown into pgvector using Gemini embeddings.
@@ -142,7 +143,7 @@ The primary production schedule is `.github/workflows/etl.yml`.
 - Trigger: nightly cron plus manual `workflow_dispatch`.
 - Runner: GitHub-hosted Ubuntu.
 - Timeout: 360 minutes.
-- Command: `python src/manage.py sync_nbe_docs` from `backend/`.
+- Command: `python src/manage.py sync_docs --all` from `backend/`.
 
 The workflow installs backend requirements, receives secrets from GitHub
 Actions, and runs the three stages in one process.
@@ -154,7 +155,7 @@ the primary production scheduler.
 
 | Endpoint | Behavior |
 |----------|----------|
-| `POST /api/etl/harvest/` | Runs Stage 1 synchronously for all seeds. |
+| `POST /api/etl/harvest/` | Runs Stage 1 synchronously for all active sources. |
 | `POST /api/etl/embed/` | Runs Stage 2, then Stage 3, synchronously. |
 
 Both require `X-Sync-Secret` matching `SYNC_SECRET`. Without `SYNC_SECRET`,

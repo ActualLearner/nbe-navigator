@@ -1,12 +1,12 @@
-"""PDF harvester pagination and page-walking behaviour."""
+"""Connector discovery behaviour — pagination and page-walking."""
 
 from unittest.mock import patch
 
 from django.test import TestCase
-from documents.models import Document
-from documents.scraper_config import PdfSeed
-from documents.services import pdf_harvester
-from documents.services.pdf_harvester import harvest_pdf_seed
+from documents.connectors import base as connectors_base
+from documents.connectors.base import SF_PAGED_PARAM, PdfSeed, WordPressConnector
+from documents.connectors.nbe import NBE_PDF_SEEDS, NbePdfConnector
+from documents.services.pdf_harvester import register_document
 
 
 class _FakeResponse:
@@ -33,8 +33,8 @@ class _FakePagedSession:
     def get(self, url, timeout=None, **kwargs):
         self.requested.append(url)
         page = 1
-        if f"{pdf_harvester.SF_PAGED_PARAM}=" in url:
-            page = int(url.split(f"{pdf_harvester.SF_PAGED_PARAM}=")[1].split("&")[0])
+        if f"{SF_PAGED_PARAM}=" in url:
+            page = int(url.split(f"{SF_PAGED_PARAM}=")[1].split("&")[0])
         return _FakeResponse(self.pages.get(page, self.fallback))
 
 
@@ -42,10 +42,16 @@ def _pdf_anchor(url: str, text: str) -> str:
     return f'<a href="{url}">{text}</a>'
 
 
-class HarvestPaginationTests(TestCase):
+class _DirectivesConnector(WordPressConnector):
+    """WordPress connector with a single Directives seed."""
+
+    seeds = (PdfSeed("Directives", "https://nbe.gov.et/mandates/directives/"),)
+
+
+class ConnectorPaginationTests(TestCase):
     def setUp(self):
-        # The harvester sleeps INTER_REQUEST_DELAY between page fetches; skip it.
-        patcher = patch("documents.services.pdf_harvester.time.sleep")
+        # The connector sleeps INTER_REQUEST_DELAY between page fetches; skip it.
+        patcher = patch("documents.connectors.base.time.sleep")
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -60,17 +66,13 @@ class HarvestPaginationTests(TestCase):
         }
         session = _FakePagedSession(pages)
 
-        summary, pending = harvest_pdf_seed(
-            PdfSeed("Directives", "https://nbe.gov.et/mandates/directives/"),
-            session=session,
-        )
+        connector = _DirectivesConnector(session=session)
+        items = list(connector.discover())
 
         # All four documents across pages 1 and 2 were discovered.
-        self.assertEqual(Document.objects.count(), 4)
-        self.assertEqual(summary.documents_created, 4)
-        self.assertEqual(len(pending), 4)
+        self.assertEqual(len(items), 4)
         # Visited pages 1, 2, and 3 (the empty terminator) — then stopped.
-        self.assertEqual(summary.pages_visited, 3)
+        self.assertEqual(connector.pages_visited, 3)
         self.assertEqual(len(session.requested), 3)
 
     def test_non_paginated_page_stops_after_no_new_links(self):
@@ -81,15 +83,11 @@ class HarvestPaginationTests(TestCase):
         )
         session = _FakePagedSession({}, fallback=body)
 
-        summary, pending = harvest_pdf_seed(
-            PdfSeed("Forms", "https://nbe.gov.et/forms/"),
-            session=session,
-        )
+        connector = _DirectivesConnector(session=session)
+        items = list(connector.discover())
 
-        self.assertEqual(Document.objects.count(), 2)
-        self.assertEqual(summary.documents_created, 2)
-        # Page 1 yields 2 new links; page 2 yields 0 new → stop. No runaway.
-        self.assertEqual(summary.pages_visited, 2)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(connector.pages_visited, 2)  # page 1 yields 2; page 2 yields 0
 
     def test_follows_detail_pages_across_pages(self):
         pages = {
@@ -101,7 +99,7 @@ class HarvestPaginationTests(TestCase):
 
         def fake_detail(detail_url, link_text, category, *, session, timeout):
             slug = detail_url.rstrip("/").rsplit("/", 1)[-1]
-            return pdf_harvester.DiscoveredPdf(
+            return connectors_base.DiscoveredItem(
                 source_url=f"https://nbe.gov.et/uploads/2025/02/{slug}.pdf",
                 title=link_text,
                 category=category,
@@ -111,16 +109,13 @@ class HarvestPaginationTests(TestCase):
             )
 
         with patch.object(
-            pdf_harvester, "pdf_from_detail_page", side_effect=fake_detail
+            connectors_base, "pdf_from_detail_page", side_effect=fake_detail
         ):
-            summary, pending = harvest_pdf_seed(
-                PdfSeed("Directives", "https://nbe.gov.et/mandates/directives/"),
-                session=session,
-            )
+            connector = _DirectivesConnector(session=session)
+            items = list(connector.discover())
 
-        self.assertEqual(Document.objects.count(), 2)
-        self.assertEqual(summary.documents_created, 2)
-        urls = set(Document.objects.values_list("source_url", flat=True))
+        self.assertEqual(len(items), 2)
+        urls = {item.source_url for item in items}
         self.assertEqual(
             urls,
             {
@@ -143,11 +138,74 @@ class HarvestPaginationTests(TestCase):
 
         session.get = endless_get
 
-        summary, pending = harvest_pdf_seed(
-            PdfSeed("Directives", "https://nbe.gov.et/mandates/directives/"),
-            session=session,
-            max_pages=5,
+        connector = _DirectivesConnector(session=session)
+        connector.max_pages = 5
+        list(connector.discover())
+
+        self.assertEqual(connector.pages_visited, 5)
+        self.assertTrue(any("max_pages" in e for e in connector.errors))
+
+
+class ConnectorRegistryTests(TestCase):
+    def test_get_connector_returns_registered_connector(self):
+        from documents.connectors import get_connector
+
+        connector = get_connector("nbe")
+        self.assertIsInstance(connector, NbePdfConnector)
+
+    def test_get_connector_unknown_slug_raises(self):
+        from documents.connectors import get_connector
+
+        with self.assertRaises(ValueError):
+            get_connector("esx")  # seeded but no connector until #71
+
+    def test_active_connectors_skips_sources_without_connectors(self):
+        from documents.connectors import active_connectors
+
+        # All four sources are seeded active; only nbe has a connector in M1.
+        connectors = active_connectors()
+        self.assertEqual([c.slug for c in connectors], ["nbe"])
+
+
+class NbePdfConnectorTests(TestCase):
+    def test_nbe_connector_exposes_nbe_seed_config(self):
+        connector = NbePdfConnector()
+        self.assertEqual(connector.slug, "nbe")
+        self.assertEqual(tuple(connector.seeds), NBE_PDF_SEEDS)
+
+    def test_nbe_connector_source_is_the_nbe_row(self):
+        connector = NbePdfConnector()
+        self.assertEqual(connector.source.slug, "nbe")
+
+
+class RegisterDocumentTests(TestCase):
+    def _item(self, url: str, title: str = "X"):
+        return connectors_base.DiscoveredItem(
+            source_url=url,
+            title=title,
+            category="Directives",
+            source_page="https://nbe.gov.et/mandates/directives/",
+            upload_year=2025,
+            upload_month=3,
         )
 
-        self.assertEqual(summary.pages_visited, 5)
-        self.assertTrue(any("max_pages" in e for e in summary.errors))
+    def test_register_document_tags_item_with_connector_source(self):
+        from documents.tests.factories import source
+
+        nbe = source("nbe")
+        item = self._item("https://nbe.gov.et/uploads/2025/03/x.pdf")
+        document, created = register_document(item, source=nbe)
+        self.assertTrue(created)
+        self.assertEqual(document.source, nbe)
+        self.assertEqual(document.source_url, item.source_url)
+        self.assertEqual(document.doc_kind, "file")
+
+    def test_register_document_is_idempotent_on_source_url(self):
+        from documents.tests.factories import source
+
+        nbe = source("nbe")
+        item = self._item("https://nbe.gov.et/uploads/2025/03/y.pdf")
+        register_document(item, source=nbe)
+        document, created = register_document(item, source=nbe)
+        self.assertFalse(created)
+        self.assertEqual(document.source_url, item.source_url)

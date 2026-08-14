@@ -176,14 +176,14 @@ Response content type: `text/event-stream`.
 ## ETL Operator Endpoints
 
 These endpoints are synchronous manual triggers. The nightly production path is
-the GitHub Actions workflow that runs `python src/manage.py sync_nbe_docs`.
+the GitHub Actions workflow that runs `python src/manage.py sync_docs --all`.
 
 ### `POST /api/etl/harvest/`
 
 Auth: `X-Sync-Secret`.
 
-Runs harvest and extraction for all configured PDF seeds. Returns a JSON summary
-per seed with pages visited, documents created, and errors.
+Runs harvest and extraction for all active source connectors. Returns a JSON
+summary per source with pages visited, documents created, and errors.
 
 ### `POST /api/etl/embed/`
 
@@ -200,11 +200,12 @@ summary errors.
 Important operator commands:
 
 ```bash
-python src/manage.py sync_nbe_docs
-python src/manage.py sync_nbe_docs --skip-harvest
-python src/manage.py sync_nbe_docs --skip-embed
+python src/manage.py sync_docs --all
+python src/manage.py sync_docs --source nbe --stage harvest
+python src/manage.py sync_docs --source nbe --stage embed
 python src/manage.py init_vector_store
 ```
 
-`sync_nbe_docs` is the canonical ETL entry point. `init_vector_store` creates the
-pgvector table when provisioning a database.
+`sync_docs` is the canonical ETL entry point; `--stage harvest|embed|summarize|all`
+selects pipeline stages. `init_vector_store` creates the pgvector table when
+provisioning a database.
