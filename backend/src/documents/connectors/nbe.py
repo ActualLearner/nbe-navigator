@@ -1,13 +1,14 @@
-from dataclasses import dataclass
+"""National Bank of Ethiopia connector — WordPress PDF seeds."""
 
+from __future__ import annotations
 
-@dataclass(frozen=True, slots=True)
-class PdfSeed:
-    category: str
-    url: str
+from typing import ClassVar
 
+from documents.connectors.base import PdfSeed, WordPressConnector
 
-PDF_HARVEST_SEEDS: tuple[PdfSeed, ...] = (
+# Mirrors the pre-framework PDF_HARVEST_SEEDS exactly; namespaced per source
+# per D1 so each connector owns its own seed list and category taxonomy.
+NBE_PDF_SEEDS: tuple[PdfSeed, ...] = (
     PdfSeed("Proclamation", "https://nbe.gov.et/mandates/proclamation/"),
     PdfSeed("Regulation", "https://nbe.gov.et/mandates/regulation/"),
     PdfSeed("Directives", "https://nbe.gov.et/mandates/directives/"),
@@ -29,3 +30,8 @@ PDF_HARVEST_SEEDS: tuple[PdfSeed, ...] = (
     ),
     PdfSeed("Financial Stability Report", "https://nbe.gov.et/fsr/"),
 )
+
+
+class NbePdfConnector(WordPressConnector):
+    slug: ClassVar[str] = "nbe"
+    seeds: ClassVar[tuple[PdfSeed, ...]] = NBE_PDF_SEEDS

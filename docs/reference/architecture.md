@@ -90,7 +90,7 @@ Backend responsibilities:
 - Expose document index/search APIs.
 - Expose document detail APIs.
 - Store source metadata.
-- Run ingestion from `manage.py sync_nbe_docs` and protected manual triggers.
+- Run ingestion from `manage.py sync_docs --all` and protected manual triggers.
 - Extract and prepare document content for search/chat.
 - Generate answers with source references.
 - Log sync counts, failures, and operational events.
@@ -353,7 +353,7 @@ The MVP needs a reliable way to run ingestion outside normal web requests.
 
 Implemented MVP approach:
 
-- Use `python manage.py sync_nbe_docs` as the canonical ingestion entry point.
+- Use `python manage.py sync_docs --all` as the canonical ingestion entry point.
 - Run it nightly from GitHub Actions on the free public-repo runner.
 - Keep `/api/etl/harvest/` and `/api/etl/embed/` as protected manual one-off
   triggers.

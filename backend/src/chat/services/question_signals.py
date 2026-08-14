@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
 
-from documents.scraper_config import PDF_HARVEST_SEEDS
+from documents.connectors.nbe import NBE_PDF_SEEDS
 
 _COUNT_RE = re.compile(
     r"\bhow many\b|\bnumber of\b|\bcount of\b|\bhow much\b|\bhow large\b", re.I
@@ -145,7 +145,7 @@ def _detect_categories(text: str) -> tuple[str, ...]:
     for category, pattern in _CATEGORY_ALIASES:
         if pattern.search(lowered) and category not in found:
             found.append(category)
-    for seed in PDF_HARVEST_SEEDS:
+    for seed in NBE_PDF_SEEDS:
         category = seed.category
         stem = category.lower().rstrip("s")
         pattern = re.compile(rf"\b{re.escape(stem)}s?\b")

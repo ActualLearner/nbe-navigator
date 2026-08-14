@@ -54,20 +54,20 @@ def trigger_harvest(request):
     err = _check_secret(request)
     if err:
         return err
-    from documents.scraper_config import PDF_HARVEST_SEEDS
-    from documents.services.etl import harvest_and_extract_seed
+    from documents.connectors import active_connectors
+    from documents.services.etl import harvest_source
 
     results = []
-    for seed in PDF_HARVEST_SEEDS:
+    for connector in active_connectors():
         try:
-            summary = harvest_and_extract_seed(seed)
+            summary = harvest_source(connector)
         except Exception:
-            # Isolate seed failures so one broken category page doesn't abort
+            # Isolate source failures so one broken connector doesn't abort
             # the rest of the manual run.
-            logger.exception("Harvest failed for seed %s", seed.category)
+            logger.exception("Harvest failed for source %s", connector.slug)
             results.append(
                 {
-                    "category": seed.category,
+                    "source": connector.slug,
                     "pages_visited": 0,
                     "documents_created": 0,
                     "errors": ["harvest failed — see server logs"],
@@ -76,7 +76,7 @@ def trigger_harvest(request):
             continue
         results.append(
             {
-                "category": seed.category,
+                "source": connector.slug,
                 "pages_visited": summary.pages_visited,
                 "documents_created": summary.documents_created,
                 "errors": summary.errors,
