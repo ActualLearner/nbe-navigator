@@ -30,7 +30,7 @@ GH Actions nightly (backstop until D7 retirement) ── sync_docs --all
 
 ```bash
 heroku login
-heroku create birr-ai-api --stack container   # or your preferred name
+App `birr-ai-api-eu` created 2026-08-21 (stack container, region eu) per D45; web URL below.
 ```
 
 ### 3. Config vars
@@ -41,7 +41,7 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 |---|---|---|
 | `SECRET_KEY` | existing Django secret | copy from Render |
 | `DEBUG` | `False` | |
-| `ALLOWED_HOSTS` | `birr-ai-api-50f154e277a7.herokuapp.com` | |
+| `ALLOWED_HOSTS` | `birr-ai-api-eu-98896651617d.herokuapp.com` | |
 | `DATABASE_URL` | Supabase **session-pooler** URL, port **5432**, `sslmode=require` | D39; NOT transaction pooler by default |
 | `SUPABASE_URL` | existing | |
 | `GROQ_API_KEY` | existing | |
@@ -59,7 +59,7 @@ Sentry wiring (D43) is a separate backend ticket — the DSN gets added as a con
 git push heroku main          # or enable the GitHub integration
 heroku ps:scale web=1:basic
 heroku logs --tail            # watch release phase, then boot
-curl https://birr-ai-api-50f154e277a7.herokuapp.com/api/health/?deep=1
+curl https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/?deep=1
 ```
 
 Expect `{"status": "ok", "database": "ok"}`. Check `heroku releases` shows the release phase task succeeded.
@@ -87,7 +87,7 @@ Verify within ~15 minutes: Django admin → Harvest Runs shows `trigger=schedule
 
 ### 7. Uptime monitors (Better Stack, D43)
 
-- Monitor 1: `https://birr-ai-api-50f154e277a7.herokuapp.com/api/health/` (30s interval)
+- Monitor 1: `https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/` (30s interval)
 - Monitor 2: `https://birr-ai.abdellah-shafi.dev` frontend
 - Alerting: email.
 
@@ -95,7 +95,7 @@ Verify within ~15 minutes: Django admin → Harvest Runs shows `trigger=schedule
 
 1. Confirm Heroku serves chat SSE end-to-end (send a real chat message against the Heroku URL).
 2. Vercel project → Settings → Environment Variables:
-   - `VITE_API_URL` = `https://birr-ai-api-50f154e277a7.herokuapp.com` (no trailing slash)
+   - `VITE_API_URL` = `https://birr-ai-api-eu-98896651617d.herokuapp.com` (no trailing slash)
    - Redeploy so the build-time snapshot picks up the new origin.
 3. Smoke-test the production site: landing stats, documents rail, chat, refresh-on-chat-route.
 
