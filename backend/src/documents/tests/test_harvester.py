@@ -178,8 +178,109 @@ class NbePdfConnectorTests(TestCase):
         self.assertEqual(connector.source.slug, "nbe")
 
 
+class TitleNormalizationTests(TestCase):
+    """NBE's theme glues a listing date into anchor text (#94).
+
+    Discovery must strip the trailing date before it becomes
+    Document.title, and capture the stripped value as a listing-date
+    signal rather than treating it as the document's own date.
+    """
+
+    def setUp(self):
+        patcher = patch("documents.connectors.base.time.sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _discover(self, body: str) -> list[connectors_base.DiscoveredItem]:
+        session = _FakePagedSession({}, fallback=body)
+        connector = _DirectivesConnector(session=session)
+        return list(connector.discover())
+
+    def test_direct_pdf_link_text_loses_trailing_date(self):
+        body = _pdf_anchor(
+            "https://nbe.gov.et/uploads/2025/12/sbb-98.pdf",
+            "DIRECTIVE NO. SBB/98/2025 December 31, 2025",
+        )
+        items = self._discover(body)
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].title, "DIRECTIVE NO. SBB/98/2025")
+
+    def test_stripped_value_is_captured_as_listing_date_signal(self):
+        body = _pdf_anchor(
+            "https://nbe.gov.et/uploads/2023/04/fis-02.pdf",
+            "FIS/02/2020 April 25, 2023",
+        )
+        items = self._discover(body)
+
+        self.assertEqual(items[0].title, "FIS/02/2020")
+        self.assertEqual(items[0].listing_date, "April 25, 2023")
+
+    def test_glued_suffix_without_separator_is_stripped(self):
+        body = _pdf_anchor(
+            "https://nbe.gov.et/uploads/2025/01/glued.pdf",
+            "DIRECTIVE NO. SBB/81/2021December 31, 2025",
+        )
+        items = self._discover(body)
+
+        self.assertEqual(items[0].title, "DIRECTIVE NO. SBB/81/2021")
+        self.assertEqual(items[0].listing_date, "December 31, 2025")
+
+    def test_clean_title_is_left_alone(self):
+        body = _pdf_anchor(
+            "https://nbe.gov.et/uploads/2024/07/clean.pdf", "Annual Report 2023/24"
+        )
+        items = self._discover(body)
+
+        self.assertEqual(items[0].title, "Annual Report 2023/24")
+        self.assertIsNone(items[0].listing_date)
+
+    def test_filename_fallback_title_is_normalized_too(self):
+        # Anchor text is empty; the filename fallback becomes the title.
+        body = '<a href="https://nbe.gov.et/uploads/2025/03/directive.pdf"> </a>'
+        items = self._discover(body)
+
+        self.assertEqual(items[0].title, "directive.pdf")
+        self.assertIsNone(items[0].listing_date)
+
+    def test_title_that_is_only_a_date_falls_back_to_filename(self):
+        body = _pdf_anchor(
+            "https://nbe.gov.et/uploads/2026/03/notice.pdf", "March 3, 2026"
+        )
+        items = self._discover(body)
+
+        self.assertEqual(items[0].title, "notice.pdf")
+        self.assertEqual(items[0].listing_date, "March 3, 2026")
+
+    def test_detail_page_link_text_is_normalized(self):
+        class _DetailSession:
+            def __init__(self, responses):
+                self.responses = responses
+
+            def get(self, url, timeout=None, **kwargs):
+                return _FakeResponse(self.responses.get(url, "<p>Nothing Found</p>"))
+
+        session = _DetailSession(
+            {
+                "https://nbe.gov.et/mandates/directives/": _pdf_anchor(
+                    "https://nbe.gov.et/files/slug-1/", "Some Notice March 3, 2026"
+                ),
+                "https://nbe.gov.et/files/slug-1/": _pdf_anchor(
+                    "https://nbe.gov.et/uploads/2026/03/x.pdf", "PDF"
+                ),
+            }
+        )
+
+        connector = _DirectivesConnector(session=session)
+        items = list(connector.discover())
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].title, "Some Notice")
+        self.assertEqual(items[0].listing_date, "March 3, 2026")
+
+
 class RegisterDocumentTests(TestCase):
-    def _item(self, url: str, title: str = "X"):
+    def _item(self, url: str, title: str = "X", **kwargs):
         return connectors_base.DiscoveredItem(
             source_url=url,
             title=title,
@@ -187,7 +288,43 @@ class RegisterDocumentTests(TestCase):
             source_page="https://nbe.gov.et/mandates/directives/",
             upload_year=2025,
             upload_month=3,
+            **kwargs,
         )
+
+    def test_registration_stores_clean_title_and_listing_signal_flows_through(
+        self,
+    ):
+        """#94 regression: discovery → register → extract end to end.
+
+        A glued listing date never reaches Document.title, and once the
+        PDF's own date is extracted it wins over the listing signal.
+        """
+        from datetime import date
+
+        from documents.services.etl import persist_extracted_markdown
+        from documents.tests.factories import source as source_factory
+
+        nbe = source_factory("nbe")
+        body = _pdf_anchor(
+            "https://nbe.gov.et/uploads/2023/04/fis-02.pdf",
+            "FIS/02/2020 April 25, 2023",
+        )
+        session = _FakePagedSession({}, fallback=body)
+        item = next(iter(_DirectivesConnector(session=session).discover()))
+
+        document, created = register_document(item, source=nbe)
+
+        self.assertTrue(created)
+        self.assertEqual(document.title, "FIS/02/2020")
+
+        # The PDF cover page carries the document's true date.
+        persist_extracted_markdown(
+            document,
+            "# FIS\n\n## Page 1\n\nIssued this 5th day of December, 2020.",
+            listing_date=item.listing_date,
+        )
+        document.refresh_from_db()
+        self.assertEqual(document.publication_date, date(2020, 12, 5))
 
     def test_register_document_tags_item_with_connector_source(self):
         from documents.tests.factories import source
