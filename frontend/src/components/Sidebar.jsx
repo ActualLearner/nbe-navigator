@@ -151,7 +151,7 @@ export default function Sidebar({
                         >
                           <span className="truncate">{session.name || 'Untitled session'}</span>
                         </button>
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <button
                               className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-background hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"

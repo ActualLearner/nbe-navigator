@@ -65,6 +65,14 @@ export default function ChatPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const narrow = useIsNarrow()
+
+  // Chat never scrolls vertically; keep the reserved scrollbar lane (set on
+  // <html> to prevent route-change layout shift) from showing as a phantom
+  // empty strip on the right edge while this page is open.
+  useEffect(() => {
+    document.documentElement.classList.add('no-scroll-gutter')
+    return () => document.documentElement.classList.remove('no-scroll-gutter')
+  }, [])
   const [sessions, setSessions] = useState([])
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
