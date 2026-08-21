@@ -1,15 +1,24 @@
-name: Nightly ETL
+name: Scheduled ETL
+
+# D7 (revised 2026-08-21): GitHub Actions is the PRIMARY harvest path — hourly.
+# Heroku Scheduler was dropped: dashboard-only config and one-off dynos bill
+# against a small student credit. Hourly is the highest cadence that stays
+# inside the 2,000 free Actions minutes/month for this private repo
+# (~2 min/run floor from pip install → ~1,450 min/mo).
+concurrency:
+  group: etl
+  cancel-in-progress: false  # advisory lock in sync_docs already serializes; queue instead of kill
 
 on:
   schedule:
-    - cron: '15 21 * * *'  # 12:15am EAT (UTC+3), avoids GitHub peak load
+    - cron: '23 * * * *'  # hourly at :23 — off-peak offset avoids top-of-hour GitHub load
   workflow_dispatch:        # allows manual trigger from GitHub UI for testing
 
 jobs:
   etl:
     name: Harvest → Embed → Summarize
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -56,8 +65,8 @@ jobs:
           # and has bitten before (#40) — do not "fix" one side without the other.
           EMBEDDINGS_MODEL: ${{ secrets.EMBEDDING_MODEL }}
           ALLOWED_HOSTS: localhost
-        # migrate: idempotent; keeps the nightly run working even if Railway
-        # hasn't deployed the latest schema yet (its entrypoint also migrates).
+        # migrate: idempotent; keeps scheduled runs working even if a deploy's
+        # release phase hasn't run yet (Heroku release phase also migrates).
         # backfill_publication_dates: idempotent regex pass over stored
         # markdown/titles — fills publication_date for pre-existing rows and
         # heals dates whenever the parser improves.

@@ -72,13 +72,16 @@ Existing v1 decisions in [decisions.md](decisions.md) still hold unless explicit
 
 ### D7. ETL orchestration: GitHub Actions → Heroku Scheduler
 
-**Decision:** Supersedes decisions.md #10 *partially*. The pipeline stays a synchronous management command, now parameterized: `sync_docs --source <slug>|--all --stage harvest|embed|summarize|all`. **Heroku Scheduler runs `--all` every 10 minutes** as the production path (one-off dyno, exits fast when nothing is new — the harvest stage is a cheap HTTP check per seed). GitHub Actions nightly workflow is **kept as a backstop** (free, already works) until Heroku has run reliably for 2+ weeks, then retired.
+**Decision (revised 2026-08-21, after the EU migration):** Supersedes decisions.md #10 *partially*. The pipeline stays a synchronous management command, now parameterized: `sync_docs --source <slug>|--all --stage harvest|embed|summarize|all`. **GitHub Actions runs `--all` hourly** as the production path (cron at :23; concurrency group + Postgres advisory lock serialize overlapping runs). **Heroku Scheduler was dropped** before ever being configured: its jobs are dashboard-only to manage and one-off dynos bill against a small student credit that also has to cover the web dyno. Hourly is the highest cadence that stays inside this private repo's 2,000 free Actions minutes/month (~2 min/run floor from pip install ≈ 1,450 min/mo); sub-hourly cadence would cost real money for marginal freshness gain.
 
 **Alternatives:**
-- *GH Actions every 10 min:* rejected — cron minimum granularity is fine but scheduled workflows get delayed/skipped under load, and 10-min crons burn the 2000 free min/mo (6 min/run budget).
+- *Heroku Scheduler every 10 min (previous decision):* reversed — no API/CLI to manage jobs, plus credit burn.
+- *GH Actions every 10–15 min:* rejected — exceeds free minutes on a private repo.
 - *Celery + Redis worker:* rejected (PRD §12) — resident worker doubles cost for zero throughput need.
 
-**Why:** Same command, two schedulers during transition, no new infrastructure. Alerts (D10) hook into the end of each run.
+**Why:** Zero marginal cost, already built, HarvestRun records make every run inspectable regardless of which scheduler fires it. Alerts (D43) hook into each run via Healthchecks.io pings.
+
+**Original decision (for the record):** Heroku Scheduler every-10-minutes as primary with GH Actions nightly as backstop — never executed; superseded by the revision above at cutover time.
 
 ### D8. Per-source rollout order, slugs, and site structures
 
