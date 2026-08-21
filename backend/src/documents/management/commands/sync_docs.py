@@ -29,8 +29,8 @@ def _truncate_errors(text: str, limit: int = ERRORS_LIMIT) -> str:
     text = (text or "").strip()
     if len(text) <= limit:
         return text
-    omitted = len(text) - limit
-    return f"{text[:limit]}... ({omitted} more chars truncated)"
+    suffix = f"... ({len(text) - limit} more chars truncated)"
+    return text[: limit - len(suffix)] + suffix
 
 
 class Command(BaseCommand):
@@ -128,8 +128,9 @@ class Command(BaseCommand):
         """Run one connector's harvest; return (summary, error) — never raise.
 
         Returns ``(None, error_text)`` when the connector raised, so the
-        caller can record the failure without the worker thread touching the
-        database (threads may not outlive a run and must not hold connections).
+        caller can record the failure on the run record. Harvesting itself
+        does touch the database; what must stay out of worker threads is
+        writing ``HarvestRun`` rows / passing ORM objects across threads.
         """
         from documents.services.etl import harvest_source
 
