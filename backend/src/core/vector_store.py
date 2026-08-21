@@ -1,7 +1,27 @@
-import os
+"""Vector store provider — single owner of adapter selection, creation,
+and caching (issue #92).
+
+Binding: the active adapter *kind* comes from Django settings
+(``VECTOR_ADAPTER``: ``"production"`` or ``"dummy"``), which read the
+environment once at startup — never at call time. ``get_vector_provider()``
+lazily builds one process-wide :class:`VectorProvider` owning the cached
+engine + store pair; both the embed path and the chat path consume it, so
+calling for the adapter is cheap everywhere.
+
+Test convention for this module's consumers:
+
+- Constructor injection where the seam exists (``embed_document(adapter=...)``,
+  ``RagChatBot(vector_store=...)``) — fakes are constructed and passed in.
+- Provider-selection tests use ``override_settings(VECTOR_ADAPTER=...)``
+  together with ``reset_vector_provider()`` so the next build re-reads
+  settings. Zero ``os.environ`` writes anywhere in the suite.
+"""
+
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from langchain_core.documents import Document as LCDocument
 from langchain_postgres import PGEngine, PGVectorStore
 from sqlalchemy import text
@@ -25,9 +45,6 @@ def metadata_source_filter(slug: str, doc_kind: str | None = None) -> dict:
     return flt
 
 
-_pg_engine: PGEngine | None = None
-
-
 @runtime_checkable
 class VectorAdapter(Protocol):
     async def aadd_documents(self, docs: list[LCDocument]): ...
@@ -44,38 +61,32 @@ class VectorAdapter(Protocol):
     ) -> list[LCDocument]: ...
 
 
-def get_pg_engine() -> PGEngine:
-    global _pg_engine
-    if _pg_engine is None:
-        raw_url = os.environ.get("DATABASE_URL")
-        if not raw_url:
-            raise RuntimeError(
-                "DATABASE_URL environment variable is not set. "
-                "Check your .env file or container environment."
-            )
-        # Accept both spellings — Supabase/Heroku-style URLs sometimes use the
-        # short "postgres://" scheme, which the previous replace() missed.
-        if raw_url.startswith("postgres://"):
-            raw_url = raw_url.replace("postgres://", "postgresql://", 1)
-        async_url = raw_url.replace("postgresql://", "postgresql+psycopg_async://", 1)
-        _pg_engine = PGEngine.from_connection_string(url=async_url)
-    return _pg_engine
+def _async_database_url() -> str:
+    """Build the psycopg-async connection URL from Django settings."""
+    raw_url = getattr(settings, "DATABASE_URL", "")
+    if not raw_url:
+        raise RuntimeError(
+            "DATABASE_URL is not set. Check your .env file or environment."
+        )
+    # Accept both spellings — Supabase/Heroku-style URLs sometimes use the
+    # short "postgres://" scheme.
+    if raw_url.startswith("postgres://"):
+        raw_url = raw_url.replace("postgres://", "postgresql://", 1)
+    return raw_url.replace("postgresql://", "postgresql+psycopg_async://", 1)
 
 
-class ProductionVectorAdapter:
-    """Adapter that wraps a real `PGVectorStore` instance.
+class PgEngineWrapper:
+    """Owns every private-pool access to the LangChain ``PGEngine``.
 
-    Provides a small seam so callers can program against a stable Interface
-    while the Implementation delegates to the concrete LangChain store.
+    Chunk deletion and table initialisation are explicit public methods on
+    this wrapper; nothing outside it touches ``engine._pool``, so LangChain
+    upgrades cannot silently break our SQL paths.
     """
 
-    def __init__(self, store: PGVectorStore):
-        self._store = store
+    def __init__(self, engine: PGEngine):
+        self._engine = engine
 
-    async def aadd_documents(self, docs: list[LCDocument]):
-        return await self._store.aadd_documents(docs)
-
-    async def adelete_by_source_url(self, source_url: str) -> None:
+    async def delete_chunks_by_source_url(self, source_url: str) -> None:
         """Delete every chunk previously embedded for a document.
 
         Called before re-embedding so partial failures / re-runs upsert
@@ -84,8 +95,7 @@ class ProductionVectorAdapter:
         metadata columns), so PGVectorStore's filter-based delete cannot
         target it — a direct SQL delete is the reliable path.
         """
-        engine = get_pg_engine()
-        async with engine._pool.connect() as conn:
+        async with self._engine._pool.connect() as conn:
             await conn.execute(
                 text(
                     f'DELETE FROM "{VECTOR_TABLE}" '  # nosec — constant table name
@@ -94,6 +104,47 @@ class ProductionVectorAdapter:
                 {"source_url": source_url},
             )
             await conn.commit()
+
+    async def ensure_table(self) -> None:
+        """Create the vector table if it does not already exist."""
+        engine = self._engine
+        async with engine._pool.connect() as conn:
+            result = await conn.execute(
+                text(
+                    """
+                    SELECT 1
+                    FROM information_schema.tables
+                    WHERE table_schema = 'public' AND table_name = :table_name
+                    """
+                ),
+                {"table_name": VECTOR_TABLE},
+            )
+            if result.scalar_one_or_none() is not None:
+                return
+        engine.init_vectorstore_table(
+            VECTOR_TABLE, vector_size=VECTOR_SIZE, overwrite_existing=False
+        )
+
+
+class ProductionVectorAdapter:
+    """Adapter that wraps a real `PGVectorStore` instance.
+
+    Provides a small seam so callers can program against a stable Interface
+    while the Implementation delegates to the concrete LangChain store.
+    Deletion goes through the public methods of the owned
+    :class:`PgEngineWrapper`, never through pool internals directly.
+    """
+
+    def __init__(self, store: PGVectorStore, table_ops: PgEngineWrapper):
+        self._store = store
+        self._table_ops = table_ops
+
+    async def aadd_documents(self, docs: list[LCDocument]):
+        return await self._store.aadd_documents(docs)
+
+    async def adelete_by_source_url(self, source_url: str) -> None:
+        """Delete every chunk previously embedded for a document."""
+        await self._table_ops.delete_chunks_by_source_url(source_url)
 
     async def asearch(
         self,
@@ -198,61 +249,75 @@ def _metadata_matches(metadata: dict, filter_dict: dict) -> bool:
     return True
 
 
-async def get_vector_store() -> VectorAdapter:
-    """Factory returning the injected test adapter or the production adapter.
+class VectorProvider:
+    """Lazy container owning the cached engine + store pair.
 
-    Tests inject fakes via ``set_vector_adapter`` / ``reset_vector_adapter``
-    instead of mutating process-wide environment variables. The production
-    ``PGVectorStore`` is cached — it is built once, not per embed batch.
+    The adapter kind is bound from Django settings when the provider is
+    created (once per process in production); the engine, table operations,
+    and adapter are built lazily on first use and reused thereafter.
     """
-    global _production_adapter
-    if _adapter_override is not None:
-        return _adapter_override
-    if _production_adapter is None:
-        store = await PGVectorStore.create(
-            engine=get_pg_engine(),
-            embedding_service=get_embeddings(),
-            table_name=VECTOR_TABLE,
-        )
-        _production_adapter = ProductionVectorAdapter(store)
-    return _production_adapter
+
+    def __init__(self, kind: str | None = None):
+        self.kind = kind or getattr(settings, "VECTOR_ADAPTER", "production")
+        self._engine: PGEngine | None = None
+        self._table_ops: PgEngineWrapper | None = None
+        self._adapter: VectorAdapter | None = None
+
+    @classmethod
+    def from_settings(cls) -> "VectorProvider":
+        return cls()
+
+    def engine(self) -> PGEngine:
+        if self._engine is None:
+            self._engine = PGEngine.from_connection_string(url=_async_database_url())
+        return self._engine
+
+    def table_ops(self) -> PgEngineWrapper:
+        if self._table_ops is None:
+            self._table_ops = PgEngineWrapper(self.engine())
+        return self._table_ops
+
+    async def adapter(self) -> VectorAdapter:
+        if self._adapter is not None:
+            return self._adapter
+        if self.kind == "dummy":
+            self._adapter = DummyVectorAdapter()
+        elif self.kind == "production":
+            store = await PGVectorStore.create(
+                engine=self.engine(),
+                embedding_service=get_embeddings(),
+                table_name=VECTOR_TABLE,
+            )
+            self._adapter = ProductionVectorAdapter(store, self.table_ops())
+        else:
+            raise ImproperlyConfigured(
+                f"Unknown VECTOR_ADAPTER kind {self.kind!r} "
+                '(expected "production" or "dummy").'
+            )
+        return self._adapter
+
+    async def ensure_table(self) -> None:
+        """Create the vector table behind the engine wrapper's public method."""
+        await self.table_ops().ensure_table()
 
 
-_adapter_override: VectorAdapter | None = None
-_production_adapter: ProductionVectorAdapter | None = None
+_provider: VectorProvider | None = None
 
 
-def set_vector_adapter(adapter: VectorAdapter) -> None:
-    """Inject an adapter for tests; takes precedence over the factory."""
-    global _adapter_override
-    _adapter_override = adapter
+def get_vector_provider() -> VectorProvider:
+    """Return the process-wide provider, building it lazily on first use."""
+    global _provider
+    if _provider is None:
+        _provider = VectorProvider.from_settings()
+    return _provider
 
 
-def reset_vector_adapter() -> None:
-    """Drop any injected adapter and the cached production adapter."""
-    global _adapter_override, _production_adapter
-    _adapter_override = None
-    _production_adapter = None
+def reset_vector_provider() -> None:
+    """Drop the cached provider (tests call this around override_settings)."""
+    global _provider
+    _provider = None
 
 
-# ── Table initialisation ──────────────────────────────────────────────────────
-
-
-async def init_vector_table() -> None:
-    engine = get_pg_engine()
-    async with engine._pool.connect() as conn:
-        result = await conn.execute(
-            text(
-                """
-                SELECT 1
-                FROM information_schema.tables
-                WHERE table_schema = 'public' AND table_name = :table_name
-                """
-            ),
-            {"table_name": VECTOR_TABLE},
-        )
-        if result.scalar_one_or_none() is not None:
-            return
-    engine.init_vectorstore_table(
-        VECTOR_TABLE, vector_size=VECTOR_SIZE, overwrite_existing=False
-    )
+async def get_vector_store() -> VectorAdapter:
+    """The shared provider's adapter — cheap to call repeatedly."""
+    return await get_vector_provider().adapter()
