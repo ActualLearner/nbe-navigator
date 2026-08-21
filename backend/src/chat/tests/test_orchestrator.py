@@ -5,37 +5,58 @@ from datetime import date
 from chat.services.rag_chain import RagChatBot
 from django.test import TestCase, TransactionTestCase
 from documents.tests.factories import create_document
+from langchain_core.documents import Document as LCDocument
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from .helpers import drain as _drain
 
 
+class FakeVectorAdapter:
+    """In-memory fake implementing the adapter's scoped-search interface.
+
+    Emulates the production contract: the scope filters *inside* the search
+    and fails closed. Records every call for assertions.
+    """
+
+    def __init__(self, docs: list | None = None):
+        self.docs = docs or []
+        self.calls: list[dict] = []
+
+    async def asearch(self, query, *, k=5, source_urls=None, metadata_filter=None):
+        self.calls.append(
+            {
+                "query": query,
+                "k": k,
+                "source_urls": source_urls,
+                "metadata_filter": metadata_filter,
+            }
+        )
+        allowed = set(source_urls) if source_urls else None
+        out = []
+        for d in self.docs:
+            if allowed is not None and d.metadata["source_url"] not in allowed:
+                continue
+            out.append(d)
+        return out[:k]
+
+
 class OrchestratorWiringTests(TransactionTestCase):
-    """End-to-end wiring with a fake LLM and the in-memory vector adapter.
+    """End-to-end wiring with a fake LLM and an empty fake vector adapter.
 
     Uses TransactionTestCase (not TestCase) so that Documents created in the
     test body are committed to the database and visible to the worker thread
     that sync_to_async dispatches build_structured_context to.
     """
 
-    def _bot(self, reply: str) -> RagChatBot:
+    def _bot(self, reply: str) -> tuple[RagChatBot, FakeVectorAdapter]:
         llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
-
-        # vector_store is unused for pure-count questions; pass a stub retriever.
-        class _Store:
-            def as_retriever(self, **kwargs):
-                class _R:
-                    def get_relevant_documents(self, query):
-                        return []
-
-                return _R()
-
-        return RagChatBot(_Store(), llm)
+        adapter = FakeVectorAdapter()
+        return RagChatBot(adapter, llm), adapter
 
     def test_count_question_returns_structured_documents_and_skips_retrieval(self):
         # Compute the real "last month" so the fixture matches whatever date.today()
-        # resolves when stream_answer calls analyze_question internally.
+        # resolves when stream_answer calls build_plan internally.
         today = date.today()
         if today.month == 1:
             last_year, last_month = today.year - 1, 12
@@ -50,7 +71,7 @@ class OrchestratorWiringTests(TransactionTestCase):
             upload_year=last_year,
             upload_month=last_month,
         )
-        bot = self._bot("There is 1 directive from last month.")
+        bot, adapter = self._bot("There is 1 directive from last month.")
 
         events = list(
             _drain(bot.stream_answer("How many directives last month?", history=[]))
@@ -61,70 +82,32 @@ class OrchestratorWiringTests(TransactionTestCase):
         # Structured documents surfaced for the navigation UI.
         self.assertEqual(len(done["documents"]), 1)
         self.assertEqual(done["documents"][0]["title"], "Directive X")
-        self.assertEqual(done["source_urls"], ["https://nbe.gov.et/files/x.pdf"])
+        result = done["result"]
+        self.assertEqual(result.source_urls, ["https://nbe.gov.et/files/x.pdf"])
+        self.assertTrue(result.came_from_structured_facts)
+        # Pure structural question — semantic search never runs.
+        self.assertEqual(adapter.calls, [])
 
-
-class SignatureGuardTests(TestCase):
-    """Cheap unit tests that bind the real method signatures so this class of
-    TypeError fails loudly next time, rather than silently becoming the generic
-    error message."""
-
-    def test_public_methods_accept_explicit_document_ids(self):
-        import inspect
-
-        for name in ("ask", "stream_answer"):
-            sig = inspect.signature(getattr(RagChatBot, name))
-            self.assertIn(
-                "explicit_document_ids",
-                sig.parameters,
-                f"RagChatBot.{name} must accept explicit_document_ids",
-            )
-
-    def test_retrieve_accepts_shaping_kwargs(self):
-        import inspect
-
-        sig = inspect.signature(RagChatBot._retrieve)
-        self.assertIn(
-            "group_by_document",
-            sig.parameters,
-            "_retrieve must accept group_by_document",
-        )
-        self.assertIn(
-            "filter_urls",
-            sig.parameters,
-            "_retrieve must accept filter_urls",
-        )
+        # No prompt-header artifact may leak into the user-facing answer.
+        self.assertNotIn("STRUCTURED DOCUMENT FACTS", result.answer)
+        self.assertIn("Total matching documents", result.answer)
 
 
 # ── Content-question reaches retrieval without crashing (fix #38 Bug B) ──────
 
 
 class OrchestratorContentPathTests(TransactionTestCase):
-    """Verify that a content/list question drives the full _retrieve shaping
+    """Verify that a content/list question drives the full scoped-retrieval
     path without TypeError.  This is the test that would have caught Bug B."""
 
     def _bot_with_docs(self, reply: str, fake_docs: list) -> RagChatBot:
-        """Build a RagChatBot whose retriever returns *fake_docs* synchronously."""
+        """Build a RagChatBot whose scoped search returns *fake_docs*."""
         llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        return RagChatBot(FakeVectorAdapter(fake_docs), llm)
 
-        class _FakeRetriever:
-            def get_relevant_documents(self, query):
-                return fake_docs
-
-        class _Store:
-            def as_retriever(self, **kwargs):
-                return _FakeRetriever()
-
-        return RagChatBot(_Store(), llm)
-
-    def _make_doc(self, url: str, text: str = "chunk text") -> object:
-        """Return a LangChain-style Document stub with metadata."""
-        from types import SimpleNamespace
-
-        return SimpleNamespace(
-            page_content=text,
-            metadata={"source_url": url},
-        )
+    @staticmethod
+    def _make_doc(url: str, text: str = "chunk text") -> LCDocument:
+        return LCDocument(page_content=text, metadata={"source_url": url})
 
     def test_content_question_streams_without_type_error(self):
         """A content question must complete with a 'done' event, not raise."""
@@ -147,10 +130,24 @@ class OrchestratorContentPathTests(TransactionTestCase):
 
         done = events[-1]
         self.assertTrue(done.get("done"), "stream_answer must emit a done event")
-        self.assertFalse(
-            done.get("answer", "").startswith("The assistant had trouble"),
-            "stream_answer must not emit the generic error string",
+        result = done["result"]
+        self.assertFalse(result.came_from_structured_facts)
+        self.assertIn("Capital requirements are …", result.answer)
+
+    def test_unscoped_content_question_searches_without_a_scope(self):
+        docs = [
+            self._make_doc("https://nbe.gov.et/files/a.pdf", "capital rules"),
+        ]
+        bot = self._bot_with_docs("Answer …", docs)
+        list(
+            _drain(
+                bot.stream_answer(
+                    "What are the minimum capital requirements?", history=[]
+                )
+            )
         )
+        # Unscoped retrieval passes no source_urls into the search call.
+        self.assertIsNone(bot.vector_store.calls[0]["source_urls"])
 
     def test_list_question_hits_group_by_document_path(self):
         """A 'list' intent question sets group_by_document=True; retrieval must
@@ -174,18 +171,17 @@ class OrchestratorContentPathTests(TransactionTestCase):
         done = events[-1]
         self.assertTrue(done.get("done"))
         # Source URLs must be de-duplicated: only a.pdf and b.pdf, not a.pdf twice.
-        source_urls = done.get("source_urls", [])
+        source_urls = done["result"].source_urls
         self.assertEqual(
             len(source_urls),
             len(set(source_urls)),
             "Duplicate source URLs must not appear in the done event",
         )
 
-    def test_explicit_document_ids_scope_retrieval_to_pinned_document(self):
-        """With explicit_document_ids set, only chunks from the pinned
-        document's source_url survive retrieval, the pinned document appears
-        in the structured payload, and other corpus documents do not leak
-        into sources (issues #41/#46)."""
+    def test_explicit_document_ids_scope_search_to_pinned_document(self):
+        """With explicit_document_ids set, the pinned document's source_url is
+        passed INTO the search call, only chunks from it come back, and other
+        corpus documents never surface (issues #41/#46)."""
         pinned = create_document(
             filename="pinned.pdf",
             title="Payment Instrument Issuer Directive",
@@ -218,13 +214,19 @@ class OrchestratorContentPathTests(TransactionTestCase):
 
         done = events[-1]
         self.assertTrue(done.get("done"))
-        self.assertIn("https://nbe.gov.et/files/pinned.pdf", done["source_urls"])
-        self.assertNotIn("https://nbe.gov.et/files/other.pdf", done["source_urls"])
+        # Scoping happens inside the search, not as post-trimming.
+        self.assertEqual(
+            bot.vector_store.calls[0]["source_urls"],
+            ["https://nbe.gov.et/files/pinned.pdf"],
+        )
+        result = done["result"]
+        self.assertIn("https://nbe.gov.et/files/pinned.pdf", result.source_urls)
+        self.assertNotIn("https://nbe.gov.et/files/other.pdf", result.source_urls)
         self.assertEqual([d["id"] for d in done["documents"]], [pinned.id])
 
-    def test_pinned_document_without_embedded_chunks_falls_back_to_corpus(self):
-        """If the pinned document has no embedded chunks, retrieval must fall
-        back to the unfiltered set instead of answering from empty context."""
+    def test_scoped_search_matching_nothing_stays_empty(self):
+        """A pinned document with no embedded chunks yields an honest empty
+        scoped result — no silent fallback to unfiltered corpus chunks."""
         pinned = create_document(
             filename="unembedded.pdf",
             title="Unembedded Directive",
@@ -246,8 +248,10 @@ class OrchestratorContentPathTests(TransactionTestCase):
 
         done = events[-1]
         self.assertTrue(done.get("done"))
-        # The fallback keeps the corpus chunk so the LLM has *some* context.
-        self.assertIn("https://nbe.gov.et/files/other.pdf", done["source_urls"])
+        result = done["result"]
+        # Fail closed: the unrelated corpus chunk must NOT leak in.
+        self.assertNotIn("https://nbe.gov.et/files/other.pdf", result.source_urls)
+        self.assertEqual(bot.vector_store.calls[0]["k"], 5)
 
     def test_qa_prompt_carries_scoped_note_only_when_scoped(self):
         from chat.services.rag_chain import _SCOPED_DOCUMENT_NOTE
@@ -261,29 +265,15 @@ class OrchestratorContentPathTests(TransactionTestCase):
         )
 
 
-# ── _dedupe_by_document / _apply_filter_urls unit tests (fix #38) ────────────
+# ── _dedupe_by_document unit tests (fix #38) ─────────────────────────────────
 
 
 class RetrievalHelperTests(TestCase):
-    """Unit tests for the two static post-retrieval shaping helpers."""
+    """Unit tests for the post-retrieval shaping helper."""
 
     def _doc(self, url, text="text"):
         """Attribute-style doc (LangChain Document shape)."""
-        from types import SimpleNamespace
-
-        return SimpleNamespace(page_content=text, metadata={"source_url": url})
-
-    def _dict_doc(self, url, text="text"):
-        """Dict-style doc (some retriever adapters return plain dicts)."""
-        return {"page_content": text, "metadata": {"source_url": url}}
-
-    def _no_url_doc(self, text="orphan"):
-        """Doc with no source_url in metadata."""
-        from types import SimpleNamespace
-
-        return SimpleNamespace(page_content=text, metadata={})
-
-    # _dedupe_by_document ---
+        return LCDocument(page_content=text, metadata={"source_url": url})
 
     def test_dedupe_keeps_first_chunk_per_url(self):
         docs = [
@@ -296,70 +286,25 @@ class RetrievalHelperTests(TestCase):
         self.assertEqual(urls, ["https://a.pdf", "https://b.pdf"])
 
     def test_dedupe_keeps_none_url_docs(self):
-        docs = [self._no_url_doc("orphan1"), self._no_url_doc("orphan2")]
+        docs = [
+            LCDocument(page_content="orphan1", metadata={}),
+            LCDocument(page_content="orphan2", metadata={}),
+        ]
         result = RagChatBot._dedupe_by_document(docs)
         self.assertEqual(len(result), 2, "Docs without source_url must all be kept")
-
-    def test_dedupe_handles_dict_shaped_docs(self):
-        docs = [
-            self._dict_doc("https://a.pdf", "chunk 1"),
-            self._dict_doc("https://a.pdf", "chunk 2"),
-        ]
-        result = RagChatBot._dedupe_by_document(docs)
-        self.assertEqual(len(result), 1)
-
-    # _apply_filter_urls ---
-
-    def test_filter_keeps_only_allowed_urls(self):
-        docs = [
-            self._doc("https://a.pdf"),
-            self._doc("https://b.pdf"),
-            self._doc("https://c.pdf"),
-        ]
-        result = RagChatBot._apply_filter_urls(docs, ["https://a.pdf", "https://c.pdf"])
-        urls = [RagChatBot._doc_source_url(d) for d in result]
-        self.assertEqual(sorted(urls), ["https://a.pdf", "https://c.pdf"])
-
-    def test_filter_falls_back_to_full_list_when_nothing_matches(self):
-        """If filtering would remove everything (e.g. no embedded chunks yet),
-        fall back to the unfiltered set to avoid an empty-context answer."""
-        docs = [self._doc("https://a.pdf"), self._doc("https://b.pdf")]
-        result = RagChatBot._apply_filter_urls(docs, ["https://nonexistent.pdf"])
-        self.assertEqual(
-            len(result), 2, "Must fall back to full list when filter empties results"
-        )
-
-    def test_filter_with_none_is_no_op(self):
-        docs = [self._doc("https://a.pdf")]
-        result = RagChatBot._apply_filter_urls(docs, None)
-        self.assertEqual(result, docs)
-
-    def test_filter_with_empty_list_is_no_op(self):
-        docs = [self._doc("https://a.pdf")]
-        result = RagChatBot._apply_filter_urls(docs, [])
-        self.assertEqual(result, docs)
 
 
 # ── explicit_document_ids forwarding spy (fix #38 / seam for #41) ─────────────
 
 
 class ExplicitDocumentIdsForwardingTests(TransactionTestCase):
-    """Verify that explicit_document_ids supplied to stream_answer / ask is
+    """Verify that explicit_document_ids supplied to stream_answer is
     forwarded through to _gather_context without being dropped or altered.
     This keeps issue #41 (scoped retrieval) honest."""
 
     def _bot(self, reply: str) -> RagChatBot:
         llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
-
-        class _Store:
-            def as_retriever(self, **_):
-                class _R:
-                    def get_relevant_documents(self, q):
-                        return []
-
-                return _R()
-
-        return RagChatBot(_Store(), llm)
+        return RagChatBot(FakeVectorAdapter(), llm)
 
     def test_stream_answer_forwards_explicit_document_ids(self):
         bot = self._bot("ok")

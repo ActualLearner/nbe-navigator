@@ -1,55 +1,50 @@
-"""Embedding pipeline: idempotency and the delete-before-add upsert seam."""
-
-import os
+"""Embedding pipeline: idempotency, upsert seam, and chunk metadata."""
 
 from asgiref.sync import async_to_sync
-from core.vector_store import get_vector_store
+from core.vector_store import (
+    DummyVectorAdapter,
+    reset_vector_adapter,
+    set_vector_adapter,
+)
 from django.test import TestCase
 from documents.services.embedder import embed_document
 from documents.tests.factories import create_document
 
 
 class EmbedderIdempotencyTests(TestCase):
-    def test_embed_document_idempotent(self):
-        """Embedding the same document twice should not duplicate vectors.
+    def setUp(self):
+        self.adapter = DummyVectorAdapter()
+        set_vector_adapter(self.adapter)
+        self.addCleanup(reset_vector_adapter)
 
-        It should also leave the document marked embedded.
-        """
-        # ensure test adapter
-        os.environ["VECTOR_ADAPTER"] = "dummy"
-
-        doc = create_document(
+    def _doc(self):
+        return create_document(
             filename="test.pdf",
             title="Test",
             source_url="https://nbe.gov.et/files/test.pdf",
         )
 
+    def test_embed_document_idempotent(self):
+        """Embedding the same document twice must not duplicate vectors and
+        must leave the document marked embedded — asserted through the
+        adapter's public search interface."""
+        doc = self._doc()
         markdown = "# Title\n\nSome content about banking and policy." * 5
 
-        # First embed
         async_to_sync(embed_document)(doc, markdown)
         doc.refresh_from_db()
         self.assertTrue(doc.embedded)
-
-        # Capture store size after first embed (dummy store groups by the
-        # institution slug — D6 metadata)
-        adapter = async_to_sync(get_vector_store)()
-        store_after_first = dict(adapter._store)
-        self.assertIn("nbe", store_after_first)
-        first_count = len(store_after_first["nbe"])
+        first_results = async_to_sync(self.adapter.asearch)("banking")
+        self.assertEqual(len(first_results), 1)
 
         # Re-run embed (idempotent)
         async_to_sync(embed_document)(doc, markdown)
         doc.refresh_from_db()
         self.assertTrue(doc.embedded)
-
-        adapter2 = async_to_sync(get_vector_store)()
-        store_after_second = dict(adapter2._store)
-        self.assertIn("nbe", store_after_second)
-        second_count = len(store_after_second["nbe"])
+        second_results = async_to_sync(self.adapter.asearch)("banking")
 
         # Counts should be identical (upsert, not duplicate)
-        self.assertEqual(first_count, second_count)
+        self.assertEqual(len(second_results), len(first_results))
 
 
 class EmbedderUpsertSeamTests(TestCase):

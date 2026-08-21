@@ -18,6 +18,7 @@ sources are collected from whichever retrievers actually contributed.
 
 import re
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 from asgiref.sync import sync_to_async
 from core.vector_store import VectorAdapter, get_vector_store
@@ -26,8 +27,25 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_groq import ChatGroq
 
-from .question_signals import QueryPlan, analyze_question, analyze_question_plan
+from .question_signals import QueryPlan, build_plan
 from .structured_retrieval import StructuredContext, build_structured_context
+
+# How many chunks semantic retrieval fetches per question.
+RETRIEVAL_K = 5
+
+
+@dataclass(frozen=True)
+class AnswerResult:
+    """Typed outcome of the single answer pipeline.
+
+    ``came_from_structured_facts`` is True when the answer was rendered
+    directly from deterministic database facts rather than LLM prose.
+    """
+
+    answer: str
+    source_urls: list[str]
+    came_from_structured_facts: bool
+
 
 _REPHRASE_SYSTEM = (
     "Given a chat history and the latest user question, formulate a standalone "
@@ -80,7 +98,6 @@ class RagChatBot:
 
     def __init__(self, vector_store: VectorAdapter, llm: ChatGroq):
         self.vector_store = vector_store
-        self.retriever = vector_store.as_retriever(search_kwargs={"k": 5})
         self.llm = llm
 
     @classmethod
@@ -117,30 +134,22 @@ class RagChatBot:
         query: str,
         *,
         group_by_document: bool = False,
-        filter_urls: list[str] | None = None,
+        source_urls: list[str] | None = None,
     ) -> list:
-        """Fetch relevant chunks, tolerating sync/async retriever interfaces.
+        """Fetch relevant chunks through the adapter's scoped search.
 
-        The underlying LangChain retriever only accepts a query string, so
-        ``group_by_document`` and ``filter_urls`` are applied as post-retrieval
-        shaping in Python:
+        Scoping happens *inside* the search call: when ``source_urls`` is
+        given (documents pinned by explicit selection or resolved by
+        structured retrieval), only chunks from those documents come back —
+        an empty scoped result stays empty.
 
         group_by_document: keep at most one chunk per source document, so a
             "list documents about X" answer spans documents instead of
             repeating several chunks of the same one.
-        filter_urls: restrict results to chunks whose ``source_url`` is in this
-            set — used when structured retrieval already pinned the relevant
-            documents (fact / summary / comparison questions).
         """
-        retriever = self.retriever
-        if hasattr(retriever, "ainvoke"):
-            docs = await retriever.ainvoke(query)
-        elif hasattr(retriever, "aget_relevant_documents"):
-            docs = await retriever.aget_relevant_documents(query)
-        else:
-            docs = await sync_to_async(retriever.get_relevant_documents)(query)
-
-        docs = self._apply_filter_urls(docs, filter_urls)
+        docs = await self.vector_store.asearch(
+            query, k=RETRIEVAL_K, source_urls=source_urls
+        )
         if group_by_document:
             docs = self._dedupe_by_document(docs)
         return docs
@@ -153,17 +162,6 @@ class RagChatBot:
         if isinstance(metadata, dict):
             return metadata.get("source_url")
         return None
-
-    @classmethod
-    def _apply_filter_urls(cls, docs: list, filter_urls: list[str] | None) -> list:
-        if not filter_urls:
-            return docs
-        allowed = set(filter_urls)
-        filtered = [d for d in docs if cls._doc_source_url(d) in allowed]
-        # If filtering removes everything (e.g. the pinned documents have no
-        # embedded chunks yet), fall back to the unfiltered set rather than
-        # answering with no context at all.
-        return filtered or docs
 
     @classmethod
     def _dedupe_by_document(cls, docs: list) -> list:
@@ -256,13 +254,10 @@ class RagChatBot:
         The plan is built here exactly once — with the explicit ids folded in —
         and returned so callers never recompute it with divergent inputs.
         """
-        signals = analyze_question(question)
-        plan = analyze_question_plan(
-            question, explicit_document_ids=explicit_document_ids
-        )
+        plan = build_plan(question, explicit_document_ids=explicit_document_ids)
 
         structured: StructuredContext | None = None
-        if signals.has_structured_intent or plan.explicit_document_ids:
+        if plan.has_structured_intent or plan.explicit_document_ids:
             structured = await sync_to_async(build_structured_context)(plan)
 
         pinned_urls: list[str] = []
@@ -270,20 +265,20 @@ class RagChatBot:
             pinned_urls = structured.source_urls()
 
         docs: list = []
-        if plan.topic_text or not signals.has_structured_intent:
+        if plan.topic_text or not plan.has_structured_intent:
             standalone = await self._standalone_question(question, history)
             group_by_doc = plan.intent == "list" and not structured
-            filter_urls = None
+            source_urls = None
             if pinned_urls:
-                filter_urls = pinned_urls
+                source_urls = pinned_urls
             elif (
                 structured
                 and structured.matched_documents
                 and plan.intent in ("fact", "summary", "comparison")
             ):
-                filter_urls = structured.source_urls()
+                source_urls = structured.source_urls()
             docs = await self._retrieve(
-                standalone, group_by_document=group_by_doc, filter_urls=filter_urls
+                standalone, group_by_document=group_by_doc, source_urls=source_urls
             )
 
         comparison_warning = None
@@ -409,91 +404,44 @@ class RagChatBot:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    async def ask(
-        self,
-        question: str,
-        history: list[BaseMessage],
-        explicit_document_ids: tuple[int, ...] = (),
-    ) -> tuple[str, str | None, list[str]]:
-        is_new_session = len(history) == 0
-        plan, structured, docs, comparison_warning = await self._gather_context(
-            question, history, explicit_document_ids
-        )
-
-        if not plan.topic_text and structured:
-            answer = (
-                structured.as_prompt_block()
-                .replace(
-                    "STRUCTURED DOCUMENT FACTS (from the document database — "
-                    "these counts and dates are exact):\n",
-                    "",
-                )
-                .strip()
-            )
-            session_name = (
-                ("Document Search" if plan.intent == "list" else "Document Count")
-                if is_new_session
-                else None
-            )
-            return answer, session_name, self._merge_sources(structured, docs)
-
-        chain = (
-            self._qa_prompt(
-                is_new_session,
-                is_document_scoped=bool(plan.explicit_document_ids),
-            )
-            | self.llm
-            | StrOutputParser()
-        )
-        answer = await chain.ainvoke(
-            self._chain_inputs(
-                question,
-                history,
-                structured,
-                docs,
-                plan=plan,
-                comparison_warning=comparison_warning,
-            )
-        )
-        answer, session_name = self._split_title(answer, is_new_session)
-        return answer, session_name, self._merge_sources(structured, docs)
-
     async def stream_answer(
         self,
         question: str,
         history: list[BaseMessage],
         explicit_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, object]]:
+        """The one answer pipeline.
+
+        Yields ``{"token": ...}`` events while the LLM streams prose, then a
+        terminal ``{"done": True, "result": AnswerResult, ...}`` event. The
+        SSE view consumes the typed ``AnswerResult``.
+        """
         is_new_session = len(history) == 0
         plan, structured, docs, comparison_warning = await self._gather_context(
             question, history, explicit_document_ids
         )
 
-        # Structural-only questions don't need the LLM
+        done_event: dict[str, object]
         if not plan.topic_text and structured:
-            answer = (
-                structured.as_prompt_block()
-                .replace(
-                    "STRUCTURED DOCUMENT FACTS (from the document database — "
-                    "these counts and dates are exact):\n",
-                    "",
-                )
-                .strip()
+            # Structural-only questions don't need the LLM: the deterministic
+            # facts block is the answer, rendered without its prompt header.
+            result = AnswerResult(
+                answer=structured.as_answer_block(),
+                source_urls=self._merge_sources(structured, docs),
+                came_from_structured_facts=True,
             )
+            session_name = None
             if is_new_session:
                 session_name = (
                     "Document Search" if plan.intent == "list" else "Document Count"
                 )
-            else:
-                session_name = None
-
-            yield {
+            done_event = {
                 "done": True,
-                "answer": answer,
+                "result": result,
                 "session_name": session_name,
-                "source_urls": self._merge_sources(structured, docs),
                 "documents": self._documents_payload(structured),
             }
+            yield done_event
             return
 
         chain = (
@@ -520,13 +468,16 @@ class RagChatBot:
             answer_parts.append(token)
             yield {"token": token}
 
-        answer = "".join(answer_parts)
-        answer, session_name = self._split_title(answer, is_new_session)
-
-        yield {
+        answer, session_name = self._split_title("".join(answer_parts), is_new_session)
+        result = AnswerResult(
+            answer=answer,
+            source_urls=self._merge_sources(structured, docs),
+            came_from_structured_facts=False,
+        )
+        done_event = {
             "done": True,
-            "answer": answer,
+            "result": result,
             "session_name": session_name,
-            "source_urls": self._merge_sources(structured, docs),
-            "documents": self._documents_payload(structured),
+            "documents": self._documents_payload(structured) if structured else [],
         }
+        yield done_event

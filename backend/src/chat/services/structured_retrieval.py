@@ -57,8 +57,8 @@ class StructuredContext:
                 urls.append(doc.source_url)
         return urls
 
-    def as_prompt_block(self) -> str:
-        """Render a compact, factual block for the generation prompt."""
+    def _fact_lines(self) -> list[str]:
+        """The factual lines, without any prompt header."""
         scope_parts: list[str] = []
         if self.categories:
             scope_parts.append("category " + ", ".join(self.categories))
@@ -66,11 +66,7 @@ class StructuredContext:
             scope_parts.append(self.window_label)
         scope = (" matching " + " / ".join(scope_parts)) if scope_parts else ""
 
-        lines = [
-            "STRUCTURED DOCUMENT FACTS (from the document database — these "
-            "counts and dates are exact):",
-            f"- Total matching documents{scope}: {self.total_count}",
-        ]
+        lines = [f"- Total matching documents{scope}: {self.total_count}"]
         if self.matched_documents:
             shown = len(self.matched_documents)
             lines.append(
@@ -84,7 +80,23 @@ class StructuredContext:
                 lines.append(f"  * {doc.title}{cat_part}{date_part} ({doc.source_url})")
         elif self.total_count == 0:
             lines.append("- No documents in the collection match this request.")
-        return "\n".join(lines)
+        return lines
+
+    def as_prompt_block(self) -> str:
+        """Render a compact, factual block for the generation prompt."""
+        header = (
+            "STRUCTURED DOCUMENT FACTS (from the document database — these "
+            "counts and dates are exact):"
+        )
+        return "\n".join([header] + self._fact_lines())
+
+    def as_answer_block(self) -> str:
+        """Render the facts as a user-facing answer (no prompt header).
+
+        The typed hand-off between retrieval and answering: callers never
+        strip headers off the prompt block with string surgery.
+        """
+        return "\n".join(self._fact_lines()).strip()
 
 
 def _publication_label(year: int | None, month: int | None) -> str:
