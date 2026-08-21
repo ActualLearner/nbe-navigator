@@ -8,7 +8,7 @@ Birr-AI v1 is a single-source (NBE), single-user document navigator. v2 grows it
 
 1. **Coverage** — a multi-source ingestion framework so the product covers financial and business-regulatory documents from multiple Ethiopian government institutions, not just NBE PDFs.
 2. **Trust** — a measurable retrieval/answer quality loop (eval harness) and a smarter, auditable chat router.
-3. **Collaboration** — accounts, organizations, user document uploads, and sharing, turning a personal lookup tool into something a compliance team can adopt.
+3. **Workspaces** — accounts, organization foundations, private user document uploads, chat attachments, and revocable public chat links.
 
 Priority note: the multi-source ingestion framework comes first. Alerts, alert preferences, and the source-aware document index all depend on sources being first-class objects in the system.
 
@@ -18,16 +18,17 @@ Priority note: the multi-source ingestion framework comes first. Alerts, alert p
 - Notify users of new documents quickly enough that the product replaces manual site-checking.
 - Make answer quality measurable and prevent silent regressions.
 - Route each question to the right retrieval strategy without sacrificing the v1 guarantee that the LLM never invents counts, dates, or document existence.
-- Support individual users and organizations in the same product.
-- Let users bring their own documents into chat and share knowledge within their organization.
+- Support individual users and establish the membership foundation for organizations.
+- Let users bring private documents into chat and publish a read-only chat transcript through a revocable link.
 - Stay within a hobby-scale operating budget (see §12).
 
 ### Non-goals (v2)
 
 - No document *change/diff* detection. Observed NBE practice is to publish amendments as new documents, so new-document detection covers amendments. Revisit only if a source is observed editing documents in place.
-- No in-app notification center in the first alerts milestone (email first; in-app is a later milestone, see §5).
+- No in-app notification center. Email is the only v2 alert channel.
 - No free-form autonomous agent. The router may use an LLM to choose tools, but the pipeline stays constrained and auditable (see §7).
 - No organization admin dashboard/page beyond what membership management minimally requires. A richer org page is future work.
+- No organization or per-recipient sharing of chats or library documents. Permissioned sharing is a v3 feature.
 - No billing or payments.
 - No legal advice — all v1 disclaimers and non-goals still apply.
 
@@ -53,7 +54,7 @@ Sources become first-class: every document belongs to exactly one source, and th
 
 - Some sources publish bilingual documents (e.g. Ministry of Revenue documents contain parallel Amharic and English sections).
 - The pipeline must extract, store as processed text/markdown, and index **only the English content**. Amharic sections must be excluded from chunking, embedding, and retrieval.
-- The original unmodified document (or its full raw extracted text) must be preserved for reference, so nothing is lost — it is simply not indexed.
+- The official source file remains available through its canonical URL. Birr AI stores only the cleaned English extraction for public corpus documents.
 - Documents with no English content must be flagged rather than silently indexed or silently dropped.
 
 ## 4. New-Document Alerts
@@ -68,7 +69,7 @@ Users can subscribe to be notified when new documents are detected.
 - **Subscription preferences:** users choose which sources they receive alerts from — all sources, or any subset (e.g. only ESX, only NBE). Source-level preferences are required. Category-level filtering within a source is an optional refinement.
 - Every alert email includes a way to manage preferences and to unsubscribe.
 - Alerts must never be sent for re-fetched or re-processed existing documents — only genuinely new ones.
-- **In-app notifications** (a "new documents since your last visit" surface for users active on the site) are a later milestone, after email alerts prove useful.
+- In-app notifications are deferred to v3.
 
 ## 5. Source-Aware Document Index
 
@@ -115,15 +116,17 @@ The current router uses deterministic regex signal extraction (question_signals.
 
 ## 8. Accounts, Multitenancy, and Organizations
 
-The product becomes multi-tenant: individuals by default, organizations for teams.
+The product supports individual workspaces and establishes an organization membership foundation. Organization-scoped content sharing is deferred to v3.
 
 ### Requirements
 
 - Every user has a personal workspace by default; individual (non-org) use remains fully supported.
-- A user can create an organization and invite others; roles are at minimum **admin** (manage membership, org settings) and **member**.
+- A user can create an organization and others can join through its revocable join code/link.
+- A user belongs to at most one organization in v2.
+- Roles are **owner**, **admin**, and **member**. Ownership is transferable and exactly one member owns the organization.
 - A user can belong to an organization and still keep personal (non-shared) chats, uploads, and preferences. Alert preferences (§4) remain personal.
-- Organization scoping applies to: shared chats (§10), shared library documents (§9), and any future org-level settings.
-- **Tenant isolation is a hard requirement:** no organization's shared content, uploads, or chats are ever visible to non-members; personal content is never visible to anyone but its owner. Retrieval for a user's chat must only ever draw from: the public corpus, that user's own uploads, and their organization's shared uploads.
+- Organization scoping in v2 applies to membership and organization settings only.
+- **Isolation is a hard requirement:** personal content is visible only to its owner unless the owner explicitly creates a public chat share (§10). Private retrieval for a user's chat may draw only from the public corpus, that user's library documents, and attachments belonging to that chat.
 
 ## 9. User Document Uploads
 
@@ -139,18 +142,20 @@ Two distinct upload surfaces, deliberately separate:
 
 - Users can upload documents to a personal **library**, independent of any chat.
 - Library documents can be **referenced from any chat** the user starts (e.g. selectable as pinned/scoped documents, the way corpus documents can be scoped today).
-- A user who belongs to an organization can **share a library document with the organization**; org members can then reference it in their own chats.
-- Library items show basic metadata (title, upload date, owner, shared status) and can be un-shared or deleted by their owner.
+- Library items show basic metadata (title, upload date, owner) and can be deleted by their owner.
 - Uploaded documents are never mixed into the public corpus, never appear in the public document index, and never influence other tenants' retrieval (§8 isolation).
 - Upload limits (file size, count, allowed types) must exist; exact numbers are a design decision.
 
-## 10. Shared Chats
+## 10. Public Chat Sharing
 
-- A user can mark one of their chats as **shared with their organization**.
-- Org members can open and read shared chats, including sources/citations.
-- Sharing is reversible by the chat owner.
-- Whether members can continue/fork a shared chat is a design decision, not a requirement — minimum requirement is read access.
-- A chat containing references to the owner's *unshared* library documents must not leak those documents' content beyond what already appears in the chat transcript.
+- A user can create an unguessable public link for one of their chats.
+- Anyone with the link can read the shared transcript without signing in.
+- The public view is read-only, excluded from search-engine indexing, and rate-limited.
+- The owner can revoke or rotate the link.
+- Sharing a chat never grants retrieval or download access to attachments or library documents. Only content already rendered into the published transcript is visible.
+- The UI warns the owner when a transcript contains answers derived from private uploads.
+- Whether the link is a fixed snapshot or automatically includes later messages is a design decision.
+- Organization-only links, per-recipient grants, and viewer/editor permissions are deferred to v3.
 
 ## 11. Model Tiers and Rate Limiting
 
@@ -167,7 +172,7 @@ Two distinct upload surfaces, deliberately separate:
   - **Heroku Scheduler (free add-on)** runs harvesting as one-off dynos on a schedule — every 10 minutes, hourly, or daily. One-off dyno time is billed by the minute; short harvest checks every 10 minutes cost on the order of $1–2/mo. This replaces the earlier idea of a 24/7 fetch worker: a resident worker dyno would double the bill and add nothing, since 10-minute polling already makes alerts effectively instant at observed publication rates (a few documents per month per source).
   - Estimated total: ~$8–9/mo, comfortably inside the credit.
 - Frontend stays on Vercel.
-- **Storage discipline:** Supabase free tier has its own storage caps, so only chunks, embeddings, and metadata live in Postgres. Original PDFs / full raw extracted text (including preserved Amharic text, §3) are stored in object storage (e.g. Supabase Storage or Cloudflare R2 free tier), not the database, and not Heroku's ephemeral filesystem.
+- **Storage discipline:** public corpus chunks, embeddings, metadata, and cleaned English extraction live in Postgres; official public files remain at their canonical URLs. Private user-upload bytes live in Supabase Storage, while their embeddings live in a dedicated relationally scoped upload-chunk table. Nothing durable lives on Heroku's ephemeral filesystem.
 - Connection pooling is required: Supabase free tier limits direct connections, and ASGI plus scheduler one-off jobs multiply them (use Supabase's pooled connection string / PgBouncer port).
 - Basic operational visibility is required: harvest run history (per source: when it ran, what it found, failures), and alert delivery failures must be observable rather than silent.
 - Alert emails are sent as part of (or immediately after) each harvest run that detects new documents.
@@ -179,7 +184,7 @@ Two distinct upload surfaces, deliberately separate:
 - Adding a new document source requires only a new connector + configuration — zero changes to chat, index, or alerting code.
 - Eval harness runs in CI on every change to retrieval/routing/prompting code; at least one real regression is caught by the gate (proof it works).
 - Router picks the correct retrieval strategy on ≥90% of the golden dataset's routed questions, at equal-or-better end-to-end answer quality vs. the regex baseline.
-- Zero cross-tenant leaks: negative tests proving org/personal isolation are part of the standard test suite.
+- Zero private-content leaks: negative tests proving owner, chat-attachment, object-download, public-share, and retrieval isolation are part of the standard test suite.
 - Users can subscribe to a source and manage preferences without documentation.
 - Monthly infrastructure cost stays within the $13 Heroku credit.
 
@@ -187,15 +192,15 @@ Two distinct upload surfaces, deliberately separate:
 
 - **M1 — Multi-source ingestion framework:** generalize the NBE harvester into pluggable source connectors; add the HTML page harvester; English-only extraction; provenance. New sources: NBE HTML pages, ESX, ECMA, Ministry of Revenue.
 - **M2 — Source-aware index + alerts:** source-grouped index filtering; email alerts with source-level subscription preferences and one-click unsubscribe; consolidated email design; Heroku deployment with scheduled harvesting (§12).
-- **M3 — Router evolution + deterministic evals:** LLM tool-calling router with logging, fallback, and shadow rollout — gated by the *deterministic* eval tier (golden dataset, routing accuracy, retrieval hit rate, structured correctness), which ships in this milestone as the router's acceptance harness.
-- **M4 — Accounts and organizations:** personal workspaces, org create/invite/roles, tenant isolation test suite.
-- **M5 — Uploads and sharing:** chat attachments; personal library; org sharing of library documents; shared chats.
-- **M6 — Model tiers, rate limiting + hardening:** tier field + per-tier model mapping (all users free in v2); per-tier rate limiting on LLM-costing endpoints; in-app notifications (deferred from M2); operational polish.
+- **M3 — Router evolution + deterministic evals:** LLM structured-output router with logging and fallback, gated by the *deterministic* eval tier (golden dataset, routing accuracy, retrieval hit rate, structured correctness), which ships in this milestone as the router's acceptance harness.
+- **M4 — Accounts and organizations:** personal workspaces, organization create/join/roles, ownership transfer, and isolation foundations.
+- **M5 — Private uploads and public chat sharing:** chat attachments; personal library; local extraction/OCR; private upload retrieval; revocable public chat links.
+- **M6 — Model tiers, rate limiting + hardening:** tier field + per-tier model mapping (all users free in v2); per-tier rate limiting on LLM-costing endpoints; operational and security hardening.
 - **M7 — Full eval framework (last):** Ragas judged metrics (faithfulness, answer relevancy, context precision/recall), nightly scheduled runs, two-phase CI gating, user feedback capture (thumbs up/down → curated golden cases).
 
 ## 15. Decisions
 
-All open questions from v2 planning are resolved in [docs/decisions/v2-decisions.md](../decisions/v2-decisions.md). That document is the authoritative record of every architectural and product decision for v2, with rationale and rejected alternatives. Implementation agents must read it before starting any ticket.
+[docs/decisions/v2-decisions.md](../decisions/v2-decisions.md) is the authoritative record of v2 architectural and product decisions, with rationale and rejected alternatives. Its status line names the remaining open decisions. Implementation agents must read the issue and every cited D-number before starting a ticket.
 
 ### Watch items (not decisions — monitor over time)
 

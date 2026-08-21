@@ -1,6 +1,6 @@
 # v2 Decisions — Batch Grilling Record
 
-Status: **awaiting review**. Every open question in [prd-v2.md](../product/prd-v2.md) answered with a recommended path, alternatives, and rationale. Written by a high-capability agent session (Opus 4.8) so that lower-capability implementation agents never have to make these calls themselves. Approved items should be treated as settled; each ticket references these by number (D1, D2, …).
+Status: **active review**. D1–D30 and D34–D43 are settled. D31's extraction approach is settled but its resource limits remain open; D32's attachment lifecycle and D33's public-share snapshot semantics remain open. D44 (corpus coverage) is proposed and awaiting review. Approved items are authoritative and each implementation ticket references them by number (D1, D2, …).
 
 Existing v1 decisions in [decisions.md](decisions.md) still hold unless explicitly superseded here.
 
@@ -64,7 +64,7 @@ Existing v1 decisions in [decisions.md](decisions.md) still hold unless explicit
 
 ### D6. Vector store metadata
 
-**Decision:** Keep the single LangChain pgvector collection. **Rename the table** from `nbe_directives` to `corpus_chunks` via Supabase SQL editor (`ALTER TABLE nbe_directives RENAME TO corpus_chunks`) — this is a one-time SQL op, no re-embedding needed, and the name should reflect the multi-source reality before the corpus grows further. Update the `PGVECTOR_COLLECTION` env var and `VectorAdapter` config to match. Add `source` (institution slug, e.g. `nbe`, `esx`, `mor`) and `doc_kind` (`file`|`html_page`) to chunk metadata for all **new** embeddings; backfill existing chunk metadata with a one-off SQL update (`jsonb_set` on the `cmetadata` column) rather than re-embedding. **No re-embedding of the existing corpus.**
+**Decision:** Keep the single LangChain pgvector collection. **Rename the table** from `nbe_directives` to `corpus_chunks` via Supabase SQL editor (`ALTER TABLE nbe_directives RENAME TO corpus_chunks`) — this is a one-time SQL op, no re-embedding needed, and the name should reflect the multi-source reality before the corpus grows further. Update the `VECTOR_TABLE` setting and `VectorAdapter` config to match. Add `source` (institution slug, e.g. `nbe`, `esx`, `mor`) and `doc_kind` (`file`|`html_page`) to chunk metadata for all **new** embeddings; backfill existing chunk metadata with a one-off SQL update (`jsonb_set` on the installed adapter's `langchain_metadata` column) rather than re-embedding. **No re-embedding of the existing corpus.**
 
 **Alternatives:** *Collection per source:* rejected — cross-source questions ("compare NBE and ESX rules on X") become N retrievals; metadata filtering does the same job in one.
 
@@ -227,7 +227,7 @@ Other Documents, Draft Laws (pressable nav links)
 **Version pinning:** Ragas is pinned to an exact version in requirements; upgrades are deliberate (it has a history of API churn). If a Ragas upgrade breaks, the pin holds until a human decides.
 
 **Alternatives:**
-- *Fully custom (previous recommendation):* rejected after review — maximal control and interview-story value, but implementation will be done by lower-capability agents, for whom battle-tested metric implementations are safer than bespoke math. The deterministic half of the harness is still custom, so the "can explain every metric" story survives.
+- *Fully custom (previous recommendation):* rejected after review — maximal control and interview-story value, but battle-tested metric implementations are safer than bespoke math for ticket-based implementation. The deterministic half of the harness is still custom, so the "can explain every metric" story survives.
 - *DeepEval:* pytest-native which is nice, but less LangChain-integrated and equally churn-prone; Ragas's metrics are the ones cited in RAG literature (also the stronger resume keyword).
 - *LangSmith:* hosted, quota-limited free tier, vendor lock-in — rejected.
 - *promptfoo:* Node-based; splits the stack — rejected.
@@ -296,7 +296,7 @@ Structured answers (counts/availability) additionally get **exact-match correctn
 
 ### D22. Fallback
 
-**Decision:** `question_signals.py` is **kept intact as the fallback**. Router call wrapped in a strict timeout (~3s) + schema validation; on timeout/invalid JSON/provider error, fall back to the regex plan and log the fallback. A settings flag `ROUTER_MODE = "llm" | "regex" | "shadow"` selects behavior.
+**Decision:** `question_signals.py` is **kept intact as the fallback**. Router call wrapped in a strict timeout (~3s) + schema validation; on timeout/invalid JSON/provider error, fall back to the regex plan and log the fallback. A settings flag `ROUTER_MODE = "llm" | "regex"` selects behavior.
 
 ### D23. Rollout — eval-gated, no shadow mode
 
@@ -314,7 +314,13 @@ Structured answers (counts/availability) additionally get **exact-match correctn
 
 ### D25. Hybrid search
 
-**Decision:** Add **Postgres full-text search** (`tsvector` over `extracted_markdown`, GIN index) as a retrieval tool alongside pgvector; merge with **Reciprocal Rank Fusion** (k=60) in Python. Router selects `semantic`, `keyword`, or `hybrid` per the schema; default for content questions is `hybrid`. Gated by the eval harness: if hybrid doesn't beat semantic-only on retrieval recall over the golden set, it ships dark (flag off) with results documented.
+**Decision:** Add **Postgres full-text search** (`tsvector` over `extracted_markdown`, GIN index) as a retrieval tool alongside pgvector. The router selects one of three retrieval modes:
+
+- `semantic`: vector similarity search only.
+- `keyword`: Postgres full-text search only.
+- `hybrid`: run vector and keyword search for the same question, then merge their ranked results with **Reciprocal Rank Fusion** (k=60) in Python.
+
+The default for content questions is `hybrid`, so yes: most content questions use both vector search and keyword search. This adds a database query, not another answer-model call; the answer is still generated once from the merged context. Structured retrieval for counts, availability, and lists remains a separate deterministic capability that can compose with any of these modes. Hybrid is gated by the eval harness: if it does not beat semantic-only retrieval recall over the golden set, it ships dark (flag off) with results documented.
 
 **Alternatives:** *pg_trgm similarity:* good for fuzzy titles, weaker for content; *external search (Meilisearch/Typesense):* new service, violates budget/simplicity.
 
@@ -328,7 +334,9 @@ Structured answers (counts/availability) additionally get **exact-match correctn
 
 ### D26. Org schema
 
-**Decision:** `users.Organization` (`name`, `slug`, `created_by`, `created_at`) and `users.Membership` (`user`, `organization`, `role` in {`admin`,`member`}, unique `(user, org)`). **A user may belong to at most one organization in v2** (enforced: unique on `user`). The legacy free-text `User.organization` CharField is renamed `organization_name_label` (profile display only) to avoid collision, or dropped if unused by the frontend.
+**Decision (revised after review):** `organizations.Organization` (`name`, `slug`, `created_by`, `created_at`) and `organizations.Membership` (`user`, `organization`, `role` in {`owner`,`admin`,`member`}, unique `(user, org)`). **A user may belong to at most one organization in v2** (enforced: unique on `user`). The existing free-text `User.organization` profile field is actively used, so it is renamed to **`affiliation`** with a data migration preserving current values.
+
+Leaving an organization immediately removes that user's organization-scoped access and unshares any content that could otherwise remain associated with the old organization. The sole owner cannot leave until ownership is transferred or the organization is deleted.
 
 **Alternatives:** *Multi-org membership:* rejected for v2 — it multiplies every scoping decision (which org's library? which org's shared chats surface?) for a user population that doesn't need it yet. The schema (membership table, not FK-on-user) already supports lifting the restriction later by dropping one constraint.
 
@@ -346,13 +354,23 @@ Admin controls: view the code, **regenerate** it (invalidates the old one — th
 
 ### D28. Roles & permissions
 
-**Decision:** Two roles only. Admin: manage members (invite/remove/change role), rename org, delete org (only when sole member). Member: everything else (share/unshare own content, read shared content). **No owner role, no granular permissions** — out of scope per PRD §2.
+**Decision (revised after review):** Three roles with a narrow governance boundary:
+
+- **Owner:** all admin abilities plus transfer ownership and delete the organization.
+- **Admin:** manage members and join-code controls, rename the organization, and manage ordinary organization settings.
+- **Member:** ordinary organization participation.
+
+There is exactly one owner. The owner cannot be removed or demoted until ownership is transferred. This is not a granular permission system; it is the minimum invariant that prevents an organization with no accountable administrator.
 
 ### D29. Isolation enforcement
 
-**Decision:** Application-layer scoping, systematically: every queryset for tenant-scoped models goes through manager methods (`.for_user(user)` / `.for_org(org)`) — raw `.objects.filter` on those models is a code-review flag. A dedicated **isolation test suite** (`tests/test_tenant_isolation.py`) with two orgs + a no-org user asserts every endpoint and the retrieval path leak nothing cross-tenant (PRD §13's negative tests).
+**Decision (revised after review):** Application-layer isolation with one explicit, fail-closed authorization seam. A central `AccessScope` service derives the relational IDs a user may access and is used by API querysets, object downloads, sharing operations, and retrieval. Tenant-scoped managers may delegate to it (`.for_user(user)` / `.for_org(org)`), but scattered manager conventions are not the security boundary.
 
-**Alternatives:** *Postgres RLS:* genuinely stronger, but Django connects as one DB role through the Supabase pooler — RLS would require per-request `SET`s that pgbouncer transaction pooling complicates. Not worth it at this scale; the manager+tests pattern is the Django-idiomatic equivalent.
+Relational ownership and membership records are the source of truth. Vector metadata is a retrieval optimization and never grants access by itself. If an authorized filter produces no chunks, retrieval returns no private context — it never falls back to unfiltered results.
+
+A dedicated isolation suite covers two organizations, unrelated users, and a no-org user across every tenant endpoint, object download, public-share rendering, and vector retrieval path. Database uniqueness/check constraints enforce membership and ownership invariants where possible.
+
+**Alternatives:** *Postgres RLS:* genuinely stronger, but Django and the separate vector engine connect as one database role through pooled connections. Correct per-request database context across both connection stacks adds substantial complexity. Not worth it at this scale; the central `AccessScope` plus negative tests is the v2 boundary.
 
 ---
 
@@ -360,30 +378,44 @@ Admin controls: view the code, **regenerate** it (invalidates the old one — th
 
 ### D30. Upload storage & processing
 
-**Decision:** Files go to **Supabase Storage** (private bucket `user-uploads`, path `{user_id}/{uuid}.{ext}`), 1 GB free tier. New `library.UserDocument` model (owner, org nullable, `shared_with_org` bool, title, file path, mime, size, status: uploaded→extracted→embedded→failed, extracted_markdown). Processing reuses the existing extract→chunk→embed pipeline. Embeddings go in the **same pgvector table with tenant metadata** (`owner_id`, `org_id` when shared, `visibility: private|org`) — retrieval always filters: public corpus ∪ own docs ∪ org-shared docs (D29 applies to the vector query too).
+**Decision (revised after quota and isolation review):** Files go to **Supabase Storage** in a private `user-uploads` bucket. Supabase meters Postgres database size and object-storage bytes separately; using object storage does not consume the database byte allowance apart from small storage-metadata rows. Object keys are opaque and owner-scoped (`{owner_supabase_id}/{uuid}.{ext}`), never user filenames.
 
-**Alternatives:** *Separate vector collection per tenant:* operationally cleaner isolation but LangChain-pgvector collections multiply and cross-collection retrieval needs fan-out; metadata filtering + the isolation test suite achieves the same guarantee.
-*Storage on Cloudflare R2:* 10 GB free (more), but a second vendor + credentials for v2's volume is premature; **named fallback** if the 1 GB Supabase bucket fills.
+The backend issues a signed/resumable upload target, verifies the completed object's size, detected MIME type, and checksum, then starts local extraction. Downloads and deletion go through an application storage service so Cloudflare R2 remains a provider-level fallback rather than a product rewrite.
+
+New `library.UserDocument` rows track owner, title, object key, detected MIME type, size, checksum, processing status (`uploaded → extracting → embedded | failed`), and extracted markdown. Upload embeddings do **not** enter `corpus_chunks`. They live in one dedicated, app-owned `library_upload_chunks` table for all users, with relational artifact/owner/session fields and the same embedding model and dimensions as the corpus. Retrieval searches at most two stores — public corpus and the caller's authorized upload chunks — then merges the results. There is no collection per tenant.
+
+**Alternatives:** *Same LangChain corpus table with tenant JSON metadata:* rejected — a missed or stale metadata predicate would put public and private content behind the same weak boundary. *Separate collection per tenant:* rejected — collection proliferation and N-way retrieval. *Cloudflare R2 now:* rejected — a second vendor is unnecessary while Supabase's separate object-storage quota is sufficient; retain it as the storage-service fallback.
 
 ### D31. File types, OCR, limits
 
-**Decision:** v2 accepts: **PDF, DOCX, TXT, MD** (text extraction — pypdf/python-docx paths already half-exist) and **images (JPG/PNG/WEBP)** of documents via **Gemini Flash vision** extraction to markdown (free tier, same quota accounting as summaries). Limits: 10 MB/file, 25 library docs/user, 5 attachments/chat message (constants in settings, not magic numbers). Amharic filtering (D4) applies to uploads too.
+**Decision (partially settled):** v2 accepts **PDF, DOCX, TXT, MD, JPG, PNG, and WEBP**. Extraction is local and deterministic:
 
-**Alternatives:** *Tesseract OCR:* free and local but poor on phone photos of documents without preprocessing; Gemini vision is dramatically better on exactly the "photo of a directive" case the user described. *Rejecting images in v2:* rejected — user explicitly wants photos.
+- PDFs reuse the existing `pymupdf4llm` extraction path.
+- DOCX, TXT, and Markdown use local parsers.
+- Images and image-only/scanned PDF pages use local Tesseract OCR with bounded preprocessing; no vision-model API is called.
+- Amharic filtering (D4) applies after extraction.
+
+Files are validated from their bytes/detected MIME type, not their extension. Archive expansion, decompression, page count, pixel count, extracted-character count, and processing time are bounded to protect the web dyno and database. The exact per-file, per-message, per-user byte, page, and chunk limits remain open.
+
+**Alternatives:** *Gemini vision extraction:* rejected — extraction should remain locally owned and deterministic. *Reject images:* rejected — document photos remain an explicit use case.
 
 ### D32. Chat attachments
 
-**Decision:** Attachments are `library.ChatAttachment` rows (message FK, same processing fields as UserDocument) — **not** UserDocuments. Chunks carry `chat_session_id` metadata; retrieval for a session includes that session's attachment chunks automatically (pinned-document mechanics already exist — attachments join the session's pinned set). Deleting the chat deletes attachment files, rows, and vectors. No promotion path from attachment → library in v2 (re-upload instead; a "save to library" button is a cheap later add).
+**Decision (direction settled; lifecycle open):** Attachments are `library.ChatAttachment` rows — **not** UserDocuments. They use the same extraction service and dedicated upload-chunk table, but remain scoped to one chat. Retrieval for that session includes its authorized attachment chunks automatically. Deleting the chat deletes attachment objects, rows, and chunks. No attachment-to-library promotion path exists in v2.
 
 **Why:** Matches the agreed model (chat-scoped vs library kept deliberately separate); reuses the existing explicit-document-scope retrieval path rather than inventing a parallel one.
 
 ### D33. Shared chats
 
-**Decision:** `ChatSession.shared_with_org` bool (default false) + `GET /api/org/shared-chats/`. Org members get **read-only** access to the transcript, sources, and message metadata. Un-sharing removes access immediately. **Leak rule (PRD §10):** shared-chat rendering shows attachment/library-doc *content only as it already appears in the transcript* — org members do not gain retrieval or download access to the owner's unshared documents. Continuation/forking: **not in v2** (a member can copy text into a new chat manually).
+**Decision (revised; snapshot semantics still open):** v2 provides a **public chat share** button. It creates an unguessable, revocable link that anyone can open without signing in. The public page is read-only, marked `noindex`, and rate-limited. The owner can disable the link or rotate it.
+
+The public view exposes only rendered transcript content and safe citation metadata. It never grants retrieval, object-storage, attachment-download, library-document, account, or organization access. Content from a private upload that already appears in an answer remains part of the shared transcript, so the UI must warn the owner before publishing.
+
+Organization-only shared chats, per-recipient access grants, and viewer/editor permissions move to v3. Whether a v2 public link is a fixed snapshot or automatically includes future messages remains open.
 
 ### D34. Library sharing
 
-**Decision:** Owner toggles `shared_with_org` per document. Sharing re-tags the document's vectors (`org_id` set, `visibility: org`) via a metadata update — no re-embedding. Un-sharing reverses it. Org members can pin shared library docs into their own chats like corpus documents.
+**Decision (deferred):** Organization and recipient-specific library sharing are not in v2. The v2 library is personal only. A v3 permissioned-sharing system will support explicit grants for chats and library documents, inspired by document-sharing products but implemented within Birr AI rather than delegated to Google Drive.
 
 ---
 
@@ -403,7 +435,7 @@ Admin controls: view the code, **regenerate** it (invalidates the old one — th
 
 ### D37. In-app notifications (deferred from M2)
 
-**Decision:** Minimal: `GET /api/alerts/unseen/` returns new-document AlertEvents (for the user's subscribed sources) since `User.last_seen_at`; frontend shows a badge + dropdown list. No per-notification read-state table, no websockets/SSE push. Ship only if M1–M6 are done and time remains — it's the lowest-value item in v2 (user's own assessment: "seems kinda useless").
+**Decision (deferred):** No in-app notification surface in v2. Email alerts solve the current publication-awareness problem. If revisited in v3, notifications use a dedicated `alerts_seen_at` marker or explicit notification state — never the general account-activity timestamp.
 
 ---
 
@@ -411,28 +443,65 @@ Admin controls: view the code, **regenerate** it (invalidates the old one — th
 
 ### D38. Heroku deployment shape
 
-**Decision:** Deploy via **container registry** (Dockerfile already exists) with a `release` phase running `migrate`. One Basic web dyno running the ASGI server (uvicorn/daphne per current setup). `heroku.yml` in repo. Heroku Scheduler add-on (free) configured per D7. Secrets as config vars. Frontend stays on Vercel; CORS allows the Vercel origin(s).
+**Decision (revised after implementation review):** Deploy via **container registry** with `heroku.yml`. A release phase runs Django migrations exactly once; the runtime entrypoint no longer runs migrations or vector initialization on every process startup. One Basic web dyno runs the existing Gunicorn + Uvicorn-worker ASGI command. Heroku Scheduler runs D7 jobs as one-off dynos. `sync_docs` takes a Postgres advisory lock and has a bounded runtime so delayed/overlapping scheduler executions remain harmless. Secrets are config vars. Frontend stays on Vercel; CORS allows explicit Vercel origins.
 
 ### D39. Database connections
 
-**Decision:** Connect through the **Supabase transaction pooler** (port 6543) with `CONN_MAX_AGE=0` (pooler handles reuse; Django persistent connections + transaction pooling don't mix). `sslmode=require`. Scheduler one-off dynos use the same pooled URL.
+**Decision (revised after provider/runtime review):** Use the Supabase **session-mode pooler** on port 5432 for the persistent Heroku web process, release phase, scheduler jobs, and vector engine. Keep Django `CONN_MAX_AGE=0` because the application is ASGI, set `sslmode=require`, and bound the separate SQLAlchemy/vector pool. Transaction mode remains a fallback only if measured connection pressure justifies its prepared-statement and transaction-semantics constraints.
 
 ### D40. App/module layout for new work
 
-**Decision:** New Django apps: `alerts`, `evals` (dev/CI only, not in production INSTALLED_APPS), `library`. Orgs live in the existing `users` app. Sources live in the existing `documents` app. Rationale: apps map to the PRD's feature seams, so implement-agents touch disjoint apps when run in parallel.
+**Decision (revised):** New Django apps: `organizations`, `alerts`, `evals`, and `library`. Identity/profile data stays in `users`; Source and corpus data stay in `documents`. `evals` remains in `INSTALLED_APPS` in every environment so its management commands are discoverable, but it exposes no production URLs or scheduled production work. Apps map to product seams and keep ticket write sets explicit.
 
 ### D41. Testing & PR conventions for implementation agents
 
-**Decision:** Every ticket ships with tests at the seam it touches (pytest + pytest-django, existing patterns in `chat/tests`, `documents/tests`). TDD per `/implement`'s default. Branch naming `feat/<issue-number>-<slug>`, one PR per ticket, PR body links the issue with `Closes #N`. CI (existing GH Actions) must be green; eval scorecard posts per D18 once M3 lands.
+**Decision (revised):** The authoritative implementation standard is [engineering-standards.md](../agents/engineering-standards.md). Every ticket has explicit acceptance criteria, tests at its changed seam, migration and security checks where relevant, and one focused PR. Branches use `feat/<issue-number>-<slug>` (or the matching `fix/`/`docs/` prefix); PR bodies contain `Closes #N`; required CI is green.
+
+M3 introduces and configures pytest/pytest-django as part of the eval foundation. Earlier tickets use the repository's existing Django test runner. No feature ticket silently migrates unrelated tests. Enterprise-readiness is incremental: strict automated gates and module boundaries now, heavier compliance/process controls only when team or customer requirements justify them.
 
 ### D42. What implementation agents must never do
 
-For the lower-capability agents that will execute tickets (recorded here because briefs inherit it):
-- Never re-embed the existing corpus; never change the embedding model or collection name (D6, D35).
-- Never bypass manager-method scoping on tenant models (D29).
-- Never make an LLM count, list, or decide document existence (decisions.md #9 — unchanged).
-- Never widen a ticket's scope; unresolved questions go back to the issue as a comment, not improvised.
-- Never store secrets/keys in code, fixtures, or logs (D36).
+Implementation agents follow [engineering-standards.md](../agents/engineering-standards.md), reached through the mandatory pointer in the root `AGENTS.md`. The hard invariants are:
+
+- Preserve the existing corpus embeddings. D6's one-time `nbe_directives → corpus_chunks` table rename is the only authorized corpus-store rename.
+- Use `AccessScope` for private data and fail closed when authorization yields no records.
+- Treat relational records, not vector metadata, as the authorization source of truth.
+- Keep counts, lists, dates, and document existence deterministic.
+- Validate untrusted uploads from their content and process them within resource bounds.
+- Keep ticket scope explicit; unresolved product decisions return to the issue rather than being improvised.
+- Keep secrets, bearer links, private document content, and credentials out of code, fixtures, analytics, and logs.
+
+---
+
+## Observability
+
+### D43. Observability stack — $0 budget (settled via grilling 2026-08-21)
+
+**Decision:** A four-piece free-tier stack; nothing paid. The budget constraint is hard: no paid plans, only free tiers and GitHub Student Developer Pack offers.
+
+1. **Error tracking: Sentry education plan** (GitHub Student Developer Pack claim, free for 1 year, renewable). 50K errors/mo, 5M spans/mo, 500 session replays — versus the normal free tier's 5K errors and single user. Django SDK on the backend, React SDK on the frontend. The one-time pack claim is a human step.
+2. **Job monitoring: Healthchecks.io free** (20 checks). The nightly GH Actions `sync_docs` run pings start/success/`/fail`; a missing ping alerts when the job *never ran* — which HarvestRun records cannot do. When Heroku Scheduler becomes the primary path (D7), the scheduler job wraps `sync_docs` with the same pings.
+3. **Uptime monitoring: Better Stack free** (10 monitors @30s checks, commercial use OK). Monitors on the Heroku web dyno health endpoint and the Vercel frontend.
+4. **Logs: ephemeral until #75 lands**, then the Better Stack log drain (`logtail:free`, 3 GB/mo ingest) from Heroku. Vercel Hobby keeps logs only 1 hour and its drains are Pro-only — accepted, not worked around.
+
+**Alerting channel:** email only (all three tools' free tiers include it). No Slack/Discord webhooks — Sentry gates those behind paid plans and a solo dev does not need them.
+
+**Held in reserve:** New Relic student plan (full APM, free while a student) — adopted only if Sentry spans or performance data shows a gap this stack can't see.
+
+**Domain-level ETL observability stays HarvestRun** (#74): tool-level alerting says *something broke*; HarvestRun records say *what happened per source*.
+
+**Alternatives:** *Rollbar free* (5K occurrences, but free Slack alerts) — rejected, lower limits than Sentry education; *GlitchTip self-hosted* (unlimited) — rejected, running a server contradicts the zero-ops constraint; *Cronitor* (5 monitors) — rejected, Healthchecks gives 20 checks free; *UptimeRobot* — fine, but Better Stack bundles the log drain we already want; *Papertrail* — no longer has a free tier.
+
+### D44. Corpus coverage: measure before remediating (proposed — awaiting review)
+
+**Problem:** Embedding and summary coverage is unmeasured since the quota backlog fix (#40 closed July). At audit time it was 44/313 embedded and 34/313 summarized; current state unknown. Semantic answers degrade silently as the corpus grows through new connectors (D8) faster than backfills run.
+
+**Decision (proposed):** Two steps, strictly ordered:
+
+1. **Measure:** a read-only coverage report (management command or admin stat block) showing per-source embedded/total and summarized/total counts. Cheap, no policy risk, unblocks everything else.
+2. **Remediate by numbers:** batched backfill of unembedded/unsummarized documents respecting the Google daily embedding quota, ordered by D8 source priority. Existing valid chunks are never re-embedded (D6 invariant).
+
+If measured coverage turns out to be near-complete, step 2 collapses to "keep the nightly pipeline green" and no dedicated ticket is needed.
 
 ---
 
@@ -440,4 +509,4 @@ For the lower-capability agents that will execute tickets (recorded here because
 
 - decisions.md #10 (GH Actions ETL): superseded by D7 (Heroku Scheduler primary, GH Actions backstop → retire).
 - decisions.md #9 (constrained orchestrator): shape preserved; classifier implementation replaced per D21–D23.
-- prd-v2.md §15 open questions: all resolved above — D13 (category filtering: no), D7 (polling: 10 min), D33 (chat continuation: no), D36+D35 (BYOK: dropped — model tiers + per-tier rate limiting instead), D30 (storage: Supabase Storage, R2 fallback), D31 (upload limits), D4 (Amharic method), D37 (in-app: minimal, last).
+- prd-v2.md §15 open questions: D13 (category filtering: no), D7 (polling: 10 min), D33 (public link instead of organization sharing), D35+D36 (BYOK dropped in favor of model tiers and rate limiting), D30 (Supabase Storage with a dedicated upload-vector table), D4 (Amharic method), and D37 (deferred to v3) are resolved. D31 resource limits, D32 attachment lifecycle, and D33 snapshot semantics remain open.

@@ -32,6 +32,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.lock
 
+      - name: Notify Healthchecks.io (start)
+        env:
+          HC_PING_URL: ${{ secrets.HEALTHCHECK_PING_URL }}
+        run: |
+          if [ -n "$HC_PING_URL" ]; then
+            curl -fsS --retry 3 --max-time 10 "$HC_PING_URL/start" > /dev/null || true
+          else
+            echo "HEALTHCHECK_PING_URL not set — skipping (D43)"
+          fi
+
       - name: Run ETL
         working-directory: backend
         env:
@@ -55,3 +65,15 @@ jobs:
           python src/manage.py migrate --no-input
           python src/manage.py backfill_publication_dates
           python src/manage.py sync_docs --all --trigger scheduler
+
+      - name: Notify Healthchecks.io (result)
+        if: always()
+        env:
+          HC_PING_URL: ${{ secrets.HEALTHCHECK_PING_URL }}
+        run: |
+          if [ -z "$HC_PING_URL" ]; then
+            echo "HEALTHCHECK_PING_URL not set — skipping (D43)"
+            exit 0
+          fi
+          if [ "${{ job.status }}" = "success" ]; then suffix=""; else suffix="/fail"; fi
+          curl -fsS --retry 3 --max-time 10 "${HC_PING_URL}${suffix}" > /dev/null || true
