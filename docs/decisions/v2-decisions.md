@@ -1,6 +1,6 @@
 # v2 Decisions — Batch Grilling Record
 
-Status: **active review**. D1–D30 and D34–D43 are settled. D31's extraction approach is settled but its resource limits remain open; D32's attachment lifecycle and D33's public-share snapshot semantics remain open. D44 (corpus coverage) is proposed and awaiting review. Approved items are authoritative and each implementation ticket references them by number (D1, D2, …).
+Status: **active review**. D1–D30 and D34–D45 are settled. D31's extraction approach is settled but its resource limits remain open; D32's attachment lifecycle and D33's public-share snapshot semantics remain open. D44 (corpus coverage) is proposed and awaiting review. Approved items are authoritative and each implementation ticket references them by number (D1, D2, …).
 
 Existing v1 decisions in [decisions.md](decisions.md) still hold unless explicitly superseded here.
 
@@ -502,6 +502,20 @@ Implementation agents follow [engineering-standards.md](../agents/engineering-st
 2. **Remediate by numbers:** batched backfill of unembedded/unsummarized documents respecting the Google daily embedding quota, ordered by D8 source priority. Existing valid chunks are never re-embedded (D6 invariant).
 
 If measured coverage turns out to be near-complete, step 2 collapses to "keep the nightly pipeline green" and no dedicated ticket is needed.
+
+---
+
+## Infrastructure
+
+### D45. Data residency: everything in EU, app + DB co-located in Frankfurt (executed 2026-08-21)
+
+**Decision:** All production infrastructure runs in **EU (`eu-central-1`, Frankfurt)**: Supabase Postgres project `birr-navigator-eu` and the Heroku Basic web dyno (region `eu`). Vercel's frontend is edge-global by design and needs no region choice.
+
+Rationale: lowest latency to Ethiopian users (~110–140ms from Addis vs ~200ms+ from US); GDPR-grade default protections for user/organization data; and — decisively — **app↔DB co-location**, since every request makes multiple DB round trips (the previous split — US dyno, Sydney DB — added ~300ms per query). Free/student tier pricing is identical across regions, so cost did not influence the choice.
+
+**Consequences:** region is fixed at creation on both platforms, so this was a rebuild-and-migrate (pg_dump/restore incl. `auth.users` and the pgvector table; pgvector reinstalled into schema `public` to match the old project's layout). Existing Supabase auth sessions were invalidated at cutover — all users re-login once. If Ethiopian data-residency rules ever mandate onshore storage for bank/public-sector customers, revisit then.
+
+**Alternatives:** *US East* — simpler (old Heroku app was there) but worse latency and weaker privacy posture; *status quo (US app + Sydney DB)* — worst of both, rejected outright; *Ethiopia/onshore hosting* — no viable free-tier provider today, noted as a future enterprise-customer question.
 
 ---
 

@@ -5,7 +5,7 @@ What lives where, and what to read for what. Product name: **Birr AI**; repo: **
 | Section | Contents | Read when |
 |---|---|---|
 | [`product/`](product/) | [`prd.md`](product/prd.md) (v1, shipped) · [`prd-v2.md`](product/prd-v2.md) (planned) · [`v3-ideas.md`](product/v3-ideas.md) (parking lot — do not ticket) | You need to know *what* we're building and why |
-| [`decisions/`](decisions/) | [`decisions.md`](decisions/decisions.md) (v1 log, №1–11) · [`v2-decisions.md`](decisions/v2-decisions.md) (D1–D44, cited by tickets) | A ticket cites a D-number, or you're about to re-decide something — don't |
+| [`decisions/`](decisions/) | [`decisions.md`](decisions/decisions.md) (v1 log, №1–11) · [`v2-decisions.md`](decisions/v2-decisions.md) (D1–D45, cited by tickets) | A ticket cites a D-number, or you're about to re-decide something — don't |
 | [`adr/`](adr/) | Focused Architecture Decision Records | Working in an area an ADR touches (skills read this path) |
 | [`reference/`](reference/) | [`architecture.md`](reference/architecture.md) · [`api.md`](reference/api.md) · [`data-model.md`](reference/data-model.md) · [`etl.md`](reference/etl.md) · [`deployment.md`](reference/deployment.md) · [`environment.md`](reference/environment.md) · [`likely-user-questions.md`](reference/likely-user-questions.md) (50-question acceptance catalogue) | You need to know how the system works *today* |
 | [`design/`](design/) | `screens.html` (+ v1/v2 backups) · [`mockups/`](design/) · [`backend-changes-for-ui.md`](design/backend-changes-for-ui.md) | UI design artifacts from the editorial redesign |
