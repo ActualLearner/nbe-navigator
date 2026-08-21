@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
@@ -74,26 +74,6 @@ class DateWindow:
     end_month: int
 
 
-@dataclass(frozen=True, slots=True)
-class QuestionSignals:
-    wants_count: bool = False
-    wants_availability: bool = False
-    wants_list: bool = False
-    is_content_question: bool = True
-    date_window: DateWindow | None = None
-    categories: tuple[str, ...] = field(default_factory=tuple)
-
-    @property
-    def has_structured_intent(self) -> bool:
-        return (
-            self.wants_count
-            or self.wants_availability
-            or self.wants_list
-            or self.date_window is not None
-            or bool(self.categories)
-        )
-
-
 def _quarter_bounds(year: int, quarter: int) -> tuple[int, int, int, int]:
     start_month = (quarter - 1) * 3 + 1
     end_month = start_month + 2
@@ -154,39 +134,16 @@ def _detect_categories(text: str) -> tuple[str, ...]:
     return tuple(found)
 
 
-def analyze_question(text: str, *, today: date | None = None) -> QuestionSignals:
-    today = today or date.today()
-    text = text or ""
-
-    wants_count = bool(_COUNT_RE.search(text))
-    wants_availability = bool(_AVAILABILITY_RE.search(text))
-    wants_list = bool(_LIST_RE.search(text))
-
-    if wants_count:
-        wants_list = False
-        wants_availability = False
-
-    date_window = _detect_date_window(text, today)
-    categories = _detect_categories(text)
-
-    is_content = bool(
-        _CONTENT_MARKER_RE.search(text)
-        or _SUMMARY_RE.search(text)
-        or _COMPARISON_RE.search(text)
-    )
-
-    return QuestionSignals(
-        wants_count=wants_count,
-        wants_availability=wants_availability,
-        wants_list=wants_list,
-        is_content_question=is_content,
-        date_window=date_window,
-        categories=categories,
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class QueryPlan:
+    """The single plan value every question is classified into.
+
+    Carries the intent, the structured-retrieval signals (counts /
+    availability / lists), the date window and categories, and the explicit
+    document scope. Produced only by ``build_plan`` — the D21 LLM router will
+    implement the same contract as a second adapter (D22 regex fallback).
+    """
+
     intent: Literal["count", "availability", "list", "fact", "summary", "comparison"]
     temporal_selection: Literal["latest", "earliest", "top_n"] | None
     categories: tuple[str, ...]
@@ -194,32 +151,67 @@ class QueryPlan:
     topic_text: str | None
     explicit_document_ids: tuple[int, ...]
     conversation_scope: bool
+    wants_count: bool = False
+    wants_availability: bool = False
+    wants_list: bool = False
+    is_content_question: bool = True
+
+    @property
+    def has_structured_intent(self) -> bool:
+        return (
+            self.wants_count
+            or self.wants_availability
+            or self.wants_list
+            or self.date_window is not None
+            or bool(self.categories)
+        )
 
 
-def analyze_question_plan(
-    text: str,
+def build_plan(
+    question: str,
     *,
     today: date | None = None,
     explicit_document_ids: tuple[int, ...] = (),
 ) -> QueryPlan:
-    signals = analyze_question(text, today=today)
+    """Classify a question into one complete plan.
 
-    if _COMPARISON_RE.search(text):
+    The only classification entry point: every regex runs exactly once per
+    question, and both the structured-retrieval signals and the intent are
+    derived from that single pass.
+    """
+    today = today or date.today()
+    text = question or ""
+
+    count_match = _COUNT_RE.search(text)
+    availability_match = _AVAILABILITY_RE.search(text)
+    list_match = _LIST_RE.search(text)
+    content_match = _CONTENT_MARKER_RE.search(text)
+    summary_match = _SUMMARY_RE.search(text)
+    comparison_match = _COMPARISON_RE.search(text)
+
+    # A count subsumes availability/list phrasing ("how many do you have").
+    wants_count = count_match is not None
+    wants_availability = availability_match is not None and not wants_count
+    wants_list = list_match is not None and not wants_count
+
+    date_window = _detect_date_window(text, today)
+    categories = _detect_categories(text)
+    is_content = bool(content_match or summary_match or comparison_match)
+
+    if comparison_match:
         intent = "comparison"
-    elif _SUMMARY_RE.search(text):
+    elif summary_match:
         intent = "summary"
-    elif signals.wants_count:
+    elif wants_count:
         intent = "count"
-    elif signals.wants_availability:
+    elif wants_availability:
         intent = "availability"
-    elif signals.wants_list or (
-        signals.is_content_question and not _CONTENT_MARKER_RE.search(text)
-    ):
+    elif wants_list or (is_content and content_match is None):
         intent = "list"
     else:
         intent = "fact"
 
-    if intent == "fact" and signals.wants_list:
+    if intent == "fact" and wants_list:
         intent = "list"
 
     lowered = text.lower()
@@ -238,11 +230,15 @@ def analyze_question_plan(
         temporal_selection = "earliest"
 
     return QueryPlan(
-        intent=intent,  # type: ignore
+        intent=intent,
         temporal_selection=temporal_selection,
-        categories=signals.categories,
-        date_window=signals.date_window,
-        topic_text=text if signals.is_content_question else None,
+        categories=categories,
+        date_window=date_window,
+        topic_text=text if is_content else None,
         explicit_document_ids=tuple(explicit_document_ids),
         conversation_scope=bool(explicit_document_ids) or bool(_SCOPE_RE.search(text)),
+        wants_count=wants_count,
+        wants_availability=wants_availability,
+        wants_list=wants_list,
+        is_content_question=is_content,
     )

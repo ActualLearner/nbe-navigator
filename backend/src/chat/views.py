@@ -202,9 +202,10 @@ class ChatEndpoint(AsyncAPIView):
                         yield _sse_data(event)
                         continue
 
-                    answer = str(event["answer"])
+                    result = event["result"]
+                    answer = result.answer
                     session_name = event.get("session_name")
-                    source_urls = event.get("source_urls", [])
+                    source_urls = result.source_urls
                     documents = event.get("documents", [])
 
                     answer_document_ids = (

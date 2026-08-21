@@ -1,4 +1,5 @@
 import os
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from langchain_core.documents import Document as LCDocument
@@ -33,7 +34,14 @@ class VectorAdapter(Protocol):
 
     async def adelete_by_source_url(self, source_url: str) -> None: ...
 
-    def as_retriever(self, **kwargs): ...
+    async def asearch(
+        self,
+        query: str,
+        *,
+        k: int = 5,
+        source_urls: Sequence[str] | None = None,
+        metadata_filter: dict | None = None,
+    ) -> list[LCDocument]: ...
 
 
 def get_pg_engine() -> PGEngine:
@@ -87,8 +95,28 @@ class ProductionVectorAdapter:
             )
             await conn.commit()
 
-    def as_retriever(self, **kwargs):
-        return self._store.as_retriever(**kwargs)
+    async def asearch(
+        self,
+        query: str,
+        *,
+        k: int = 5,
+        source_urls: Sequence[str] | None = None,
+        metadata_filter: dict | None = None,
+    ) -> list[LCDocument]:
+        """Scoped similarity search.
+
+        The scope narrows the search *inside* the store — pinned documents
+        via their ``source_url``s and/or a metadata filter built with
+        ``metadata_source_filter``. A scope that matches nothing returns an
+        empty result (fail closed); there is no fallback to unfiltered search.
+        Pass ``source_urls=None`` (not ``[]``) for unscoped retrieval.
+        """
+        flt: dict | None = None
+        if source_urls:
+            flt = {"source_url": {"$in": list(source_urls)}}
+        if metadata_filter:
+            flt = {**(flt or {}), **metadata_filter}
+        return await self._store.asimilarity_search(query, k=k, filter=flt)
 
 
 class DummyVectorAdapter:
@@ -126,44 +154,85 @@ class DummyVectorAdapter:
             if any(d["metadata"].get("source_url") == source_url for d in docs):
                 del self._store[key]
 
-    def as_retriever(self, **kwargs):
-        # Minimal retriever for tests: returns texts that match a substring
-        class _Retriever:
-            def __init__(self, store):
-                self._store = store
+    async def asearch(
+        self,
+        query: str,
+        *,
+        k: int = 5,
+        source_urls: Sequence[str] | None = None,
+        metadata_filter: dict | None = None,
+    ) -> list[LCDocument]:
+        """Same scoped-search contract as the production adapter.
 
-            def get_relevant_documents(self, query: str):
-                out = []
-                for docs in self._store.values():
-                    for d in docs:
-                        if query.lower() in (d["text"] or "").lower():
-                            out.append(d)
-                return out
+        Substring match on the query; scope filters apply inside the search
+        and fail closed — a scope matching nothing yields an empty result.
+        """
+        allowed_urls = set(source_urls) if source_urls else None
+        out: list[dict] = []
+        for docs in self._store.values():
+            for d in docs:
+                if query.lower() not in (d["text"] or "").lower():
+                    continue
+                meta = d["metadata"]
+                if allowed_urls is not None and meta.get("source_url") not in (
+                    allowed_urls
+                ):
+                    continue
+                if metadata_filter and not _metadata_matches(meta, metadata_filter):
+                    continue
+                out.append(d)
+        return out[:k]
 
-        return _Retriever(self._store)
+
+def _metadata_matches(metadata: dict, filter_dict: dict) -> bool:
+    """Evaluate the langchain-postgres operator-dict filters the dummy store
+    supports (``$eq`` and plain equality)."""
+    for key, condition in filter_dict.items():
+        expected = (
+            condition.get("$eq")
+            if isinstance(condition, dict) and "$eq" in condition
+            else condition
+        )
+        if metadata.get(key) != expected:
+            return False
+    return True
 
 
 async def get_vector_store() -> VectorAdapter:
-    """Factory returning either the production adapter or the dummy adapter.
+    """Factory returning the injected test adapter or the production adapter.
 
-    Select via environment variable `VECTOR_ADAPTER=dummy` for tests.
+    Tests inject fakes via ``set_vector_adapter`` / ``reset_vector_adapter``
+    instead of mutating process-wide environment variables. The production
+    ``PGVectorStore`` is cached — it is built once, not per embed batch.
     """
-    adapter = os.environ.get("VECTOR_ADAPTER")
-    if adapter == "dummy":
-        # reuse a singleton dummy adapter for test visibility
-        global _dummy_adapter
-        try:
-            _dummy_adapter
-        except NameError:
-            _dummy_adapter = DummyVectorAdapter()
-        return _dummy_adapter
+    global _production_adapter
+    if _adapter_override is not None:
+        return _adapter_override
+    if _production_adapter is None:
+        store = await PGVectorStore.create(
+            engine=get_pg_engine(),
+            embedding_service=get_embeddings(),
+            table_name=VECTOR_TABLE,
+        )
+        _production_adapter = ProductionVectorAdapter(store)
+    return _production_adapter
 
-    store = await PGVectorStore.create(
-        engine=get_pg_engine(),
-        embedding_service=get_embeddings(),
-        table_name=VECTOR_TABLE,
-    )
-    return ProductionVectorAdapter(store)
+
+_adapter_override: VectorAdapter | None = None
+_production_adapter: ProductionVectorAdapter | None = None
+
+
+def set_vector_adapter(adapter: VectorAdapter) -> None:
+    """Inject an adapter for tests; takes precedence over the factory."""
+    global _adapter_override
+    _adapter_override = adapter
+
+
+def reset_vector_adapter() -> None:
+    """Drop any injected adapter and the cached production adapter."""
+    global _adapter_override, _production_adapter
+    _adapter_override = None
+    _production_adapter = None
 
 
 # ── Table initialisation ──────────────────────────────────────────────────────

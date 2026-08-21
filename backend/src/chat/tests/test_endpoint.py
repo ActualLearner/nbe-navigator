@@ -2,6 +2,7 @@
 
 from asgiref.sync import async_to_sync
 from chat.models import ChatMessage, ChatSession
+from chat.services.rag_chain import AnswerResult
 from django.test import TransactionTestCase
 from documents.tests.factories import create_document
 from rest_framework.test import APIClient
@@ -49,9 +50,13 @@ class ChatEndpointTests(TransactionTestCase):
             async def mock_stream(content, history, explicit_document_ids=()):
                 yield {
                     "done": True,
-                    "answer": "There are 5 documents.",
+                    "result": AnswerResult(
+                        answer="There are 5 documents.",
+                        source_urls=[],
+                        came_from_structured_facts=True,
+                    ),
+                    "session_name": None,
                     "documents": [],
-                    "source_urls": [],
                 }
 
             mock_bot.stream_answer = mock_stream
@@ -87,9 +92,13 @@ class ChatEndpointTests(TransactionTestCase):
                 captured["explicit_document_ids"] = explicit_document_ids
                 yield {
                     "done": True,
-                    "answer": "Summary of the pinned doc.",
+                    "result": AnswerResult(
+                        answer="Summary of the pinned doc.",
+                        source_urls=[],
+                        came_from_structured_facts=False,
+                    ),
+                    "session_name": None,
                     "documents": [],
-                    "source_urls": [],
                 }
 
             mock_bot.stream_answer = mock_stream
