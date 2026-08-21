@@ -38,6 +38,7 @@ class HarvestSummary:
     pdf_links_found: int = 0
     documents_created: int = 0
     duplicates_skipped: int = 0
+    extracted: int = 0
     errors: list[str] = field(default_factory=list)
 
 

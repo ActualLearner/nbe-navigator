@@ -18,6 +18,52 @@ class Source(models.Model):
         return self.name
 
 
+class HarvestRun(models.Model):
+    """One record per source per sync_docs run (D10 context, PRD §12).
+
+    Written by ``sync_docs`` so scheduled production runs are never silent:
+    started/finished timestamps, per-stage counts, truncated error text, and
+    the triggering mode. Rows are immutable-ish — the command creates one at
+    invocation start and updates it as stages complete.
+    """
+
+    class Trigger(models.TextChoices):
+        SCHEDULER = "scheduler", "Scheduler"
+        MANUAL = "manual", "Manual"
+        CLI = "cli", "CLI"
+
+    source = models.ForeignKey(
+        Source,
+        on_delete=models.PROTECT,
+        related_name="harvest_runs",
+    )
+    trigger = models.CharField(
+        max_length=20,
+        choices=Trigger.choices,
+        default=Trigger.CLI,
+    )
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    discovered = models.PositiveIntegerField(default=0)
+    new_documents = models.PositiveIntegerField(default=0)
+    extracted = models.PositiveIntegerField(default=0)
+    embedded = models.PositiveIntegerField(default=0)
+    summarized = models.PositiveIntegerField(default=0)
+    failed = models.PositiveIntegerField(default=0)
+    errors = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [
+            models.Index(
+                fields=["source", "-started_at"], name="documents_run_source_idx"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.source.slug} @ {self.started_at:%Y-%m-%d %H:%M}"
+
+
 class Document(models.Model):
     class DocKind(models.TextChoices):
         FILE = "file", "File"

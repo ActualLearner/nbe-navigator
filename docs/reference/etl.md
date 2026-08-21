@@ -7,11 +7,15 @@ pipeline is intentionally synchronous and single-process. A nightly GitHub
 Actions workflow calls one Django management command:
 
 ```bash
-python src/manage.py sync_docs --all
+python src/manage.py sync_docs --all --trigger scheduler
 ```
 
 `--all` harvests every active source connector concurrently (one source failing
 never blocks the others), then the command runs the remaining stages in order:
+
+Every invocation writes one `HarvestRun` row per source (started/finished,
+per-stage counts, truncated errors, triggering mode) so scheduled runs are
+observable in the Django admin.
 
 1. Harvest and extract PDFs from configured NBE seed pages.
 2. Embed extracted Markdown into pgvector using Gemini embeddings.

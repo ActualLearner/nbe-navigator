@@ -200,12 +200,14 @@ summary errors.
 Important operator commands:
 
 ```bash
-python src/manage.py sync_docs --all
+python src/manage.py sync_docs --all --trigger scheduler
 python src/manage.py sync_docs --source nbe --stage harvest
 python src/manage.py sync_docs --source nbe --stage embed
 python src/manage.py init_vector_store
 ```
 
 `sync_docs` is the canonical ETL entry point; `--stage harvest|embed|summarize|all`
-selects pipeline stages. `init_vector_store` creates the pgvector table when
+selects pipeline stages and `--trigger scheduler|manual|cli` records how the run
+was invoked. Every invocation writes one `HarvestRun` per source, inspectable in
+the Django admin. `init_vector_store` creates the pgvector table when
 provisioning a database.

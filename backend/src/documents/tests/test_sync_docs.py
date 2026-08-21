@@ -16,12 +16,24 @@ class _NbeConnector:
     def __init__(self, **kwargs):
         pass
 
+    @property
+    def source(self):
+        from documents.tests.factories import source
+
+        return source("nbe")
+
 
 class _EsxConnector:
     slug = "esx"
 
     def __init__(self, **kwargs):
         pass
+
+    @property
+    def source(self):
+        from documents.tests.factories import source
+
+        return source("esx")
 
 
 HARVEST = "documents.services.etl.harvest_source"

@@ -1,6 +1,24 @@
 from django.contrib import admin
 
-from .models import Document, SavedDocument, Source
+from .models import Document, HarvestRun, SavedDocument, Source
+
+
+@admin.register(HarvestRun)
+class HarvestRunAdmin(admin.ModelAdmin):
+    list_display = (
+        "source",
+        "trigger",
+        "started_at",
+        "finished_at",
+        "discovered",
+        "new_documents",
+        "extracted",
+        "embedded",
+        "summarized",
+        "failed",
+    )
+    list_filter = ("source", "trigger")
+    readonly_fields = [field.name for field in HarvestRun._meta.fields]
 
 
 @admin.register(Source)

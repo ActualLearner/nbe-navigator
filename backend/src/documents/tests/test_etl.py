@@ -151,6 +151,40 @@ class HarvestSourceTests(TestCase):
 
 class EmbedPendingDocumentsTests(TestCase):
     @patch("documents.services.etl.embed_document")
+    def test_embed_pending_documents_can_scope_to_one_source(self, mock_embed_document):
+        async def _fake_embed(document, markdown_text):
+            return 1
+
+        mock_embed_document.side_effect = _fake_embed
+
+        nbe = source("nbe")
+        esx = source("esx")
+        create_document(
+            filename="nbe.pdf",
+            title="NBE",
+            source_url="https://nbe.gov.et/files/nbe.pdf",
+            source=nbe,
+            embedded=False,
+            extracted_markdown="# content",
+        )
+        create_document(
+            filename="esx.pdf",
+            title="ESX",
+            source_url="https://esx.et/files/esx.pdf",
+            source=esx,
+            embedded=False,
+            extracted_markdown="# content",
+        )
+
+        embed_ok, embed_err = etl.embed_pending_documents(source=nbe)
+
+        self.assertEqual((embed_ok, embed_err), (1, 0))
+        nbe_doc = nbe.documents.get(filename="nbe.pdf")
+        esx_doc = esx.documents.get(filename="esx.pdf")
+        self.assertTrue(nbe_doc.embedded)
+        self.assertFalse(esx_doc.embedded)
+
+    @patch("documents.services.etl.embed_document")
     def test_embed_pending_documents_marks_document_embedded(self, mock_embed_document):
         async def _fake_embed(document, markdown_text):
             return 3
