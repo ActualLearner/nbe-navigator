@@ -7,12 +7,11 @@ Cost target: ≤ $13/mo, covered by the GitHub Student Developer Pack Heroku cre
 ## Architecture
 
 ```
-Vercel (frontend) ──CORS──> Heroku Basic web dyno (Docker, heroku.yml)
+Vercel (frontend) ──CORS──> Heroku Basic web dyno, region eu (Docker, heroku.yml)
                                 │ session pooler :5432
                                 ▼
-                             Supabase Postgres
-Heroku Scheduler (10 min) ── one-off dyno: sync_docs --all
-GH Actions nightly (backstop until D7 retirement) ── sync_docs --all
+                          Supabase Postgres, eu-central-1
+GH Actions hourly (primary harvest path, D7-revised) ── sync_docs --all
 ```
 
 - `heroku.yml` builds `backend/Dockerfile` (build context = `backend/`, which the Dockerfile expects).
@@ -64,26 +63,19 @@ curl https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/?deep=1
 
 Expect `{"status": "ok", "database": "ok"}`. Check `heroku releases` shows the release phase task succeeded.
 
-### 5. Scheduler (primary harvest path, D7)
+### 5. Harvest scheduling (D7, revised)
 
-Heroku Dashboard → Scheduler → add job:
+**GitHub Actions runs the pipeline hourly** (`.github/workflows/etl.yml`, cron at :23). This is the primary path — Heroku Scheduler was dropped because its jobs are dashboard-only to configure and one-off dynos bill against a small student credit. Hourly is the highest cadence that stays inside the 2,000 free Actions minutes/month for this private repo.
 
-- Command: `python src/manage.py sync_docs --all --trigger scheduler`
-- Frequency: every 10 minutes, Basic dyno
-- `sync_docs` takes a Postgres advisory lock and exits fast when nothing is new (D38), so overlapping runs are harmless.
+A concurrency group serializes runs; `sync_docs` also takes a Postgres advisory lock and exits fast when nothing is new (D7/D38), so overlapping executions are harmless either way.
 
-Verify within ~15 minutes: Django admin → Harvest Runs shows `trigger=scheduler` entries.
+Verify recent runs: repo → Actions → "Scheduled ETL", or Django admin → Harvest Runs (`trigger=scheduler`).
 
 ### 6. Healthchecks.io (job monitoring, D43)
 
-1. Create a check named `nightly-sync-docs` (schedule: daily, grace ~1h).
+1. Create a check named `scheduled-etl` (period: **1 hour**, grace ~30 min — the workflow runs hourly).
 2. Copy the ping URL → repo Settings → Secrets → `HEALTHCHECK_PING_URL`.
-3. The nightly workflow pings `/start`, then success or `/fail` automatically.
-4. When the Scheduler becomes primary and GH Actions retires (D7, after 2 stable weeks), move the check to the scheduler command:
-   ```bash
-   python src/manage.py sync_docs --all --trigger scheduler \
-     && curl -fsS "$HC_PING_URL" || curl -fsS "$HC_PING_URL/fail"
-   ```
+3. The workflow pings `/start`, then success or `/fail` on every run; a missing ping alerts when runs stop happening.
 
 ### 7. Uptime monitors (Better Stack, D43)
 
