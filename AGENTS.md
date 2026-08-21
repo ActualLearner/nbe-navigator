@@ -19,3 +19,7 @@ Default vocabulary — the five canonical roles used verbatim (`needs-triage`, `
 ### Domain docs
 
 Single-context — one `CONTEXT.md` at the repo root (created lazily by `/domain-modeling`) and ADRs under `docs/adr/`. See `docs/agents/domain.md`.
+
+### Implementation standards
+
+Before changing code, migrations, tests, CI, deployment, authentication, retrieval, or private data handling, read and follow `docs/agents/engineering-standards.md`. It is the authoritative source for branch/PR discipline, verification, data safety, authorization, deterministic boundaries, and untrusted-file handling.
