@@ -60,3 +60,20 @@ class VectorAdapterProtocolTests(TestCase):
                 hasattr(ProductionVectorAdapter, name),
                 f"ProductionVectorAdapter must implement {name}",
             )
+
+
+class MetadataSourceFilterTests(TestCase):
+    """D6: retrieval can be scoped to one institution's chunks."""
+
+    def test_filter_by_source_slug(self):
+        from core.vector_store import metadata_source_filter
+
+        self.assertEqual(metadata_source_filter("nbe"), {"source": {"$eq": "nbe"}})
+
+    def test_filter_by_source_and_doc_kind(self):
+        from core.vector_store import metadata_source_filter
+
+        self.assertEqual(
+            metadata_source_filter("nbe", "html_page"),
+            {"source": {"$eq": "nbe"}, "doc_kind": {"$eq": "html_page"}},
+        )

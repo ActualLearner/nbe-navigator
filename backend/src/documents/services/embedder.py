@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re as _re
 
+from asgiref.sync import sync_to_async
 from core.vector_store import VectorAdapter, get_vector_store
 from documents.models import Document
 from documents.services.errors import DailyQuotaError
@@ -79,11 +80,19 @@ async def embed_document(
     if document.source_url:
         await vector_store.adelete_by_source_url(document.source_url)
 
+    # FK access is a sync ORM query — not allowed directly in async context.
+    source_slug: str = await sync_to_async(lambda: document.source.slug)()
+
     chunks: list[LCDocument] = _splitter.create_documents(
         texts=[markdown_text],
         metadatas=[
             {
-                "source": document.filename,
+                # D6: `source` is the institution slug and `doc_kind` the
+                # document type — retrieval filters on these. The CMS filename
+                # moves to `source_file` so the keys stay unambiguous.
+                "source": source_slug,
+                "doc_kind": str(document.doc_kind),
+                "source_file": document.filename,
                 "source_title": document.title or document.filename,
                 "source_url": document.source_url,
             }

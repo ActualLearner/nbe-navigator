@@ -7,8 +7,22 @@ from sqlalchemy import text
 
 from .embeddings import get_embeddings
 
-VECTOR_TABLE = "nbe_directives"
+VECTOR_TABLE = "corpus_chunks"
 VECTOR_SIZE = 3072
+
+
+def metadata_source_filter(slug: str, doc_kind: str | None = None) -> dict:
+    """LangChain-postgres filter restricting retrieval to one institution.
+
+    Chunk metadata carries ``source`` (institution slug) and ``doc_kind``
+    (D6); this builds the operator-dict filter PGVectorStore applies against
+    the JSONB metadata column.
+    """
+    flt: dict = {"source": {"$eq": slug}}
+    if doc_kind is not None:
+        flt["doc_kind"] = {"$eq": doc_kind}
+    return flt
+
 
 _pg_engine: PGEngine | None = None
 
