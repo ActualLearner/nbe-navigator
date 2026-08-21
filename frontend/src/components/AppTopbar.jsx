@@ -40,7 +40,7 @@ function UserMenu({ user }) {
     .join('')
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
           className="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent font-sans text-[11px] font-semibold text-accent-foreground transition-transform hover:scale-105"
@@ -110,7 +110,7 @@ export function AppNav({ user, className }) {
         )}
 
         <div className="sm:hidden">
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="icon" aria-label="Open navigation">
                 <Menu className="h-4 w-4" />

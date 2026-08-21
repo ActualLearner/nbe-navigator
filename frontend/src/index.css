@@ -97,6 +97,12 @@
     scrollbar-gutter: stable;
   }
 
+  /* Full-height, non-scrolling routes (chat) opt out: a reserved lane with no
+     scrollbar in it reads as a phantom empty strip on the right edge. */
+  html.no-scroll-gutter {
+    scrollbar-gutter: auto;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
     text-rendering: optimizeLegibility;
