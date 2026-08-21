@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from core.vector_store import init_vector_table
+from core.vector_store import get_vector_provider
 from django.core.management.base import BaseCommand
 
 logger = logging.getLogger(__name__)
@@ -12,5 +12,5 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         logger.info("Initialising vector store table...")
-        asyncio.run(init_vector_table())
+        asyncio.run(get_vector_provider().ensure_table())
         logger.info("Vector store table ready.")

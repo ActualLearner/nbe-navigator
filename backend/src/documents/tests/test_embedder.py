@@ -1,11 +1,12 @@
-"""Embedding pipeline: idempotency, upsert seam, and chunk metadata."""
+"""Embedding pipeline: idempotency, upsert seam, and chunk metadata.
+
+Injection convention (issue #92): fakes are passed straight into
+``embed_document(adapter=...)`` — no global adapter state, no factory
+patching, no environment mutation.
+"""
 
 from asgiref.sync import async_to_sync
-from core.vector_store import (
-    DummyVectorAdapter,
-    reset_vector_adapter,
-    set_vector_adapter,
-)
+from core.vector_store import DummyVectorAdapter
 from django.test import TestCase
 from documents.services.embedder import embed_document
 from documents.tests.factories import create_document
@@ -14,8 +15,6 @@ from documents.tests.factories import create_document
 class EmbedderIdempotencyTests(TestCase):
     def setUp(self):
         self.adapter = DummyVectorAdapter()
-        set_vector_adapter(self.adapter)
-        self.addCleanup(reset_vector_adapter)
 
     def _doc(self):
         return create_document(
@@ -27,18 +26,18 @@ class EmbedderIdempotencyTests(TestCase):
     def test_embed_document_idempotent(self):
         """Embedding the same document twice must not duplicate vectors and
         must leave the document marked embedded — asserted through the
-        adapter's public search interface."""
+        injected fake's public search interface."""
         doc = self._doc()
         markdown = "# Title\n\nSome content about banking and policy." * 5
 
-        async_to_sync(embed_document)(doc, markdown)
+        async_to_sync(embed_document)(doc, markdown, adapter=self.adapter)
         doc.refresh_from_db()
         self.assertTrue(doc.embedded)
         first_results = async_to_sync(self.adapter.asearch)("banking")
         self.assertEqual(len(first_results), 1)
 
-        # Re-run embed (idempotent)
-        async_to_sync(embed_document)(doc, markdown)
+        # Re-run embed (idempotent upsert)
+        async_to_sync(embed_document)(doc, markdown, adapter=self.adapter)
         doc.refresh_from_db()
         self.assertTrue(doc.embedded)
         second_results = async_to_sync(self.adapter.asearch)("banking")
@@ -53,7 +52,7 @@ class EmbedderUpsertSeamTests(TestCase):
     an append into an upsert."""
 
     def test_embed_document_deletes_previous_chunks_first(self):
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import AsyncMock
 
         doc = create_document(
             filename="upsert.pdf",
@@ -61,10 +60,9 @@ class EmbedderUpsertSeamTests(TestCase):
             source_url="https://nbe.gov.et/files/upsert.pdf",
         )
         adapter = AsyncMock()
-        with patch(
-            "documents.services.embedder.get_vector_store", return_value=adapter
-        ):
-            async_to_sync(embed_document)(doc, "# Title\n\nBody content." * 10)
+        async_to_sync(embed_document)(
+            doc, "# Title\n\nBody content." * 10, adapter=adapter
+        )
 
         adapter.adelete_by_source_url.assert_awaited_once_with(
             "https://nbe.gov.et/files/upsert.pdf"
@@ -77,7 +75,7 @@ class EmbedderMetadataTests(TestCase):
     document type in `doc_kind`, and the CMS filename moved to `source_file`."""
 
     def test_chunks_carry_source_slug_and_doc_kind(self):
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import AsyncMock
 
         doc = create_document(
             filename="directive.pdf",
@@ -85,10 +83,9 @@ class EmbedderMetadataTests(TestCase):
             source_url="https://nbe.gov.et/files/directive.pdf",
         )
         adapter = AsyncMock()
-        with patch(
-            "documents.services.embedder.get_vector_store", return_value=adapter
-        ):
-            async_to_sync(embed_document)(doc, "# Title\n\nBody content." * 10)
+        async_to_sync(embed_document)(
+            doc, "# Title\n\nBody content." * 10, adapter=adapter
+        )
 
         (chunks,), _ = adapter.aadd_documents.call_args
         meta = chunks[0].metadata

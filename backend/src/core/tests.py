@@ -1,13 +1,22 @@
-"""Tests for the vector-store adapters (previously untested)."""
+"""Tests for the vector-store adapters and provider container.
+
+Injection convention (issue #92): fakes are constructed and passed at the
+seam; adapter-kind selection tests use ``override_settings`` +
+``reset_vector_provider()``. No test writes to ``os.environ``.
+"""
 
 from asgiref.sync import async_to_sync
 from core.vector_store import (
     DummyVectorAdapter,
+    PgEngineWrapper,
     ProductionVectorAdapter,
     VectorAdapter,
+    get_vector_provider,
     metadata_source_filter,
+    reset_vector_provider,
 )
-from django.test import TestCase
+from django.core.exceptions import ImproperlyConfigured
+from django.test import TestCase, override_settings
 from langchain_core.documents import Document as LCDocument
 
 
@@ -16,6 +25,66 @@ def _doc(text: str, source: str, source_url: str) -> LCDocument:
         page_content=text,
         metadata={"source": source, "source_url": source_url},
     )
+
+
+class RecordingConnection:
+    """Spy connection: records (sql, params) pairs at the public boundary."""
+
+    def __init__(self, existing_table: bool = True):
+        self.calls: list[tuple[str, dict]] = []
+        self.existing_table = existing_table
+        self.committed = False
+
+    async def execute(self, sql, params=None):
+        self.calls.append((str(sql), params or {}))
+        return _QueryResult(self.existing_table)
+
+    async def commit(self):
+        self.committed = True
+
+
+class _QueryResult:
+    def __init__(self, exists: bool):
+        self._exists = exists
+
+    def scalar_one_or_none(self):
+        return 1 if self._exists else None
+
+
+class RecordingPool:
+    def __init__(self, conn: RecordingConnection):
+        self.conn = conn
+
+    def connect(self):
+        return _ConnectContext(self.conn)
+
+
+class _ConnectContext:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def __aenter__(self):
+        return self.conn
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class FakeEngine:
+    """Fake PGEngine exposing only the surface PgEngineWrapper may use."""
+
+    def __init__(self, conn: RecordingConnection):
+        self._pool = RecordingPool(conn)
+        self.init_calls: list[dict] = []
+
+    def init_vectorstore_table(self, table_name, *, vector_size, overwrite_existing):
+        self.init_calls.append(
+            {
+                "table_name": table_name,
+                "vector_size": vector_size,
+                "overwrite_existing": overwrite_existing,
+            }
+        )
 
 
 class RecordingStore:
@@ -107,7 +176,8 @@ class ScopedSearchTests(TestCase):
 
     def test_production_builds_in_filter_for_scoped_search(self):
         store = RecordingStore(results=[_doc("hit", "p.pdf", "https://x/p.pdf")])
-        adapter = ProductionVectorAdapter(store)  # type: ignore[arg-type]
+        ops = PgEngineWrapper(FakeEngine(RecordingConnection()))
+        adapter = ProductionVectorAdapter(store, ops)  # type: ignore[arg-type]
 
         results = async_to_sync(adapter.asearch)(
             "query",
@@ -131,7 +201,8 @@ class ScopedSearchTests(TestCase):
 
     def test_production_merges_metadata_filter_with_url_scope(self):
         store = RecordingStore()
-        adapter = ProductionVectorAdapter(store)  # type: ignore[arg-type]
+        ops = PgEngineWrapper(FakeEngine(RecordingConnection()))
+        adapter = ProductionVectorAdapter(store, ops)  # type: ignore[arg-type]
 
         async_to_sync(adapter.asearch)(
             "query",
@@ -149,11 +220,130 @@ class ScopedSearchTests(TestCase):
 
     def test_production_unscoped_search_passes_no_filter(self):
         store = RecordingStore()
-        adapter = ProductionVectorAdapter(store)  # type: ignore[arg-type]
+        ops = PgEngineWrapper(FakeEngine(RecordingConnection()))
+        adapter = ProductionVectorAdapter(store, ops)  # type: ignore[arg-type]
 
         async_to_sync(adapter.asearch)("query")
 
         self.assertIsNone(store.calls[0]["filter"])
+
+
+class ProviderSelectionTests(TestCase):
+    """Adapter kind binds once from Django settings (issue #92).
+
+    Selection tests use ``override_settings`` + ``reset_vector_provider()`` —
+    zero environment mutation, no factory patching.
+    """
+
+    def setUp(self):
+        reset_vector_provider()
+        self.addCleanup(reset_vector_provider)
+
+    def test_default_kind_is_production(self):
+        self.assertEqual(get_vector_provider().kind, "production")
+
+    def test_dummy_kind_serves_in_memory_adapter(self):
+        with override_settings(VECTOR_ADAPTER="dummy"):
+            reset_vector_provider()
+            adapter = async_to_sync(get_vector_provider().adapter)()
+
+        self.assertIsInstance(adapter, DummyVectorAdapter)
+
+    def test_unknown_kind_fails_closed(self):
+        with override_settings(VECTOR_ADAPTER="nonsense"):
+            reset_vector_provider()
+            with self.assertRaises(ImproperlyConfigured):
+                async_to_sync(get_vector_provider().adapter)()
+
+    def test_adapter_is_cached_per_provider(self):
+        with override_settings(VECTOR_ADAPTER="dummy"):
+            provider = get_vector_provider()
+            first = async_to_sync(provider.adapter)()
+            second = async_to_sync(provider.adapter)()
+
+        self.assertIs(first, second)
+
+    def test_reset_builds_new_provider_from_current_settings(self):
+        before = get_vector_provider()
+        with override_settings(VECTOR_ADAPTER="dummy"):
+            reset_vector_provider()
+            after = get_vector_provider()
+
+        self.assertIsNot(before, after)
+        self.assertEqual(after.kind, "dummy")
+
+    def test_dummy_kind_needs_no_database(self):
+        with override_settings(VECTOR_ADAPTER="dummy"):
+            reset_vector_provider()
+            provider = get_vector_provider()
+            async_to_sync(provider.adapter)()
+
+        self.assertIsNone(provider._engine)
+
+
+class PublicTableOpsTests(TestCase):
+    """Deletion and table init are explicit public methods on the engine
+    wrapper; SQL is observed through a spy connection at the public boundary,
+    never via pool internals."""
+
+    def test_wrapper_deletes_only_matching_source_url(self):
+        conn = RecordingConnection()
+        ops = PgEngineWrapper(FakeEngine(conn))
+
+        async_to_sync(ops.delete_chunks_by_source_url)("https://x/a.pdf")
+
+        sql, params = conn.calls[0]
+        self.assertIn("DELETE FROM", sql.upper())
+        self.assertIn("corpus_chunks", sql)
+        self.assertEqual(params, {"source_url": "https://x/a.pdf"})
+        self.assertTrue(conn.committed)
+
+    def test_production_delete_delegates_to_public_wrapper_method(self):
+        class RecordingTableOps:
+            def __init__(self):
+                self.deleted: list[str] = []
+
+            async def delete_chunks_by_source_url(self, source_url: str) -> None:
+                self.deleted.append(source_url)
+
+        table_ops = RecordingTableOps()
+        adapter = ProductionVectorAdapter(RecordingStore(), table_ops)  # type: ignore[arg-type]  # noqa: E501
+
+        async_to_sync(adapter.adelete_by_source_url)("https://x/a.pdf")
+
+        self.assertEqual(table_ops.deleted, ["https://x/a.pdf"])
+
+    def test_ensure_table_skips_existing_table(self):
+        conn = RecordingConnection(existing_table=True)
+        engine = FakeEngine(conn)
+        ops = PgEngineWrapper(engine)
+
+        await_ensure = async_to_sync(ops.ensure_table)
+        await_ensure()
+
+        self.assertEqual(len(conn.calls), 1)
+        self.assertEqual(engine.init_calls, [])
+
+    def test_ensure_table_creates_missing_table(self):
+        conn = RecordingConnection(existing_table=False)
+        engine = FakeEngine(conn)
+        ops = PgEngineWrapper(engine)
+
+        async_to_sync(ops.ensure_table)()
+
+        check_sql, check_params = conn.calls[0]
+        self.assertIn("information_schema.tables", check_sql)
+        self.assertEqual(check_params, {"table_name": "corpus_chunks"})
+        self.assertEqual(
+            engine.init_calls,
+            [
+                {
+                    "table_name": "corpus_chunks",
+                    "vector_size": 3072,
+                    "overwrite_existing": False,
+                }
+            ],
+        )
 
 
 class VectorAdapterProtocolTests(TestCase):

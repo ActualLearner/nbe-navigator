@@ -26,11 +26,11 @@ logger = logging.getLogger(__name__)
 async def _embed_batch(
     batch: list[LCDocument],
     *,
+    vector_store: VectorAdapter,
     document_name: str,
     max_retries: int = 5,
 ) -> None:
     """Embed one batch with exponential back-off on rate-limit errors."""
-    vector_store: VectorAdapter = await get_vector_store()
     for attempt in range(1, max_retries + 1):
         try:
             await vector_store.aadd_documents(batch)
@@ -67,16 +67,24 @@ async def _embed_batch(
 
 
 async def embed_document(
-    document: Document, markdown_text: str, *, max_retries: int = 7
+    document: Document,
+    markdown_text: str,
+    *,
+    adapter: VectorAdapter | None = None,
+    max_retries: int = 7,
 ) -> int:
     """
     Chunk markdown_text, embed in batches, mark the Document as embedded.
     Returns total chunks written.
+
+    ``adapter`` defaults to the shared vector provider (issue #92); tests
+    inject fakes through this parameter instead of mutating globals or the
+    environment.
     """
+    vector_store = adapter if adapter is not None else await get_vector_store()
     # Remove any chunks left behind by a previous (possibly partial) run so
     # re-embedding is an upsert, not an append — otherwise a document that
     # failed mid-embed accumulates duplicate chunks on every nightly retry.
-    vector_store: VectorAdapter = await get_vector_store()
     if document.source_url:
         await vector_store.adelete_by_source_url(document.source_url)
 
@@ -106,7 +114,10 @@ async def embed_document(
 
     for idx, batch in enumerate(batches):
         await _embed_batch(
-            batch, document_name=document.filename, max_retries=max_retries
+            batch,
+            vector_store=vector_store,
+            document_name=document.filename,
+            max_retries=max_retries,
         )
         logger.info(
             "[%s] batch %d/%d done (%d chunks)",

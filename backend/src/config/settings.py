@@ -41,6 +41,16 @@ DATABASES = {
     )
 }
 
+# Raw database URL for the vector-store engine (needs the full connection
+# string verbatim, unlike Django's parsed DATABASES above).
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+
+# Which vector-store adapter this process binds: "production" (pgvector via
+# LangChain) or "dummy" (in-memory, for tests). core.vector_store reads this
+# once when its provider container is first built; tests select adapters with
+# override_settings — never environment mutation.
+VECTOR_ADAPTER = os.environ.get("VECTOR_ADAPTER", "production")
+
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
