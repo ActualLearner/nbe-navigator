@@ -45,10 +45,16 @@ def _extract_markdown_from_temp_pdf(document: Document, pdf_path: Path) -> str:
         _delete_temp_pdf(pdf_path)
 
 
-def persist_extracted_markdown(document: Document, markdown_text: str) -> None:
+def persist_extracted_markdown(
+    document: Document, markdown_text: str, listing_date: str | None = None
+) -> None:
     updates: dict[str, object] = {"extracted_markdown": markdown_text}
     publication_date = parse_publication_date(
-        markdown_text, title=document.title or document.filename
+        markdown_text,
+        title=document.title or document.filename,
+        upload_year=document.upload_year,
+        upload_month=document.upload_month,
+        listing_date=listing_date,
     )
     if publication_date:
         updates["publication_date"] = publication_date
@@ -128,7 +134,9 @@ def harvest_source(connector: Connector) -> HarvestSummary:
             summary.errors.append(f"{document.source_url}: extraction failed")
             continue
 
-        persist_extracted_markdown(document, markdown_text)
+        persist_extracted_markdown(
+            document, markdown_text, listing_date=item.item.listing_date
+        )
         summary.extracted += 1
         logger.info(
             "Completed extraction for file %d/%d: %s", index, total_files, label

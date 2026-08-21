@@ -37,6 +37,33 @@ UPLOAD_PATH_RE = re.compile(r"/uploads/(?P<year>\d{4})/(?P<month>\d{2})/")
 # WordPress sites sometimes use /files/<slug>/ detail pages
 FILES_DETAIL_RE = re.compile(r"^https?://nbe\.gov\.et/files/[^/]+/?$")
 
+# NBE's WordPress theme appends a listing date ("December 31, 2025") inside
+# anchor text with no separator (#94). It is a listing date, not necessarily
+# the document's own date, so discovery strips it from the title and captures
+# it as a low-confidence signal for parse_publication_date instead.
+TRAILING_LISTING_DATE_RE = re.compile(
+    r"[\s\-–—:,;.]*"
+    r"(?P<listing_date>"
+    r"(january|february|march|april|may|june|july"
+    r"|august|september|october|november|december)"
+    r"\s+\d{1,2}\s*,?\s+\d{4})"
+    r"[\s.,;:)\]]*$",
+    re.IGNORECASE,
+)
+
+
+def strip_listing_date(text: str) -> tuple[str, str | None]:
+    """Split a trailing listing date off link text.
+
+    Returns ``(clean_title, listing_date_or_None)``. The stripped date is a
+    listing-date signal only — never stored as part of the title.
+    """
+    match = TRAILING_LISTING_DATE_RE.search(text)
+    if not match:
+        return text, None
+    clean = text[: match.start()].rstrip(" \t-–—:,;.")
+    return clean, match.group("listing_date")
+
 
 @dataclass(frozen=True, slots=True)
 class PdfSeed:
@@ -53,6 +80,9 @@ class DiscoveredItem:
     upload_year: int | None
     upload_month: int | None
     doc_kind: str = Document.DocKind.FILE
+    # Listing date stripped from the anchor text, if any (#94). A signal for
+    # parse_publication_date — never the document's own date.
+    listing_date: str | None = None
 
 
 def build_requests_session() -> requests.Session:
@@ -117,7 +147,9 @@ def discover_pdf_links(
         link_text = " ".join(anchor.get_text(" ", strip=True).split())
 
         if is_pdf_link(absolute_url):
-            title = link_text or Path(urlparse(absolute_url).path).name
+            title_text = link_text or Path(urlparse(absolute_url).path).name
+            title, listing_date = strip_listing_date(title_text)
+            title = title or Path(urlparse(absolute_url).path).name
             upload_year, upload_month = extract_upload_path_date(absolute_url)
             direct_pdfs.append(
                 DiscoveredItem(
@@ -127,6 +159,7 @@ def discover_pdf_links(
                     source_page=page_url,
                     upload_year=upload_year,
                     upload_month=upload_month,
+                    listing_date=listing_date,
                 )
             )
         elif FILES_DETAIL_RE.match(absolute_url):
@@ -158,7 +191,9 @@ def pdf_from_detail_page(
         href = urljoin(detail_url, anchor["href"].strip())
         if is_pdf_link(href):
             anchor_text = " ".join(anchor.get_text(" ", strip=True).split())
-            title = link_text or anchor_text or Path(urlparse(href).path).name
+            title_text = link_text or anchor_text or Path(urlparse(href).path).name
+            title, listing_date = strip_listing_date(title_text)
+            title = title or Path(urlparse(href).path).name
             upload_year, upload_month = extract_upload_path_date(href)
             return DiscoveredItem(
                 source_url=href,
@@ -167,6 +202,7 @@ def pdf_from_detail_page(
                 source_page=detail_url,
                 upload_year=upload_year,
                 upload_month=upload_month,
+                listing_date=listing_date,
             )
 
     return None

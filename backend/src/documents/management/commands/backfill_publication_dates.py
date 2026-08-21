@@ -27,22 +27,28 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         dry_run = options["dry_run"]
-        examined = content_dated = upload_path_only = undated = 0
+        examined = dated = undated = 0
         dates_written = skeletons_blanked = 0
 
         for doc in Document.objects.all().iterator(chunk_size=50):
             examined += 1
             updates = {}
 
-            parsed = parse_publication_date(doc.extracted_markdown, title=doc.title)
+            # Full re-derivation (#94): the parser's ranking changed, so a
+            # stored date that no longer parses (e.g. a title listing-date
+            # demoted below content/path dates) is cleared, not kept.
+            parsed = parse_publication_date(
+                doc.extracted_markdown,
+                title=doc.title,
+                upload_year=doc.upload_year,
+                upload_month=doc.upload_month,
+            )
             if parsed:
-                content_dated += 1
-                if doc.publication_date != parsed:
-                    updates["publication_date"] = parsed
-            elif doc.upload_year:
-                upload_path_only += 1
+                dated += 1
             else:
                 undated += 1
+            if doc.publication_date != parsed:
+                updates["publication_date"] = parsed
 
             if doc.extracted_markdown and not markdown_has_content(
                 doc.extracted_markdown
@@ -59,9 +65,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"{prefix}{examined} documents examined: "
-                f"{content_dated} with content/title-parsed dates "
-                f"({dates_written} newly written), "
-                f"{upload_path_only} with upload-path fallback only, "
+                f"{dated} with parsed dates ({dates_written} values written), "
                 f"{undated} undated, "
                 f"{skeletons_blanked} empty markdown skeletons blanked."
             )

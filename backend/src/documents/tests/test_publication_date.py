@@ -9,29 +9,67 @@ from documents.tests.factories import create_document
 
 
 class ParsePublicationDateTests(SimpleTestCase):
-    def test_month_day_year_in_title(self):
-        title = "SBB/98/2025 – Investment on DBE Bonds December 31, 2025"
-        self.assertEqual(parse_publication_date("", title=title), date(2025, 12, 31))
-
-    def test_day_of_month_year_in_first_page(self):
+    def test_content_day_precision_in_first_page_wins(self):
         markdown = (
             "# Directive\n\n## Page 1\n\n"
             "This Directive shall enter into force as of the 21st day of July, 2026."
         )
-        self.assertEqual(parse_publication_date(markdown), date(2026, 7, 21))
+        self.assertEqual(
+            parse_publication_date(
+                markdown,
+                title="FIS/02/2020 April 25, 2023",
+                upload_year=2023,
+                upload_month=4,
+            ),
+            date(2026, 7, 21),
+        )
+
+    def test_title_listing_date_is_month_precision_at_most(self):
+        # The date glued to the title is a listing date (#94): even when it
+        # carries a day, only month precision may be derived from it alone.
+        title = "SBB/98/2025 – Investment on DBE Bonds December 31, 2025"
+        self.assertEqual(parse_publication_date("", title=title), date(2025, 12, 1))
+
+    def test_explicit_listing_date_signal_is_month_precision(self):
+        self.assertEqual(
+            parse_publication_date("", listing_date="April 25, 2023"),
+            date(2023, 4, 1),
+        )
+
+    def test_upload_path_beats_listing_signal(self):
+        self.assertEqual(
+            parse_publication_date(
+                "",
+                title="FIS/02/2020 April 25, 2023",
+                upload_year=2025,
+                upload_month=8,
+            ),
+            date(2025, 8, 1),
+        )
+
+    def test_content_beats_path_and_listing_signal(self):
+        markdown = "# Doc\n\n## Page 1\n\nIssued on 12 March 2025 in Addis Ababa."
+        self.assertEqual(
+            parse_publication_date(
+                markdown,
+                title="Directive April 25, 2023",
+                upload_year=2023,
+                upload_month=4,
+            ),
+            date(2025, 3, 12),
+        )
+
+    def test_content_month_precision_beats_path(self):
+        markdown = "# Doc\n\n## Page 1\n\nMade in Addis Ababa this July 2026."
+        self.assertEqual(
+            parse_publication_date(markdown, upload_year=2024, upload_month=5),
+            date(2026, 7, 1),
+        )
 
     def test_month_year_only_defaults_to_first_of_month(self):
         self.assertEqual(
             parse_publication_date("", title="Financial literacy July 2024"),
             date(2024, 7, 1),
-        )
-
-    def test_day_precision_beats_month_precision_across_sources(self):
-        markdown = "# Doc\n\n## Page 1\n\nIssued on 12 March 2025 in Addis Ababa."
-        # Title only has month precision; the page-1 full date must win.
-        self.assertEqual(
-            parse_publication_date(markdown, title="Directive March 2025"),
-            date(2025, 3, 12),
         )
 
     def test_only_first_page_is_searched(self):
@@ -45,9 +83,10 @@ class ParsePublicationDateTests(SimpleTestCase):
     def test_invalid_calendar_day_rejected(self):
         self.assertIsNone(parse_publication_date("", title="February 30, 2025"))
 
-    def test_no_date_returns_none(self):
+    def test_nothing_yields_none(self):
         self.assertIsNone(parse_publication_date("# Doc\n\nBody text only."))
         self.assertIsNone(parse_publication_date(None))
+        self.assertIsNone(parse_publication_date("", title="Clean title no dates"))
 
 
 class MarkdownHasContentTests(SimpleTestCase):
@@ -85,6 +124,36 @@ class PersistExtractedMarkdownTests(TestCase):
         etl.persist_extracted_markdown(doc, "# Notice\n\n## Page 1\n\nNo date.")
         doc.refresh_from_db()
         self.assertIsNone(doc.publication_date)
+
+    def test_persist_listing_signal_alone_is_month_precision(self):
+        doc = create_document(
+            filename="signal.pdf",
+            title="Directive",
+            source_url="https://example.com/signal.pdf",
+        )
+        etl.persist_extracted_markdown(
+            doc,
+            "# Directive\n\n## Page 1\n\nNo date.",
+            listing_date="April 25, 2023",
+        )
+        doc.refresh_from_db()
+        self.assertEqual(doc.publication_date, date(2023, 4, 1))
+
+    def test_persist_path_date_beats_listing_signal(self):
+        doc = create_document(
+            filename="path.pdf",
+            title="Directive",
+            source_url="https://example.com/path.pdf",
+            upload_year=2025,
+            upload_month=8,
+        )
+        etl.persist_extracted_markdown(
+            doc,
+            "# Directive\n\n## Page 1\n\nNo date.",
+            listing_date="April 25, 2023",
+        )
+        doc.refresh_from_db()
+        self.assertEqual(doc.publication_date, date(2025, 8, 1))
 
 
 class PublicationDateSerializationTests(TestCase):

@@ -1,10 +1,15 @@
-"""Parse the official publication date printed on an NBE document.
+"""Parse the official publication date for an NBE document (#94).
 
-NBE link texts and PDF cover pages usually carry a Gregorian date in one of
-a few English formats ("December 31, 2025", "21st day of July, 2026",
-"July 2024"). The parser prefers day-precision matches, and searches the
-scraped title before the extracted first page — the title dates come from
-NBE's own listing and are the most reliable.
+Confidence order, highest first:
+
+1. A day-precision date printed on the PDF's first page — the document's
+   own date.
+2. A month-precision date on that first page.
+3. The ``/uploads/YYYY/MM/`` CMS path of the source URL.
+4. A listing-date signal from the title (the value NBE's theme glues into
+   anchor text). This is when the site listed the document, not necessarily
+   its own date, so month precision is the most it may ever contribute.
+5. None — an honestly undated document.
 """
 
 from __future__ import annotations
@@ -98,19 +103,47 @@ def _first_page_of(markdown_text: str) -> str:
     return markdown_text[:FIRST_PAGE_FALLBACK_CHARS]
 
 
+def _month_precision_date(text: str) -> date | None:
+    """Best date in ``text`` truncated to month precision.
+
+    Listing dates are when the site listed a document, not its own date, so
+    even a full "December 31, 2025" match may only yield December 2025.
+    """
+    parsed = _first_day_precision_match(text)
+    if parsed:
+        return parsed.replace(day=1)
+    return _first_month_precision_match(text)
+
+
 def parse_publication_date(
-    markdown_text: str | None, title: str | None = None
+    markdown_text: str | None,
+    title: str | None = None,
+    *,
+    upload_year: int | None = None,
+    upload_month: int | None = None,
+    listing_date: str | None = None,
 ) -> date | None:
-    """Return the best publication date found in title/first page, or None."""
-    title_text = title or ""
+    """Return the best publication date for a document, or None.
+
+    Confidence order: first-page content dates beat the ``/uploads/YYYY/MM/``
+    path, which beats title listing-date signals (month precision at most).
+    """
     first_page = _first_page_of(markdown_text or "")
 
-    for text in (title_text, first_page):
-        parsed = _first_day_precision_match(text)
-        if parsed:
-            return parsed
-    for text in (title_text, first_page):
-        parsed = _first_month_precision_match(text)
-        if parsed:
-            return parsed
-    return None
+    parsed = _first_day_precision_match(first_page)
+    if parsed:
+        return parsed
+    parsed = _first_month_precision_match(first_page)
+    if parsed:
+        return parsed
+
+    path_date = (
+        _build_date(upload_year, upload_month, 1)
+        if upload_year and upload_month
+        else None
+    )
+    if path_date:
+        return path_date
+
+    signal_text = listing_date or title or ""
+    return _month_precision_date(signal_text)
