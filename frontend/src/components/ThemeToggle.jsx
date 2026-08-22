@@ -15,13 +15,20 @@ function applyTheme(theme) {
   window.localStorage.setItem(STORAGE_KEY, theme)
 }
 
-export default function ThemeToggle({ className = '' }) {
-  // Initial value comes from the no-flash script in index.html.
+/* Shared by the standalone toggle and the account-menu item. */
+export function useTheme() {
   const [theme, setTheme] = useState(currentTheme)
 
   useEffect(() => {
     applyTheme(theme)
   }, [theme])
+
+  return [theme, setTheme]
+}
+
+export default function ThemeToggle({ className = '' }) {
+  // Initial value comes from the no-flash script in index.html.
+  const [theme, setTheme] = useTheme()
 
   const next = theme === 'dark' ? 'light' : 'dark'
 
