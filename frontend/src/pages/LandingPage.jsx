@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ArrowUpRight, Download } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  Download,
+  Languages,
+  Library,
+  MessageCircle,
+  RefreshCw,
+  Scale,
+} from 'lucide-react'
 import AppTopbar from '../components/AppTopbar'
 import BrandLockup from '../components/brand/BrandLockup'
 import Guilloche from '../components/brand/Guilloche'
@@ -22,8 +32,14 @@ const LANDING_CSS = `
 .landing-think i:nth-child(3) { animation-delay: .3s; }
 @keyframes birr-fade { from { opacity: 0; transform: translateY(6px); } }
 .landing-fade { animation: birr-fade .5s ease both; }
-.landing-reveal { opacity: 0; transform: translateY(12px); transition: opacity .55s ease, transform .55s ease; }
-.landing-reveal.is-revealed { opacity: 1; transform: none; }
+@keyframes birr-fade-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.landing-fade-up.is-revealed {
+  animation: birr-fade-up .6s cubic-bezier(.16, 1, .3, 1) both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
 `
 
 const prefersReducedMotion = () =>
@@ -31,16 +47,18 @@ const prefersReducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /*
-  Scroll-reveal wrapper. SSG-safe: content renders fully visible; the hidden
-  state is applied only after mount, then removed as the block enters view.
+  Scroll-reveal wrapper (GoRouter-style fade-up). SSG-safe: content renders
+  fully visible; the hidden state is applied only after mount, then the
+  fade-up animation runs as the block enters view. `delay` staggers siblings.
 */
-function Reveal({ className, children }) {
+function Reveal({ className, delay = 0, children }) {
   const ref = useRef(null)
 
   useEffect(() => {
     const el = ref.current
     if (!el || prefersReducedMotion()) return undefined
-    el.classList.add('landing-reveal')
+    el.classList.add('landing-fade-up')
+    if (delay) el.style.setProperty('--reveal-delay', `${delay}ms`)
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -54,7 +72,7 @@ function Reveal({ className, children }) {
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [])
+  }, [delay])
 
   return (
     <div ref={ref} className={className}>
@@ -255,17 +273,17 @@ function FactsWall() {
   ]
 
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-4">
-      {facts.map(({ ref, fallback, label }) => (
-        <div key={label} className="bg-card p-6">
-          <span ref={ref} className="stat-digits block text-3xl text-foreground sm:text-[32px]">
-            {fallback}
-          </span>
-          <span className="mt-2.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            {label}
-          </span>
-        </div>
-      ))}
+    <div className="border-border/40 bg-muted/10 border-y">
+      <div className="container grid grid-cols-2 gap-8 py-10 md:grid-cols-4 md:gap-12 md:py-12">
+        {facts.map(({ ref, fallback, label }) => (
+          <div key={label} className="flex flex-col items-center text-center">
+            <span ref={ref} className="stat-digits text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
+              {fallback}
+            </span>
+            <span className="mt-1.5 text-xs text-muted-foreground">{label}</span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -309,46 +327,87 @@ function Ticker() {
 
 /* ---------- Numbered editorial sections ---------- */
 
-function SectionHead({ number, title, text }) {
+function SectionHead({ overline, title, text, center = false, className = '' }) {
   return (
-    <div className="border-t pt-8">
-      <span className="font-mono text-xs text-primary">{number}</span>
-      <h2 className="mt-4 max-w-xl font-display text-2xl sm:text-3xl">{title}</h2>
-      {text && <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{text}</p>}
+    <div className={cn(center && 'text-center', 'mb-14 max-w-lg md:mb-20', center && 'mx-auto', className)}>
+      <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">{overline}</p>
+      <h2 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{title}</h2>
+      {text && (
+        <p className={cn('mt-4 text-sm leading-relaxed text-muted-foreground md:text-base', !center && 'max-w-xl')}>
+          {text}
+        </p>
+      )}
     </div>
   )
 }
 
-const FEATURE_CELLS = [
+const CORE_FEATURES = [
   {
-    overline: 'Grounded answers',
-    title: 'Citations, not vibes',
-    text: "Answers separate prose from evidence. Counts come from the database, never estimated from retrieved text — when we say 14 directives, it's a COUNT(*), not a guess.",
-    span: 'sm:col-span-4',
+    number: '01',
+    title: 'Grounded answers',
+    wide: true,
+    icon: BookOpen,
+    text: 'Every substantive claim carries its citation, separated visually from the prose — and each citation links straight to the official file on nbe.gov.et. We never re-host or proxy the documents.',
+    chips: ['Source-linked', 'Official PDFs', 'One click to verify', 'No re-hosting'],
   },
   {
-    overline: 'Follow-ups',
+    number: '02',
+    title: 'Exact counts',
+    text: '"How many directives this year?" hits the database directly — a COUNT(*), not an estimate from retrieved text.',
+    chips: ['Counts', 'Availability', 'Comparisons'],
+  },
+  {
+    number: '03',
     title: 'Context carries',
-    text: '"Summarize it." "Compare them." Pronouns resolve against your conversation.',
-    span: 'sm:col-span-2',
+    text: 'Follow-ups resolve like conversation: "summarize it", "compare them" — or pin one document and stay scoped to it.',
+    chips: ['Follow-ups', 'Pin a document', 'Scoped chat'],
   },
   {
-    overline: 'Scoped chat',
-    title: 'Pin a document',
-    text: 'Open any document and ask questions scoped to just that file.',
-    span: 'sm:col-span-2',
-  },
-  {
-    overline: 'Availability',
+    number: '04',
     title: 'Honest misses',
-    text: "If a document isn't in the collection, Birr AI says so instead of improvising.",
-    span: 'sm:col-span-2',
+    text: 'If a document is not in the collection, Birr AI says so plainly instead of improvising around the gap.',
+    chips: ['Fail closed', 'No vibes'],
+  },
+]
+
+const SECONDARY_FEATURES = [
+  {
+    icon: RefreshCw,
+    title: 'Fresh by construction',
+    text: 'The index re-harvests hourly from nbe.gov.et, with publication dates parsed from the documents themselves.',
   },
   {
-    overline: 'Recency',
-    title: "What's new",
-    text: '"What did NBE release last quarter?" resolves against real publication dates.',
-    span: 'sm:col-span-2',
+    icon: Languages,
+    title: 'English-only extraction',
+    text: 'Amharic-script pages are filtered deterministically before indexing, so answers stay in clean English.',
+  },
+  {
+    icon: Library,
+    title: 'Built for more sources',
+    text: 'The ingestion framework is multi-source from day one — ESX, ECMA and Ministry of Revenue are next.',
+  },
+  {
+    icon: Scale,
+    title: 'Independent by design',
+    text: 'Not an official NBE product. Sources sit beside answers so verification is always one click away.',
+  },
+]
+
+const STEPS = [
+  {
+    icon: BookOpen,
+    title: 'Browse',
+    text: 'Search and filter the full index of official documents — directives, proclamations, notices, reports.',
+  },
+  {
+    icon: MessageCircle,
+    title: 'Ask',
+    text: 'Question the collection in plain language, from a quick availability check to a cross-document comparison.',
+  },
+  {
+    icon: Scale,
+    title: 'Verify',
+    text: 'Every answer cites the exact source file on nbe.gov.et, so checking the original is always one click.',
   },
 ]
 
@@ -425,46 +484,123 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Corpus facts wall */}
-        <Reveal className="container mt-16">
+        {/* Corpus facts band */}
+        <Reveal className="mt-16">
           <FactsWall />
         </Reveal>
 
         {/* Document ticker */}
         <Ticker />
 
-        <div className="container mt-20 space-y-20 pb-4">
-          {/* 01 — Ask */}
-          <Reveal>
-            <section>
+        {/* Core features — GoRouter-style numbered grid */}
+        <section className="relative z-10 px-6 py-24 md:py-32">
+          <div className="mx-auto max-w-6xl">
+            <Reveal>
               <SectionHead
-                number="01"
-                title="Ask like you'd ask a colleague."
-                text="Content questions, exact counts, availability checks, comparisons — the collection answers in plain language, and every substantive claim carries its source."
+                overline="Core features"
+                title={
+                  <>
+                    Built for hard questions,
+                    <br />
+                    designed for honest answers.
+                  </>
+                }
+                text="A chatbot that treats the corpus as data first: retrieval for prose, deterministic queries for facts, citations for everything."
               />
-              <div className="mt-8 grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-6">
-                {FEATURE_CELLS.map(({ overline, title, text, span }) => (
-                  <div key={title} className={cn('bg-card p-6', span)}>
-                    <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-primary">
-                      {overline}
+            </Reveal>
+            <div className="border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-3">
+              {CORE_FEATURES.map(({ number, title, text, chips, wide }, index) => (
+                <Reveal
+                  key={number}
+                  delay={index * 100}
+                  className={cn(
+                    'group bg-background p-7 transition-colors duration-300 hover:bg-muted/20 md:p-8',
+                    wide && 'md:col-span-2'
+                  )}
+                >
+                  <div className="mb-3 flex items-center gap-3">
+                    <span className="border-border/40 bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums">
+                      {number}
                     </span>
-                    <h3 className="mb-2 mt-2.5 font-display text-lg">{title}</h3>
-                    <p className="text-[13.5px] leading-relaxed text-muted-foreground">{text}</p>
+                    <h3 className="text-sm font-semibold">{title}</h3>
                   </div>
-                ))}
-              </div>
-            </section>
-          </Reveal>
+                  <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>
+                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {chips.map((chip) => (
+                      <div
+                        key={chip}
+                        className="border-border/30 bg-muted/20 text-muted-foreground flex items-center justify-center rounded-lg border px-3 py-2 text-xs transition-colors duration-300 hover:border-primary/40 hover:bg-primary/5"
+                      >
+                        {chip}
+                      </div>
+                    ))}
+                  </div>
+                </Reveal>
+              ))}
+            </div>
 
-          {/* 02 — Index */}
-          <Reveal>
-            <section>
+            {/* Secondary feature columns with icons */}
+            <div className="mt-16 grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-12">
+              {SECONDARY_FEATURES.map(({ icon: Icon, title, text }, index) => (
+                <Reveal key={title} delay={index * 100} className="flex flex-col items-center text-center">
+                  <div className="border-border/50 bg-muted/30 mb-3 flex size-12 items-center justify-center rounded-xl border transition-colors group-hover:text-foreground">
+                    <Icon className="size-5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+                  </div>
+                  <h3 className="mb-1.5 text-sm font-semibold">{title}</h3>
+                  <p className="max-w-[220px] text-xs leading-relaxed text-muted-foreground">{text}</p>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* How it works — three centered steps */}
+        <section className="border-border/40 relative z-10 border-t px-6 py-24 md:py-32">
+          <div className="mx-auto max-w-6xl">
+            <Reveal>
+              <SectionHead center overline="How it works" title="Three steps to your answer" />
+            </Reveal>
+            <div className="grid gap-8 md:grid-cols-3 md:gap-12">
+              {STEPS.map(({ icon: Icon, title, text }, index) => (
+                <Reveal
+                  key={title}
+                  delay={index * 150}
+                  className="relative flex flex-col items-center text-center"
+                >
+                  <div className="relative mb-6">
+                    <div className="border-border/50 bg-muted/30 text-muted-foreground flex size-16 items-center justify-center rounded-2xl border transition-colors hover:text-foreground">
+                      <Icon className="size-6" strokeWidth={1.5} aria-hidden="true" />
+                    </div>
+                    <div className="bg-foreground text-background absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full text-xs font-bold">
+                      {index + 1}
+                    </div>
+                  </div>
+                  <h3 className="mb-2 text-base font-semibold">{title}</h3>
+                  <p className="max-w-[240px] text-sm leading-relaxed text-muted-foreground">{text}</p>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Index preview — the real product surface */}
+        <section className="relative z-10 px-6 pb-24 md:pb-32">
+          <div className="mx-auto max-w-6xl">
+            <Reveal>
               <SectionHead
-                number="02"
-                title="A real index, synced nightly."
-                text="Search, filter by category and date, sort by newest — and jump straight to the official download on nbe.gov.et. We never re-host or proxy files."
+                overline="The index"
+                title={
+                  <>
+                    Every document,
+                    <br />
+                    one click from the source.
+                  </>
+                }
+                text="Search, filter by category and date, sort by newest — and jump straight to the official download on nbe.gov.et."
               />
-              <div className="mt-8 overflow-hidden rounded-xl border bg-card">
+            </Reveal>
+            <Reveal delay={150}>
+              <div className="overflow-hidden rounded-xl border bg-card">
                 {FRESH_ROWS.map(({ id, date, title, category, accent }) => (
                   <Link
                     key={id}
@@ -492,23 +628,20 @@ export default function LandingPage() {
                   All documents <ArrowRight className="h-3 w-3" />
                 </Link>
               </div>
-            </section>
-          </Reveal>
-
-          {/* 03 — Verify */}
-          <Reveal>
-            <section>
-              <SectionHead
-                number="03"
-                title="Verify everything."
-                text="Birr AI is an independent tool, not an official NBE product. Sources are separated from answers by design, so checking the original text is always one click."
-              />
-            </section>
-          </Reveal>
-        </div>
+            </Reveal>
+          </div>
+        </section>
 
         {/* Final CTA */}
-        <section className="relative mt-20 overflow-hidden border-t">
+        <section className="relative z-10 mt-8 overflow-hidden border-t px-6 py-24 md:py-32">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 opacity-20 dark:opacity-[0.08]"
+            style={{
+              background:
+                'radial-gradient(50% 50% at 30% 50%, rgba(180, 83, 9, 0.7) 0%, transparent 70%), radial-gradient(40% 40% at 70% 40%, rgba(234, 138, 60, 0.55) 0%, transparent 70%)',
+            }}
+          />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute select-none font-display leading-none text-foreground/[0.04] dark:text-foreground/[0.06]"
@@ -516,21 +649,32 @@ export default function LandingPage() {
           >
             ብር
           </span>
-          <div className="container relative z-10 flex flex-col items-center py-24 text-center sm:py-28">
-            <h2 className="font-display text-3xl sm:text-4xl">Start with a question.</h2>
-            <p className="mt-3 text-muted-foreground">
+          <Reveal className="relative z-10 mx-auto max-w-2xl text-center">
+            <h2 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl md:text-4xl">
+              Ready to explore the corpus?
+              <br />
+              <span className="bg-gradient-to-r from-primary via-[#e0821b] to-amber-400 bg-clip-text text-transparent">
+                Start with a question.
+              </span>
+            </h2>
+            <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted-foreground/80 md:text-base">
               Free during beta. Browsing the index requires no account at all.
             </p>
-            <Button
-              size="lg"
-              className="mt-7 transition-transform hover:scale-[1.02] active:scale-[0.98]"
-              asChild
-            >
-              <Link to="/chat">
-                Open Birr AI <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-          </div>
+            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button
+                size="lg"
+                className="w-full transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto"
+                asChild
+              >
+                <Link to="/chat">
+                  Open Birr AI <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
+                <Link to="/documents">Browse the index</Link>
+              </Button>
+            </div>
+          </Reveal>
         </section>
       </main>
 
