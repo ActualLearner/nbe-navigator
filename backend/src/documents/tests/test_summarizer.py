@@ -71,3 +71,39 @@ class SummarizeQueueTests(TestCase):
 
         self.assertEqual((summary_ok, summary_err), (0, 0))
         mock_generate_summary.assert_not_called()
+
+
+class LeakedPrefixTests(SimpleTestCase):
+    """The system prompt's own wording sometimes gets echoed back as a prefix
+    ("Here is a 2-sentence summary of the document: ...") — it must be stripped
+    deterministically before the summary is stored."""
+
+    def test_strips_leaked_prefix(self):
+        from documents.services.summarizer import _strip_leaked_prefix
+
+        self.assertEqual(
+            _strip_leaked_prefix(
+                "Here is a 2-sentence summary of the document: "
+                "The NBE sets reserve requirements."
+            ),
+            "The NBE sets reserve requirements.",
+        )
+
+    def test_strips_range_variant(self):
+        from documents.services.summarizer import _strip_leaked_prefix
+
+        self.assertEqual(
+            _strip_leaked_prefix(
+                "Here is a 1-2 sentence summary of the document:"
+                "\n\nBanks must hold 10%."
+            ),
+            "Banks must hold 10%.",
+        )
+
+    def test_normal_summary_untouched(self):
+        from documents.services.summarizer import _strip_leaked_prefix
+
+        self.assertEqual(
+            _strip_leaked_prefix("This document outlines capital requirements."),
+            "This document outlines capital requirements.",
+        )
