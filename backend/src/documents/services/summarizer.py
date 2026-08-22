@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 CONTENT_THRESHOLD = 200
 # Kept for backward compatibility with older rows that stored this string as
 # their summary; new runs never write it (see generate_summary).
-FALLBACK_MESSAGE = "Not enough content to generate summary"
 MAX_RETRIES = 5
 
 # The system prompt asks for "a short 1-2 sentence summary of the document";
