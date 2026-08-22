@@ -46,7 +46,7 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 | `GROQ_API_KEY` | existing | |
 | `GOOGLE_API_KEY` | existing | embeddings + extraction |
 | `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural; GH secret stays singular (see etl.yml comment) |
-| `CORS_ALLOWED_ORIGINS` | `https://birr-ai.abdellah-shafi.dev,https://nbe-navigator.vercel.app` | every Vercel origin actually used |
+| `CORS_ALLOWED_ORIGINS` | `https://birrai.tech,https://www.birrai.tech` | every Vercel origin actually used |
 | `CSRF_TRUSTED_ORIGINS` | same list as CORS | |
 | `SKIP_MIGRATE` | `true` | required — release phase owns migrations (D38) |
 
@@ -80,7 +80,7 @@ Verify recent runs: repo → Actions → "Scheduled ETL", or Django admin → Ha
 ### 7. Uptime monitors (Better Stack, D43)
 
 - Monitor 1: `https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/` (30s interval)
-- Monitor 2: `https://birr-ai.abdellah-shafi.dev` frontend
+- Monitor 2: `https://birrai.tech` frontend
 - Alerting: email.
 
 ## Cutover
