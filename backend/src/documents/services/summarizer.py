@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 from documents.services.token_utils import estimate_tokens
 from langchain_core.prompts import ChatPromptTemplate
@@ -22,6 +23,22 @@ CONTENT_THRESHOLD = 200
 # their summary; new runs never write it (see generate_summary).
 FALLBACK_MESSAGE = "Not enough content to generate summary"
 MAX_RETRIES = 5
+
+# The system prompt asks for "a short 1-2 sentence summary of the document";
+# the model sometimes echoes that instruction as a prefix ("Here is a 2-sentence
+# summary of the document: ..."). Strip it deterministically rather than
+# trusting prompt wording alone.
+_LEAKED_PREFIX_RE = re.compile(
+    r"^here is (?:an? )?\d+(?:\s*[-–]\s*\d+)?\s*-?\s*"  # noqa: E501 — keep pattern whole
+    r"sentence summary of the document:\s*",
+    re.IGNORECASE,
+)
+
+
+def _strip_leaked_prefix(summary: str) -> str:
+    return _LEAKED_PREFIX_RE.sub("", summary, count=1).strip()
+
+
 RETRY_BACKOFF_BASE = 1.0  # seconds
 
 # Groq's free-tier per-minute token limit for llama-3.3-70b-versatile is far
@@ -105,7 +122,7 @@ async def generate_summary(markdown: str) -> str | None:
                 return None
 
             logger.debug("Generated summary: %s", summary[:50])
-            return summary
+            return _strip_leaked_prefix(summary)
 
         except Exception as exc:
             logger.warning(
