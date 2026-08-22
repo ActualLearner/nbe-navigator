@@ -15,7 +15,7 @@ import { useTheme } from './ThemeToggle'
 
 const NAV_ITEMS = [{ to: '/documents', label: 'Documents' }]
 
-const PRIMARY_CTA = { to: '/chat', label: 'Ask Birr AI' }
+const PRIMARY_CTA = { to: '/auth', label: 'Get started' }
 
 // DM Mono uppercase destinations with an accent underline on the active route —
 // the one navbar used on every page so the chrome never shifts between surfaces.
