@@ -256,7 +256,7 @@ function DemoFrame() {
             <i className="block size-2 rounded-full bg-border" />
             <i className="block size-2 rounded-full bg-border" />
           </span>
-          <span className="mx-auto flex items-center gap-1.5 rounded-md bg-secondary/60 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
+          <span className="flex items-center gap-1.5 rounded-md bg-secondary/60 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
             <Lock className="size-3" aria-hidden="true" />
             birrai.tech/chat
           </span>
@@ -387,22 +387,6 @@ function DemoFrame() {
         </div>
       </div>
 
-      {/* Metric chips — the GoRouter touch */}
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-        {[
-          ['1.8 s', 'median first token'],
-          ['COUNT(*)', 'verified counts'],
-          ['100%', 'answers carry sources'],
-        ].map(([value, label]) => (
-          <span
-            key={label}
-            className="flex items-center gap-1.5 rounded-full border bg-muted/15 px-3.5 py-1.5 text-xs backdrop-blur-xs"
-          >
-            <b className="font-mono font-semibold">{value}</b>
-            <span className="text-muted-foreground">{label}</span>
-          </span>
-        ))}
-      </div>
     </div>
   )
 }
