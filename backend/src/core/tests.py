@@ -371,3 +371,13 @@ class MetadataSourceFilterTests(TestCase):
             metadata_source_filter("nbe", "html_page"),
             {"source": {"$eq": "nbe"}, "doc_kind": {"$eq": "html_page"}},
         )
+
+
+class WorkerConfigTests(TestCase):
+    """The gunicorn worker must not send lifespan protocol messages — Django's
+    ASGI handler rejects them, which was pure boot-time noise in Sentry."""
+
+    def test_worker_disables_lifespan(self):
+        from config.uvicorn_worker import LifespanOffWorker
+
+        self.assertEqual(LifespanOffWorker.CONFIG_KWARGS.get("lifespan"), "off")

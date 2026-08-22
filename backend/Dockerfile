@@ -35,4 +35,4 @@ ARG SECRET_KEY=build-time-placeholder
 RUN SECRET_KEY=${SECRET_KEY} python src/manage.py collectstatic --noinput
 
 EXPOSE 8000
-CMD ["sh", "-c", "gunicorn config.asgi:application --chdir src --bind 0.0.0.0:${PORT:-8000} --workers 1 --threads 4 --worker-class uvicorn.workers.UvicornWorker --timeout 120"]
+CMD ["sh", "-c", "gunicorn config.asgi:application --chdir src --bind 0.0.0.0:${PORT:-8000} --workers 1 --threads 4 --worker-class config.uvicorn_worker.LifespanOffWorker --timeout 120"]
