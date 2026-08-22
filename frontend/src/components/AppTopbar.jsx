@@ -1,5 +1,5 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { LogOut, Menu, UserCircle } from 'lucide-react'
+import { LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,12 +11,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuth } from '../hooks/useAuth'
 import BrandLockup from './brand/BrandLockup'
-import ThemeToggle from './ThemeToggle'
+import { useTheme } from './ThemeToggle'
 
-const NAV_ITEMS = [
-  { to: '/chat', label: 'Chat' },
-  { to: '/documents', label: 'Documents' },
-]
+const NAV_ITEMS = [{ to: '/documents', label: 'Documents' }]
+
+const PRIMARY_CTA = { to: '/chat', label: 'Ask Birr AI' }
 
 // DM Mono uppercase destinations with an accent underline on the active route —
 // the one navbar used on every page so the chrome never shifts between surfaces.
@@ -29,10 +28,33 @@ function destClass({ isActive }) {
   )
 }
 
-function UserMenu({ user }) {
+/* Theme control lives inside the account dropdown on every surface. */
+function ThemeMenuItem() {
+  const [theme, setTheme] = useTheme()
+  const next = theme === 'dark' ? 'light' : 'dark'
+
+  return (
+    <DropdownMenuItem className="cursor-pointer gap-2" onSelect={() => setTheme(next)}>
+      {theme === 'dark' ? (
+        <Sun className="h-4 w-4" />
+      ) : (
+        <Moon className="h-4 w-4" />
+      )}
+      Switch to {next} mode
+    </DropdownMenuItem>
+  )
+}
+
+/*
+  One account button for every auth state — signed-in and signed-out navbars
+  are identical; only the dropdown contents differ. Signed out it offers sign
+  in and the theme switch; signed in it adds the account header, settings,
+  and sign out.
+*/
+function AccountMenu({ user }) {
   const { signOut } = useAuth()
   const navigate = useNavigate()
-  const initials = (user.user_metadata?.full_name || user.email || '?')
+  const initials = (user?.user_metadata?.full_name || user?.email || '?')
     .split(/[\s@.]+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -43,35 +65,60 @@ function UserMenu({ user }) {
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
-          className="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent font-sans text-[11px] font-semibold text-accent-foreground transition-transform hover:scale-105"
+          className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent text-accent-foreground transition-transform hover:scale-105"
           aria-label="Account menu"
         >
-          {initials}
+          {user ? (
+            <span className="font-sans text-[11px] font-semibold">{initials}</span>
+          ) : (
+            <UserCircle className="size-5" aria-hidden="true" />
+          )}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
-        <div className="px-2 py-1.5">
-          <p className="truncate text-sm font-medium">{user.user_metadata?.full_name || 'Account'}</p>
-          <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-        </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link to="/account" className="cursor-pointer gap-2">
-            <UserCircle className="h-4 w-4" />
-            Account settings
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-          onSelect={async () => {
-            await signOut()
-            navigate('/')
-          }}
-        >
-          <LogOut className="h-4 w-4" />
-          Sign out
-        </DropdownMenuItem>
+        {user && (
+          <>
+            <div className="px-2 py-1.5">
+              <p className="truncate text-sm font-medium">
+                {user.user_metadata?.full_name || 'Account'}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <ThemeMenuItem />
+        {user ? (
+          <>
+            <DropdownMenuItem asChild>
+              <Link to="/account" className="cursor-pointer gap-2">
+                <UserCircle className="h-4 w-4" />
+                Account settings
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+              onSelect={async () => {
+                await signOut()
+                navigate('/')
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </DropdownMenuItem>
+          </>
+        ) : (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link to="/auth" className="cursor-pointer gap-2">
+                <UserCircle className="h-4 w-4" />
+                Sign in
+              </Link>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -90,49 +137,38 @@ export function AppNav({ user, className }) {
         ))}
       </nav>
 
-      <div className="flex items-center gap-1">
-        <ThemeToggle />
-        {user ? (
-          <UserMenu user={user} />
-        ) : loading ? (
-          /* Session still resolving — placeholder keeps the bar from flashing
-             the signed-out actions and shifting when the avatar arrives. */
-          <span className="ml-1 inline-block h-8 w-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
-        ) : (
-          <div className="hidden items-center gap-2 sm:flex">
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/auth">Sign in</Link>
-            </Button>
-            <Button size="sm" asChild>
-              <Link to="/auth">Get started</Link>
-            </Button>
-          </div>
-        )}
-
-        <div className="sm:hidden">
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" aria-label="Open navigation">
-                <Menu className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              {NAV_ITEMS.map(({ to, label }) => (
-                <DropdownMenuItem key={to} asChild>
-                  <NavLink to={to} className="cursor-pointer">{label}</NavLink>
-                </DropdownMenuItem>
-              ))}
-              {!user && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Link to="/auth" className="cursor-pointer">Sign in</Link>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+      {/* Session still resolving — placeholder keeps the bar from flashing. */}
+      {loading ? (
+        <span className="inline-block size-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
+      ) : (
+        <div className="flex items-center gap-1 sm:gap-2">
+          <Button size="sm" tabIndex={loading ? -1 : 0} asChild>
+            <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
+          </Button>
+          <AccountMenu user={user} />
         </div>
+      )}
+
+      <div className="sm:hidden">
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon" aria-label="Open navigation">
+              <Menu className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            {NAV_ITEMS.map(({ to, label }) => (
+              <DropdownMenuItem key={to} asChild>
+                <NavLink to={to} className="cursor-pointer">{label}</NavLink>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem asChild>
+              <Link to={PRIMARY_CTA.to} className="cursor-pointer font-medium">
+                {PRIMARY_CTA.label}
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   )
