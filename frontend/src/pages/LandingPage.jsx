@@ -676,32 +676,35 @@ export default function LandingPage() {
                     <h3 className="text-sm font-semibold">{title}</h3>
                   </div>
                   <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>
-                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {chips.map((chip) => (
-                      <div
-                        key={chip}
-                        className="border-border/30 bg-muted/20 text-muted-foreground flex items-center justify-center rounded-lg border px-3 py-2 text-xs transition-colors duration-300 hover:border-primary/40 hover:bg-primary/5"
-                      >
+                  <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    {chips.map((chip, i) => (
+                      <span key={chip} className="flex items-center gap-3 text-xs text-muted-foreground">
+                        {i > 0 && (
+                          <i aria-hidden="true" className="size-1 rounded-full bg-primary/40" />
+                        )}
                         {chip}
-                      </div>
+                      </span>
                     ))}
                   </div>
                 </Reveal>
               ))}
             </div>
 
-            {/* Secondary feature columns with icons */}
-            <div className="mt-16 grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-12">
-              {SECONDARY_FEATURES.map(({ icon: Icon, title, text }, index) => (
-                <Reveal key={title} delay={index * 100} className="flex flex-col items-center text-center">
-                  <div className="border-border/50 bg-muted/30 mb-3 flex size-12 items-center justify-center rounded-xl border transition-colors group-hover:text-foreground">
-                    <Icon className="size-5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-                  </div>
-                  <h3 className="mb-1.5 text-sm font-semibold">{title}</h3>
-                  <p className="max-w-[220px] text-xs leading-relaxed text-muted-foreground">{text}</p>
-                </Reveal>
-              ))}
-            </div>
+            {/* Secondary feature columns with icons — its own band so the
+                numbered grid above gets clear separation */}
+            <section className="border-border/40 mt-20 border-t pt-16 md:pt-20">
+              <div className="grid grid-cols-2 gap-x-8 gap-y-12 md:grid-cols-4 md:gap-12">
+                {SECONDARY_FEATURES.map(({ icon: Icon, title, text }, index) => (
+                  <Reveal key={title} delay={index * 100} className="flex flex-col items-center text-center">
+                    <div className="border-border/50 bg-muted/30 mb-3 flex size-12 items-center justify-center rounded-xl border transition-colors hover:text-foreground">
+                      <Icon className="size-5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+                    </div>
+                    <h3 className="mb-1.5 text-sm font-semibold">{title}</h3>
+                    <p className="max-w-[220px] text-xs leading-relaxed text-muted-foreground">{text}</p>
+                  </Reveal>
+                ))}
+              </div>
+            </section>
           </div>
         </section>
 
