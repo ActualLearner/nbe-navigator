@@ -2,12 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
+  Check,
   Download,
   Languages,
   Library,
+  Lock,
   MessageCircle,
+  Paperclip,
+  Pin,
+  Plus,
   RefreshCw,
   Scale,
 } from 'lucide-react'
@@ -106,6 +112,11 @@ function DemoDocRow({ category, title, date }) {
 const DEMO_QA = [
   {
     q: 'What are the minimum capital requirements for payment instrument issuers?',
+    pinned: 'ONPS/01/2020 · Payment Instrument Issuers',
+    sources: [
+      { title: 'Licensing of Payment Instrument Issuers', meta: 'Directive ONPS/01/2020' },
+      { title: 'Amendment Directive', meta: '2023' },
+    ],
     answer: (
       <>
         <p className="text-sm leading-relaxed text-foreground/90">
@@ -124,6 +135,8 @@ const DEMO_QA = [
   },
   {
     q: 'How many directives did NBE release this year?',
+    pinned: null,
+    sources: [],
     answer: (
       <>
         <p className="text-sm leading-relaxed text-foreground/90">
@@ -140,6 +153,8 @@ const DEMO_QA = [
   },
   {
     q: 'Do you have the FX directive from March 2024?',
+    pinned: null,
+    sources: [{ title: 'Foreign Exchange Directive FXD/81/2024', meta: 'Amendment No. 2 · March 2024' }],
     answer: (
       <>
         <p className="text-sm leading-relaxed text-foreground/90">
@@ -227,30 +242,166 @@ function DemoFrame() {
     }
   }, [animating, inView])
 
+  const qa = DEMO_QA[qIndex]
+  const statusLabel =
+    phase === 'typing' ? 'composing' : phase === 'thinking' ? 'searching corpus' : 'cited'
+
   return (
-    <div ref={frameRef} className="mx-auto mt-12 w-full max-w-[720px] text-left">
-      <div className="flex items-center gap-2 rounded-t-xl border border-b-0 bg-secondary/60 px-3.5 py-2.5">
-        <i className="h-2 w-2 rounded-full bg-border" />
-        <i className="h-2 w-2 rounded-full bg-border" />
-        <i className="h-2 w-2 rounded-full bg-border" />
-        <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">birr-ai.et/chat</span>
-      </div>
-      <div className="min-h-[280px] rounded-b-xl border bg-card p-5 sm:p-6" aria-live="off">
-        <div className="mb-4 flex justify-end">
-          <div className="min-h-[38px] max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm text-primary-foreground">
-            <span className={cn(phase === 'typing' && 'type-caret')}>{typed}</span>
-          </div>
+    <div ref={frameRef} className="mx-auto mt-12 w-full max-w-[760px] text-left">
+      <div className="border-border/60 overflow-hidden rounded-2xl border bg-card/95 shadow-[0_20px_50px_-25px_rgba(15,23,42,0.25)] backdrop-blur-sm dark:shadow-[0_20px_60px_-25px_rgba(0,0,0,0.7)]">
+        {/* Browser chrome */}
+        <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2.5 sm:px-4">
+          <span className="flex gap-1.5">
+            <i className="block size-2 rounded-full bg-border" />
+            <i className="block size-2 rounded-full bg-border" />
+            <i className="block size-2 rounded-full bg-border" />
+          </span>
+          <span className="mx-auto flex items-center gap-1.5 rounded-md bg-secondary/60 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
+            <Lock className="size-3" aria-hidden="true" />
+            birrai.tech/chat
+          </span>
+          <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span
+              className={cn(
+                'inline-block size-1.5 rounded-full',
+                phase === 'answer'
+                  ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.45)]'
+                  : 'animate-pulse bg-primary'
+              )}
+            />
+            {statusLabel}
+          </span>
         </div>
 
-        {phase === 'thinking' && (
-          <div className="landing-think inline-flex gap-1 py-1" aria-hidden="true">
-            <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-            <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-            <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-          </div>
-        )}
+        <div className="flex h-[430px]">
+          {/* Sessions rail */}
+          <aside className="hidden w-[176px] shrink-0 flex-col border-r border-border/50 bg-secondary/30 p-2 sm:flex">
+            <button
+              type="button"
+              tabIndex={-1}
+              className="flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-2 text-left text-xs text-muted-foreground"
+              aria-hidden="true"
+            >
+              <Plus className="size-3.5" aria-hidden="true" /> New session
+            </button>
+            <p className="mb-1.5 mt-4 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
+              Today
+            </p>
+            {['Payment issuer capital', 'Directive count · 2026'].map((t, i) => (
+              <span
+                key={t}
+                className={cn(
+                  'truncate rounded-md px-2.5 py-1.5 text-[11.5px]',
+                  i === qIndex % 2
+                    ? 'bg-primary/10 font-medium text-foreground'
+                    : 'text-muted-foreground'
+                )}
+              >
+                {t}
+              </span>
+            ))}
+            <p className="mb-1.5 mt-4 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
+              Earlier
+            </p>
+            <span className="truncate rounded-md px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+              FX availability check
+            </span>
+            <span className="truncate rounded-md px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+              Bulletin recap · Q1
+            </span>
+            <span className="mt-auto px-2.5 pt-3 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
+              12 sessions
+            </span>
+          </aside>
 
-        {phase === 'answer' && <div className="landing-fade">{DEMO_QA[qIndex].answer}</div>}
+          {/* Conversation column */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Context bar */}
+            <div className="flex items-center gap-2 border-b border-border/50 px-3.5 py-2 sm:px-4">
+              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-primary/25 bg-primary/10 px-2 py-1 text-[10.5px] font-medium text-primary">
+                <Pin className="size-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{qa.pinned || 'Whole corpus'}</span>
+              </span>
+              <span className="ml-auto hidden flex-none font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70 sm:inline">
+                Birr AI · NBE corpus
+              </span>
+            </div>
+
+            {/* Messages */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-hidden px-3.5 py-4 sm:px-4" aria-live="off">
+              <div className="mb-2 flex justify-end">
+                <div className="min-h-[38px] max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm text-primary-foreground">
+                  <span className={cn(phase === 'typing' && 'type-caret')}>{typed}</span>
+                </div>
+              </div>
+
+              {phase === 'thinking' && (
+                <div className="landing-think inline-flex gap-1 py-1" aria-hidden="true">
+                  <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                  <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                  <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                </div>
+              )}
+
+              {phase === 'answer' && (
+                <div className="landing-fade">
+                  <div className="rounded-2xl rounded-bl-sm border bg-background px-3.5 py-3">
+                    {qa.answer}
+                    {qa.sources.length > 0 && (
+                      <div className="mt-3 border-t pt-2.5">
+                        <p className="mb-1.5 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
+                          Sources
+                        </p>
+                        {qa.sources.map(({ title, meta }) => (
+                          <div key={title} className="flex items-center gap-2 py-1 text-[12px]">
+                            <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            <span className="min-w-0 truncate">{title}</span>
+                            <span className="ml-auto flex-none font-mono text-[10px] uppercase text-muted-foreground">
+                              {meta}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Composer */}
+            <div className="border-t border-border/50 px-3 py-2.5 sm:px-4">
+              <div className="flex items-center gap-2.5 rounded-xl border bg-background px-3 py-2 shadow-sm">
+                <Paperclip className="size-3.5 text-muted-foreground/60" aria-hidden="true" />
+                <span className="flex-1 truncate text-sm text-muted-foreground/70">
+                  Ask about the collection…
+                </span>
+                <span className="hidden rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground sm:inline">
+                  NBE corpus
+                </span>
+                <span className="grid size-7 place-items-center rounded-lg bg-primary text-primary-foreground">
+                  <ArrowUp className="size-3.5" aria-hidden="true" />
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Metric chips — the GoRouter touch */}
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+        {[
+          ['1.8 s', 'median first token'],
+          ['COUNT(*)', 'verified counts'],
+          ['100%', 'answers carry sources'],
+        ].map(([value, label]) => (
+          <span
+            key={label}
+            className="flex items-center gap-1.5 rounded-full border bg-muted/15 px-3.5 py-1.5 text-xs backdrop-blur-xs"
+          >
+            <b className="font-mono font-semibold">{value}</b>
+            <span className="text-muted-foreground">{label}</span>
+          </span>
+        ))}
       </div>
     </div>
   )
