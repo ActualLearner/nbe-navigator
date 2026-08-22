@@ -19,6 +19,19 @@ if not SECRET_KEY:
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
+# D43 observability: error tracking is active only when SENTRY_DSN is set.
+# Init stays at the top so startup and import errors are captured too.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
+        traces_sample_rate=0.1,
+        send_default_pii=False,
+    )
+
 
 def _env_list(name: str, default: str) -> list[str]:
     """Split a comma-separated env var, stripping whitespace around entries.
