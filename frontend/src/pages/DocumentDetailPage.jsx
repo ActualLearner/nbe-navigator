@@ -160,7 +160,7 @@ export default function DocumentDetailPage() {
   }
 
   return (
-    <div className="grain relative min-h-dvh bg-background">
+    <div className="grain relative flex h-dvh flex-col overflow-hidden bg-background">
       <Seo
         title={`${title} · Birr AI`}
         description={documentDescription(doc)}
@@ -170,6 +170,8 @@ export default function DocumentDetailPage() {
       />
       <AppTopbar user={user} />
 
+      {/* Scroll containment: page content scrolls below the navbar only. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
       {loading && !doc && (
         <main className="container py-10">
           <Skeleton className="h-48 w-full rounded-xl" />
@@ -402,6 +404,7 @@ export default function DocumentDetailPage() {
           </main>
         </>
       )}
+      </div>
     </div>
   )
 }

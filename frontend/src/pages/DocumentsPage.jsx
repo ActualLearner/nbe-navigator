@@ -478,7 +478,7 @@ export default function DocumentsPage() {
   )
 
   return (
-    <div className="grain min-h-dvh bg-background">
+    <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
       <Seo
         title="NBE Document Index · Birr AI"
         description="Browse and search the public National Bank of Ethiopia document corpus — directives, proclamations, regulations and notices — with direct links to the official source files."
@@ -486,7 +486,10 @@ export default function DocumentsPage() {
       />
       <AppTopbar user={user} />
 
-      <main className="mx-auto max-w-[1180px] px-4 pb-20 pt-8 sm:px-6">
+      {/* Scroll containment: the page scrolls below the navbar only, so the
+          scrollbar never spans the navbar lane and the topbar stays visible. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main className="mx-auto max-w-[1180px] px-4 pb-20 pt-8 sm:px-6">
         {/* Mobile filter trigger */}
         <div className="mb-4 md:hidden">
           <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
@@ -507,7 +510,7 @@ export default function DocumentsPage() {
           {/* direction-rtl flips the scrollbar to the rail's LEFT edge so it
               never crowds the facet counts; inner restores normal direction. */}
           <aside
-            className="sticky top-[76px] hidden max-h-[calc(100dvh-96px)] w-[240px] shrink-0 overflow-y-auto md:block"
+            className="sticky top-0 hidden max-h-full w-[240px] shrink-0 overflow-y-auto md:block"
             style={{ direction: 'rtl' }}
           >
             <div className="pl-3" style={{ direction: 'ltr' }}>
@@ -683,6 +686,7 @@ export default function DocumentsPage() {
           </section>
         </div>
       </main>
+      </div>
     </div>
   )
 }

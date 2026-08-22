@@ -28,7 +28,7 @@ export default function WelcomeScreen({ onSend, user, profileName = '', sending 
   const promptPending = sending || Boolean(pending)
 
   return (
-    <div className="relative mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-7 py-10">
+    <div className="relative mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 py-4">
       <div className="relative text-center">
         <Guilloche className="left-1/2 top-1/2 h-56 w-56 -translate-x-1/2 -translate-y-1/2 opacity-[0.07] dark:opacity-[0.1]" />
         <h1 className="font-display relative text-[26px] sm:text-3xl">
