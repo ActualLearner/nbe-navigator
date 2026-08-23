@@ -1,18 +1,15 @@
-name: Scheduled ETL
+name: ETL (manual)
 
-# D7 (revised 2026-08-21): GitHub Actions is the PRIMARY harvest path — hourly.
-# Heroku Scheduler was dropped: dashboard-only config and one-off dynos bill
-# against a small student credit. Hourly is the highest cadence that stays
-# inside the 2,000 free Actions minutes/month for this private repo
-# (~2 min/run floor from pip install → ~1,450 min/mo).
+# D7 (final, 2026-08-23): harvesting moved to Heroku Scheduler
+# (hourly one-off dyno). This workflow is kept for MANUAL runs only —
+# trigger it from the Actions tab when a backstop harvest is needed.
+# The advisory lock in sync_docs keeps concurrent runs harmless.
 concurrency:
   group: etl
-  cancel-in-progress: false  # advisory lock in sync_docs already serializes; queue instead of kill
+  cancel-in-progress: false
 
 on:
-  schedule:
-    - cron: '23 * * * *'  # hourly at :23 — off-peak offset avoids top-of-hour GitHub load
-  workflow_dispatch:        # allows manual trigger from GitHub UI for testing
+  workflow_dispatch
 
 jobs:
   etl:
