@@ -46,7 +46,8 @@ RETRY_BACKOFF_BASE = 1.0  # seconds
 # sentence summary, head+tail beats map-reduce: NBE documents carry the
 # title/purpose on the cover and the effective date/signature at the end,
 # and it stays a single LLM call.
-MAX_INPUT_TOKENS = 6000
+MAX_INPUT_TOKENS = 4000
+MIN_INPUT_TOKENS = 1000
 HEAD_RATIO = 0.75
 ELISION_MARKER = "\n\n[... middle of document omitted for length ...]\n\n"
 
@@ -99,9 +100,6 @@ async def generate_summary(markdown: str) -> str | None:
     # Cap completion tokens: reasoning models burn their default budget
     # before writing anything, and Groq free-tier TPM counts the whole
     # request (input + completion) — must stay under 8,000 together.
-    # Cap completion tokens: reasoning models burn their default budget
-    # before writing anything, and Groq free-tier TPM counts the whole
-    # request (input + completion) — must stay under 8,000 together.
     llm = ChatGroq(
         model=settings.GROQ_MODEL,
         temperature=0.3,
@@ -112,7 +110,11 @@ async def generate_summary(markdown: str) -> str | None:
     )
     chain = prompt | llm
 
-    # Retry loop with exponential backoff
+    # Retry loop with exponential backoff. A 413 (payload over the free
+    # tier's token ceiling) halves the input instead of consuming an
+    # attempt — the estimate can undershoot real tokenization on
+    # number-heavy financial text.
+    budget = MAX_INPUT_TOKENS
     for attempt in range(MAX_RETRIES):
         try:
             result = await asyncio.to_thread(chain.invoke, {"text": markdown})
@@ -139,6 +141,14 @@ async def generate_summary(markdown: str) -> str | None:
             return _strip_leaked_prefix(summary)
 
         except Exception as exc:
+            if "413" in str(exc) or "Payload Too Large" in str(exc):
+                budget = max(budget // 2, MIN_INPUT_TOKENS)
+                markdown = fit_to_token_budget(markdown, budget)
+                logger.warning(
+                    "Payload over token ceiling — retrying with %d-token input",
+                    budget,
+                )
+                continue
             logger.warning(
                 "Summary generation failed on attempt %d/%d: %s",
                 attempt + 1,
