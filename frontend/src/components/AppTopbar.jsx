@@ -15,6 +15,11 @@ import { useTheme } from './ThemeToggle'
 
 const NAV_ITEMS = [{ to: '/documents', label: 'Documents' }]
 
+const SIGNED_IN_NAV = [
+  { to: '/chat', label: 'Chat' },
+  { to: '/documents', label: 'Documents' },
+]
+
 const PRIMARY_CTA = { to: '/auth', label: 'Get started' }
 
 // DM Mono uppercase destinations with an accent underline on the active route —
@@ -129,8 +134,10 @@ export function AppNav({ user, className }) {
 
   return (
     <div className={cn('flex shrink-0 items-center gap-3', className)}>
+      {/* Signed in: Chat takes the lead slot and Documents follows — the old
+          order. Signed out: Documents alone, with the Get started CTA. */}
       <nav className="hidden items-center gap-5 sm:flex" aria-label="Primary navigation">
-        {NAV_ITEMS.map(({ to, label }) => (
+        {(user ? SIGNED_IN_NAV : NAV_ITEMS).map(({ to, label }) => (
           <NavLink key={to} to={to} className={destClass}>
             {label}
           </NavLink>
@@ -142,9 +149,11 @@ export function AppNav({ user, className }) {
         <span className="inline-block size-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
       ) : (
         <div className="flex items-center gap-1 sm:gap-2">
-          <Button size="sm" tabIndex={loading ? -1 : 0} asChild>
-            <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
-          </Button>
+          {!user && (
+            <Button size="sm" asChild>
+              <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
+            </Button>
+          )}
           <AccountMenu user={user} />
         </div>
       )}
@@ -157,16 +166,18 @@ export function AppNav({ user, className }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            {NAV_ITEMS.map(({ to, label }) => (
+            {(user ? SIGNED_IN_NAV : NAV_ITEMS).map(({ to, label }) => (
               <DropdownMenuItem key={to} asChild>
                 <NavLink to={to} className="cursor-pointer">{label}</NavLink>
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem asChild>
-              <Link to={PRIMARY_CTA.to} className="cursor-pointer font-medium">
-                {PRIMARY_CTA.label}
-              </Link>
-            </DropdownMenuItem>
+            {!user && (
+              <DropdownMenuItem asChild>
+                <Link to={PRIMARY_CTA.to} className="cursor-pointer font-medium">
+                  {PRIMARY_CTA.label}
+                </Link>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
