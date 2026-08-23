@@ -70,20 +70,18 @@ Existing v1 decisions in [decisions.md](decisions.md) still hold unless explicit
 
 **Why:** Retrieval-time source filtering becomes possible (router D24 needs it) at the cost of one SQL migration and one rename, zero embedding calls. `source` (not `source_slug`) — the slug nature is implied by the short identifier.
 
-### D7. ETL orchestration: GitHub Actions → Heroku Scheduler
+### D7. ETL orchestration: Heroku Scheduler (final)
 
-**Decision (revised 2026-08-21, after the EU migration):** Supersedes decisions.md #10 *partially*. The pipeline stays a synchronous management command, now parameterized: `sync_docs --source <slug>|--all --stage harvest|embed|summarize|all`. **GitHub Actions runs `--all` hourly** as the production path (cron at :23; concurrency group + Postgres advisory lock serialize overlapping runs). **Heroku Scheduler was dropped** before ever being configured: its jobs are dashboard-only to manage and one-off dynos bill against a small student credit that also has to cover the web dyno. Hourly is the highest cadence that stays inside this private repo's 2,000 free Actions minutes/month (~2 min/run floor from pip install ≈ 1,450 min/mo); sub-hourly cadence would cost real money for marginal freshness gain.
+**Decision (final, 2026-08-23 — executed):** Supersedes decisions.md #10 *partially*. The pipeline stays a synchronous management command, now parameterized: `sync_docs --source <slug>|--all --stage harvest|embed|summarize|all`. **Heroku Scheduler runs `--all` hourly** as the production path (one-off Basic dyno, ~$2–3/mo within the student credit; dashboard-configured). The GitHub Actions workflow **no longer carries a schedule** — it remains manual-dispatch-only as a free backstop button. An interim revision (GH Actions hourly, 2026-08-21) served during migration and is retired now that Heroku has run stably.
 
 **Alternatives:**
-- *Heroku Scheduler every 10 min (previous decision):* reversed — no API/CLI to manage jobs, plus credit burn.
-- *GH Actions every 10–15 min:* rejected — exceeds free minutes on a private repo.
+- *GH Actions hourly (interim):* worked and stayed inside free minutes (~1,450 min/mo), but carries a 30-minute timeout ceiling and a 2,000 min/month budget that four new connectors will erode.
+- *Heroku Scheduler every 10 min:* unnecessary — runs take ~20 min; the advisory lock would bounce overlaps anyway. Hourly matches reality at minimum cost.
 - *Celery + Redis worker:* rejected (PRD §12) — resident worker doubles cost for zero throughput need.
 
-**Why:** Zero marginal cost, already built, HarvestRun records make every run inspectable regardless of which scheduler fires it. Alerts (D43) hook into each run via Healthchecks.io pings.
+**Why:** One platform for app + scheduler, no minute-budget ceiling or timeout kill, and HarvestRun records make every run inspectable. Alerts (D43) hook into Healthchecks.io pings.
 
-**Original decision (for the record):** Heroku Scheduler every-10-minutes as primary with GH Actions nightly as backstop — never executed; superseded by the revision above at cutover time.
-
-### D8. Per-source rollout order, slugs, and site structures
+### ### D8. Per-source rollout order, slugs, and site structures
 
 **Decision:** Five tickets, strictly ordered:
 1. Framework + NBE-PDF connector migration (behavior-preserving refactor). Slug: `nbe`.

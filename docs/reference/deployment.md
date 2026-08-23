@@ -11,7 +11,7 @@ Vercel (frontend) ──CORS──> Heroku Basic web dyno, region eu (Docker, he
                                 │ session pooler :5432
                                 ▼
                           Supabase Postgres, eu-central-1
-GH Actions hourly (primary harvest path, D7-revised) ── sync_docs --all
+Heroku Scheduler (hourly, one-off dyno) ── sync_docs --all
 ```
 
 - `heroku.yml` builds `backend/Dockerfile` (build context = `backend/`, which the Dockerfile expects).
@@ -63,13 +63,13 @@ curl https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/?deep=1
 
 Expect `{"status": "ok", "database": "ok"}`. Check `heroku releases` shows the release phase task succeeded.
 
-### 5. Harvest scheduling (D7, revised)
+### 5. Harvest scheduling (D7, final)
 
-**GitHub Actions runs the pipeline hourly** (`.github/workflows/etl.yml`, cron at :23). This is the primary path — Heroku Scheduler was dropped because its jobs are dashboard-only to configure and one-off dynos bill against a small student credit. Hourly is the highest cadence that stays inside the 2,000 free Actions minutes/month for this private repo.
+**Heroku Scheduler runs the pipeline hourly** as a one-off Basic dyno: `python src/manage.py sync_docs --all --trigger scheduler` (~$2–3/mo within the student credit). Configured in Dashboard → birr-ai-api-eu → Scheduler — the one piece of Heroku with no CLI/API.
 
-A concurrency group serializes runs; `sync_docs` also takes a Postgres advisory lock and exits fast when nothing is new (D7/D38), so overlapping executions are harmless either way.
+GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl.yml`) as a backstop button; no schedule.
 
-Verify recent runs: repo → Actions → "Scheduled ETL", or Django admin → Harvest Runs (`trigger=scheduler`).
+`sync_docs` takes a Postgres advisory lock and exits fast when nothing is new, so overlapping runs are harmless. Verify recent runs: Django admin → Harvest Runs (`trigger=scheduler`), or `heroku logs --ps scheduler -a birr-ai-api-eu`.
 
 ### 6. Healthchecks.io (job monitoring, D43)
 
