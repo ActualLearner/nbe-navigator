@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, ExternalLink, FileText, Library, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Copy, ExternalLink, FileText, Library, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import BrandMark from './brand/BrandMark'
 import { urlFileName } from '../lib/format'
 
-export default function MessageList({ messages, loading, sending, onDeleteMessage }) {
+export default function MessageList({ messages, loading, sending, onDeleteMessage, onFeedback }) {
   if (loading) {
     return (
       <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -25,14 +25,19 @@ export default function MessageList({ messages, loading, sending, onDeleteMessag
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       {messages.map((message) => (
-        <Message key={message.id} message={message} onDelete={() => onDeleteMessage?.(message)} />
+        <Message
+          key={message.id}
+          message={message}
+          onDelete={() => onDeleteMessage?.(message)}
+          onFeedback={onFeedback}
+        />
       ))}
       {sending && !messages.some((m) => m.streaming) && <ThinkingIndicator />}
     </div>
   )
 }
 
-function Message({ message, onDelete }) {
+function Message({ message, onDelete, onFeedback }) {
   const isHuman = message.role === 'human'
   const [copied, setCopied] = useState(false)
   const documents = (!isHuman && Array.isArray(message.documents) ? message.documents : []).filter((d) => d && d.id)
@@ -40,6 +45,11 @@ function Message({ message, onDelete }) {
   // repeat them in the grounding-sources footer (two species, no overlap).
   const documentUrls = new Set(documents.map((d) => d.source_url).filter(Boolean))
   const urls = (message.source_urls || []).filter((url) => !documentUrls.has(url))
+  const feedbackable = !isHuman && !message.streaming && !message.error
+
+  function rate(value) {
+    onFeedback?.(message, value)
+  }
 
   async function copyMessage() {
     await navigator.clipboard.writeText(message.content || '')
@@ -76,6 +86,25 @@ function Message({ message, onDelete }) {
         {!message.streaming && documents.length > 0 && <MatchedDocuments documents={documents} />}
         {!message.streaming && !isHuman && urls.length > 0 && <SourcesFooter urls={urls} />}
 
+        {feedbackable && (
+          <div className="flex items-center gap-1" role="group" aria-label="Rate this answer">
+            <FeedbackButton
+              active={message.feedback === 'up'}
+              label="Good answer"
+              onClick={() => rate('up')}
+            >
+              <ThumbsUp className="h-3.5 w-3.5" />
+            </FeedbackButton>
+            <FeedbackButton
+              active={message.feedback === 'down'}
+              label="Bad answer"
+              onClick={() => rate('down')}
+            >
+              <ThumbsDown className="h-3.5 w-3.5" />
+            </FeedbackButton>
+          </div>
+        )}
+
         {/* Always in the layout (invisible until hover / while streaming) so the
             row appearing never pushes the conversation down. */}
         <div
@@ -107,6 +136,26 @@ function Message({ message, onDelete }) {
         </div>
       </div>
     </div>
+  )
+}
+
+// Subtle 👍/👎 toggle: muted until hovered, primary once selected. Clicking
+// the active value clears it (the API treats null as "no feedback").
+function FeedbackButton({ active, label, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      className={cn(
+        'grid h-6 w-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary',
+        active && 'text-primary'
+      )}
+    >
+      {children}
+    </button>
   )
 }
 

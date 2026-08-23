@@ -10,10 +10,12 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
 
 from .models import ChatMessage, ChatSession
 from .serializers import (
     ChatMessageInputSerializer,
+    MessageFeedbackInputSerializer,
     MessageSerializer,
     SessionDetailSerializer,
     SessionSerializer,
@@ -98,6 +100,42 @@ class MessageViewSet(
     def get_queryset(self):
         session = self._get_session()
         return ChatMessage.objects.filter(session=session).order_by("created_at")
+
+
+# ── Feedback endpoint ─────────────────────────────────────────────────────────
+
+
+class MessageFeedbackView(APIView):
+    """POST /api/sessions/<session_id>/messages/<pk>/feedback/
+
+    Stores (or clears) the 👍/👎 rating on a message. Authorization is
+    ownership-only: any message in a session owned by request.user accepts
+    feedback, regardless of role — simplest contract, no role special-casing.
+    """
+
+    def post(self, request, session_id, pk):
+        try:
+            session = ChatSession.objects.get(pk=session_id, user=request.user)
+        except ChatSession.DoesNotExist:
+            # 404 whether it doesn't exist or belongs to someone else — do not
+            # leak existence.
+            raise NotFound()
+
+        try:
+            message = ChatMessage.objects.get(pk=pk, session=session)
+        except ChatMessage.DoesNotExist:
+            raise NotFound()
+
+        input_serializer = MessageFeedbackInputSerializer(data=request.data)
+        if not input_serializer.is_valid():
+            return Response(
+                {"detail": input_serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        message.feedback = input_serializer.validated_data["feedback"]
+        message.save(update_fields=["feedback"])
+        return Response({"id": message.id, "feedback": message.feedback})
 
 
 # ── Chat endpoint ─────────────────────────────────────────────────────────────

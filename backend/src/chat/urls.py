@@ -22,5 +22,10 @@ urlpatterns = [
         views.MessageViewSet.as_view({"delete": "destroy"}),
         name="session-messages-detail",
     ),
+    path(
+        "sessions/<uuid:session_id>/messages/<int:pk>/feedback/",
+        views.MessageFeedbackView.as_view(),
+        name="session-message-feedback",
+    ),
     path("", include(router.urls)),
 ]
