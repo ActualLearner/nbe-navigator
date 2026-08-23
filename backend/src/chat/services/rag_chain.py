@@ -103,11 +103,15 @@ class RagChatBot:
     @classmethod
     async def create(
         cls,
-        model_name: str = "llama-3.3-70b-versatile",
+        model_name: str | None = None,
         temperature: float = 0.2,
     ) -> "RagChatBot":
         """Async factory — the only correct way to instantiate RagChatBot."""
         vector_store = await get_vector_store()
+        if model_name is None:
+            from django.conf import settings
+
+            model_name = settings.GROQ_MODEL
         llm = ChatGroq(model=model_name, temperature=temperature)
         return cls(vector_store, llm)
 

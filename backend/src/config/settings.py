@@ -66,6 +66,8 @@ VECTOR_ADAPTER = os.environ.get("VECTOR_ADAPTER", "production")
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+# Groq deprecates models periodically — never hardcode the id at call sites.
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
