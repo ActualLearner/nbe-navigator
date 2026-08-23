@@ -32,6 +32,26 @@ NBE_PDF_SEEDS: tuple[PdfSeed, ...] = (
 )
 
 
+# Category vocabulary owned by this source (#95): each entry is the exact
+# Document.category string retrieval filters on, plus alias phrases the
+# naive stem match can't reach ("quarterly reports" → Quarterly Bulletin).
+# Declared here next to the seeds — single source of truth per connector —
+# and synced into the Source row at seed time.
+NBE_CATEGORY_VOCAB: tuple[dict, ...] = (
+    {"name": "Proclamation", "aliases": []},
+    {"name": "Regulation", "aliases": []},
+    {"name": "Directives", "aliases": []},
+    {"name": "Guidelines", "aliases": []},
+    {"name": "Public Notice", "aliases": []},
+    {"name": "Forms", "aliases": []},
+    {"name": "Announcements", "aliases": []},
+    {"name": "Quarterly Bulletin", "aliases": ["quarterly report"]},
+    {"name": "Annual Report", "aliases": ["annual summary", "annual summaries"]},
+    {"name": "Birritu Magazine", "aliases": []},
+    {"name": "Financial Stability Report", "aliases": ["financial stability"]},
+)
+
+
 class NbePdfConnector(WordPressConnector):
     slug: ClassVar[str] = "nbe"
     seeds: ClassVar[tuple[PdfSeed, ...]] = NBE_PDF_SEEDS

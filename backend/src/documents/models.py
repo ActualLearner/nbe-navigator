@@ -9,6 +9,11 @@ class Source(models.Model):
     institution = models.CharField(max_length=255)
     homepage_url = models.URLField(max_length=1000)
     active = models.BooleanField(default=True)
+    # Category vocabulary this source's connector declares (#95): a list of
+    # {"name": str, "aliases": [str, ...]} entries. Names are the exact
+    # Document.category strings retrieval filters on; aliases are synonym
+    # phrases chat's question signals must also recognize.
+    category_vocab = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

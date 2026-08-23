@@ -2,12 +2,17 @@
 
 from chat.services.question_signals import build_plan
 from django.test import TestCase
+from documents.models import Source
+from documents.tests import factories
 
 from .helpers import TODAY as _TODAY
 
 
 class PlanIntentTests(TestCase):
     """Each intent class from the 50-question catalogue, question → plan."""
+
+    def setUp(self):
+        factories.seed_sources()
 
     def test_count_question(self):
         plan = build_plan("How many documents do you have?", today=_TODAY)
@@ -58,6 +63,9 @@ class PlanIntentTests(TestCase):
 
 
 class PlanStructuredFieldsTests(TestCase):
+    def setUp(self):
+        factories.seed_sources()
+
     def test_date_window_and_categories_detected_once(self):
         plan = build_plan(
             "How many quarterly reports were released last month?", today=_TODAY
@@ -117,3 +125,56 @@ class ScopedPlanTests(TestCase):
             "Summarize this document", today=_TODAY, explicit_document_ids=[7, 9]
         )
         self.assertEqual(plan.explicit_document_ids, (7, 9))
+
+
+class SourceVocabRecognitionTests(TestCase):
+    """Category recognition reads active Sources' category_vocab (#95)."""
+
+    def setUp(self):
+        factories.seed_sources()
+
+    def test_alias_matching(self):
+        plan = build_plan("How many quarterly reports were released?", today=_TODAY)
+        self.assertEqual(plan.categories, ("Quarterly Bulletin",))
+
+    def test_pluralized_alias_matches_singular_form(self):
+        plan = build_plan("Do you have any annual summary documents?", today=_TODAY)
+        self.assertIn("Annual Report", plan.categories)
+
+    def test_name_matching_with_pluralization(self):
+        plan = build_plan("Which directives were published last month?", today=_TODAY)
+        self.assertEqual(plan.categories, ("Directives",))
+
+    def test_multi_source_vocab_aggregation(self):
+        Source.objects.create(
+            slug="fakegov",
+            name="Fake Government Body",
+            institution="Fake Government Body",
+            homepage_url="https://fake.gov.et/",
+            category_vocab=[{"name": "Circular", "aliases": ["circulars"]}],
+        )
+        second_source = build_plan("List all circulars about tax filing", today=_TODAY)
+        self.assertIn("Circular", second_source.categories)
+        nbe_still_recognized = build_plan(
+            "How many directives are in the collection?", today=_TODAY
+        )
+        self.assertIn("Directives", nbe_still_recognized.categories)
+
+    def test_unknown_category_question_produces_no_category_filter(self):
+        plan = build_plan(
+            "What are the minimum capital requirements for payment issuers?",
+            today=_TODAY,
+        )
+        self.assertEqual(plan.categories, ())
+
+    def test_inactive_source_vocabulary_is_not_recognized(self):
+        Source.objects.create(
+            slug="sleepy",
+            name="Sleepy Source",
+            institution="Sleepy Source",
+            homepage_url="https://sleepy.gov.et/",
+            active=False,
+            category_vocab=[{"name": "Ghost Papers", "aliases": []}],
+        )
+        plan = build_plan("How many ghost papers exist?", today=_TODAY)
+        self.assertNotIn("Ghost Papers", plan.categories)

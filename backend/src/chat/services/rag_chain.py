@@ -254,7 +254,11 @@ class RagChatBot:
         The plan is built here exactly once — with the explicit ids folded in —
         and returned so callers never recompute it with divergent inputs.
         """
-        plan = build_plan(question, explicit_document_ids=explicit_document_ids)
+        # Category recognition now reads Source rows (#95), so the plan
+        # build is a DB-touching sync call and must leave the event loop.
+        plan = await sync_to_async(build_plan)(
+            question, explicit_document_ids=explicit_document_ids
+        )
 
         structured: StructuredContext | None = None
         if plan.has_structured_intent or plan.explicit_document_ids:
