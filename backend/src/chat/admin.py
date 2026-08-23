@@ -1,7 +1,8 @@
+import math
+import statistics
 from datetime import timedelta
 
 from django.contrib import admin
-from django.db import connection
 from django.db.models import Count
 from django.db.models.functions import TruncDate
 from django.template.response import TemplateResponse
@@ -13,22 +14,21 @@ from .models import ChatMessage, ChatSession
 USAGE_OVERVIEW_DAYS = 14
 
 
-def _percentiles(table: str, column: str) -> tuple:
-    """Return (median, p90) of non-NULL values, or (None, None) if empty.
+def _percentiles(values: list) -> tuple:
+    """Return (median, p90) of non-NULL duration values, or (None, None).
 
-    Django 6 dropped contrib.postgres percentile aggregates, so use
-    PERCENTILE_CONT directly.
+    Computed in Python rather than SQL so the view runs on every backend
+    (SQLite in CI, Postgres in production). Median is statistics.median.
+    p90 uses the nearest-rank definition — sorted index ceil(0.9 * n) - 1 —
+    which is trivially portable across backends and never invents a value
+    that wasn't actually measured (unlike interpolated percentiles).
     """
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"""
-            SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY {column}),
-                   PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY {column})
-            FROM {table}
-            WHERE {column} IS NOT NULL
-            """
-        )  # noqa: S608 — table/column are hardcoded model metadata.
-        return cursor.fetchone()
+    if not values:
+        return None, None
+    ordered = sorted(values)
+    median = statistics.median(ordered)
+    rank = max(math.ceil(len(ordered) * 0.9) - 1, 0)
+    return median, ordered[rank]
 
 
 def _format_ms(ms) -> str:
@@ -119,7 +119,13 @@ class ChatSessionAdmin(admin.ModelAdmin):
         ai_total = ai_messages.count()
         cited_total = ai_messages.exclude(source_urls=[]).count()
 
-        median, p90 = _percentiles(ChatMessage._meta.db_table, "duration_ms")
+        median, p90 = _percentiles(
+            list(
+                ChatMessage.objects.exclude(duration_ms=None).values_list(
+                    "duration_ms", flat=True
+                )
+            )
+        )
 
         return {
             "days": days,
