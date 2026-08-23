@@ -107,3 +107,47 @@ class LeakedPrefixTests(SimpleTestCase):
             _strip_leaked_prefix("This document outlines capital requirements."),
             "This document outlines capital requirements.",
         )
+
+
+class PayloadShrinkTests(SimpleTestCase):
+    """Groq's free tier rejects requests over its token ceiling with a 413.
+    The chars/4 estimate can undershoot real tokenization on number-heavy
+    text, so the summarizer must shrink the input and retry instead of
+    burning all attempts."""
+
+    def _run(self, invoke_fn):
+        import asyncio
+
+        from documents.services import summarizer
+        from langchain_core.runnables import RunnableLambda
+
+        long_markdown = "# Report\n\n" + ("Numbers 12345 67890.\n\n" * 3000)
+        with patch.object(
+            summarizer, "ChatGroq", lambda **kw: RunnableLambda(invoke_fn)
+        ):
+            return asyncio.run(summarizer.generate_summary(long_markdown))
+
+    def test_shrinks_input_on_413_and_succeeds(self):
+        calls = []
+
+        def invoke_fn(prompt_value):
+            calls.append(len(prompt_value.to_string()))
+            if len(calls) == 1:
+                err = Exception("Error code: 413 - Payload Too Large")
+                err.status_code = 413
+                raise err
+            return type("R", (), {"content": "Short summary."})()
+
+        summary = self._run(invoke_fn)
+        self.assertEqual(summary, "Short summary.")
+        self.assertEqual(len(calls), 2)
+        self.assertLess(calls[1], calls[0])
+
+    def test_gives_up_after_floor(self):
+        def always_413(prompt_value):
+            err = Exception("Error code: 413 - Payload Too Large")
+            err.status_code = 413
+            raise err
+
+        summary = self._run(always_413)
+        self.assertIsNone(summary)

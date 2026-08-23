@@ -118,7 +118,7 @@ class RagChatBot:
             model=model_name,
             temperature=temperature,
             max_tokens=2048,
-            model_kwargs={"reasoning_effort": "low"},
+            reasoning_effort="low",
         )
         return cls(vector_store, llm)
 
