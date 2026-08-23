@@ -17,6 +17,7 @@ from documents.models import Document
 from documents.services.embedder import embed_document
 from documents.services.errors import DailyQuotaError
 from documents.services.extractor import extract_pdf_to_text
+from documents.services.html_harvester import harvest_html_page
 from documents.services.pdf_harvester import (
     HarvestSummary,
     PendingItem,
@@ -74,6 +75,7 @@ def harvest_source(connector: Connector) -> HarvestSummary:
     source = connector.source
 
     pending: list[PendingItem] = []
+    pending_html: list[PendingItem] = []
     seen_urls: set[str] = set()
     for item in connector.discover():
         # A document can surface on several seed categories or detail pages;
@@ -88,6 +90,12 @@ def harvest_source(connector: Connector) -> HarvestSummary:
         if created:
             summary.documents_created += 1
 
+        if item.doc_kind == Document.DocKind.HTML_PAGE:
+            # HTML pages are hash-checked on every run (D3): they change in
+            # place, so the PDF "already extracted" skip must not apply.
+            pending_html.append(PendingItem(document=document, item=item))
+            continue
+
         # extracted_markdown semantics: NULL = never extracted, "" = extraction
         # attempted but the PDF has no text layer (scanned). Both embedded and
         # already-attempted documents are skipped so scanned PDFs aren't
@@ -97,6 +105,20 @@ def harvest_source(connector: Connector) -> HarvestSummary:
             continue
 
         pending.append(PendingItem(document=document, item=item))
+
+    for item in pending_html:
+        document = item.document
+        status, error = harvest_html_page(document, session=http)
+        if status == "updated":
+            summary.extracted += 1
+            logger.info("Harvested HTML page %s", document.source_url)
+        elif status == "unchanged":
+            summary.duplicates_skipped += 1
+            logger.info(
+                "HTML page unchanged, skipping re-embed: %s", document.source_url
+            )
+        else:
+            summary.errors.append(error)
 
     summary.pages_visited = connector.pages_visited
     summary.errors.extend(connector.errors)

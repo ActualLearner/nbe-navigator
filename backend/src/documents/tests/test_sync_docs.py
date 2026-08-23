@@ -56,7 +56,8 @@ class SyncDocsSelectionTests(TestCase):
         ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
             call_command("sync_docs", "--source", "nbe", "--stage", "harvest")
 
-        self.assertEqual(mock_harvest.call_count, 1)
+        # nbe registers two connectors (PDF listings + HTML pages, #70).
+        self.assertEqual(mock_harvest.call_count, 2)
         mock_embed.assert_not_called()
         mock_summarize.assert_not_called()
 
@@ -76,7 +77,9 @@ class SyncDocsSelectionTests(TestCase):
         ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
             call_command("sync_docs", "--source", "nbe")
 
-        self.assertEqual(mock_harvest.call_count, 1)
+        # Both nbe connectors (PDF + HTML pages) harvest; embed/summarize
+        # still run once per source.
+        self.assertEqual(mock_harvest.call_count, 2)
         self.assertEqual(mock_embed.call_count, 1)
         self.assertEqual(mock_summarize.call_count, 1)
 
@@ -88,7 +91,7 @@ class SyncDocsAllTests(TestCase):
 
     def test_all_runs_connectors_concurrently(self):
         """--all harvests every active, registered source through a pool."""
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": _EsxConnector}), patch(
+        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
             HARVEST, return_value=HarvestSummary(pages_visited=1)
         ) as mock_harvest, patch(EMBED, return_value=(0, 0)), patch(
             SUMMARIZE, return_value=(0, 0)
@@ -108,7 +111,7 @@ class SyncDocsAllTests(TestCase):
                 raise RuntimeError("nbe exploded")
             return HarvestSummary(pages_visited=2, documents_created=1)
 
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": _EsxConnector}), patch(
+        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
             HARVEST, side_effect=fake_harvest
         ), patch(EMBED, return_value=(0, 0)), patch(SUMMARIZE, return_value=(0, 0)):
             call_command("sync_docs", "--all")

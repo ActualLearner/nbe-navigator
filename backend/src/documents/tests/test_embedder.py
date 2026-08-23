@@ -93,3 +93,28 @@ class EmbedderMetadataTests(TestCase):
         self.assertEqual(meta["doc_kind"], "file")
         self.assertEqual(meta["source_file"], "directive.pdf")
         self.assertEqual(meta["source_url"], doc.source_url)
+
+    def test_html_page_chunks_carry_html_page_kind_and_page_url(self):
+        """#70: HTML page chunks embed like any other — D6 metadata keys flow
+        from the embedder with doc_kind=html_page and the page URL, which is
+        what chat citations use."""
+        from unittest.mock import AsyncMock
+
+        doc = create_document(
+            filename="our-history",
+            title="History of the NBE",
+            source_url="https://nbe.gov.et/about-us/our-history/",
+            doc_kind="html_page",
+        )
+        adapter = AsyncMock()
+        async_to_sync(embed_document)(
+            doc,
+            "# History\n\nModern banking in Ethiopia began in 1906." * 5,
+            adapter=adapter,
+        )
+
+        (chunks,), _ = adapter.aadd_documents.call_args
+        meta = chunks[0].metadata
+        self.assertEqual(meta["source"], "nbe")
+        self.assertEqual(meta["doc_kind"], "html_page")
+        self.assertEqual(meta["source_url"], "https://nbe.gov.et/about-us/our-history/")

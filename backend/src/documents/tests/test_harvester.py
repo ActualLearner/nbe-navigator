@@ -162,9 +162,10 @@ class ConnectorRegistryTests(TestCase):
     def test_active_connectors_skips_sources_without_connectors(self):
         from documents.connectors import active_connectors
 
-        # All four sources are seeded active; only nbe has a connector in M1.
+        # All four sources are seeded active; only nbe has connectors in M1,
+        # and nbe now registers two (PDF listings + HTML pages, #70).
         connectors = active_connectors()
-        self.assertEqual([c.slug for c in connectors], ["nbe"])
+        self.assertEqual([c.slug for c in connectors], ["nbe", "nbe"])
 
 
 class NbePdfConnectorTests(TestCase):

@@ -10,34 +10,49 @@ ran (D1, D8).
 from __future__ import annotations
 
 from documents.connectors.base import Connector, DiscoveredItem, WordPressConnector
-from documents.connectors.nbe import NbePdfConnector
+from documents.connectors.nbe import NbeHtmlPagesConnector, NbePdfConnector
 
 __all__ = [
     "CONNECTOR_REGISTRY",
     "Connector",
     "DiscoveredItem",
+    "NbeHtmlPagesConnector",
     "NbePdfConnector",
     "WordPressConnector",
     "active_connectors",
     "get_connector",
+    "get_connectors",
 ]
 
-CONNECTOR_REGISTRY: dict[str, type[Connector]] = {
-    NbePdfConnector.slug: NbePdfConnector,
+# One source may run several connectors under one slug (D8): NBE's PDF
+# listing connector plus its informational HTML pages connector (#70). The
+# first class is the primary; ``get_connector`` keeps returning it so
+# single-connector callers are unaffected.
+CONNECTOR_REGISTRY: dict[str, tuple[type[Connector], ...]] = {
+    NbePdfConnector.slug: (NbePdfConnector, NbeHtmlPagesConnector),
 }
 
 
 def get_connector(slug: str, **kwargs) -> Connector:
-    """Instantiate the connector registered for ``slug``.
+    """Instantiate the primary connector registered for ``slug``.
 
     Raises ``ValueError`` for slugs with no registered connector (e.g. an
     active Source row whose connector ticket has not landed yet).
     """
     try:
-        connector_class = CONNECTOR_REGISTRY[slug]
+        connector_classes = CONNECTOR_REGISTRY[slug]
     except KeyError:
         raise ValueError(f"No connector registered for source slug {slug!r}.") from None
-    return connector_class(**kwargs)
+    return connector_classes[0](**kwargs)
+
+
+def get_connectors(slug: str, **kwargs) -> list[Connector]:
+    """Every connector registered for ``slug``, in registry order."""
+    try:
+        connector_classes = CONNECTOR_REGISTRY[slug]
+    except KeyError:
+        raise ValueError(f"No connector registered for source slug {slug!r}.") from None
+    return [connector_class(**kwargs) for connector_class in connector_classes]
 
 
 def active_connectors(**kwargs) -> list[Connector]:
@@ -45,15 +60,19 @@ def active_connectors(**kwargs) -> list[Connector]:
 
     Used by ``sync_docs --all``: iterating the registry (not the Source
     table) means an active Source without a connector yet — esx/ecma/mor
-    in M1 — is simply skipped instead of erroring.
+    in M1 — is simply skipped instead of erroring. Sources with several
+    connectors yield all of them (#70).
     """
     from documents.models import Source
 
     active_slugs = set(
         Source.objects.filter(active=True).values_list("slug", flat=True)
     )
-    return [
-        connector_class(**kwargs)
-        for slug, connector_class in CONNECTOR_REGISTRY.items()
-        if slug in active_slugs
-    ]
+    connectors: list[Connector] = []
+    for slug, connector_classes in CONNECTOR_REGISTRY.items():
+        if slug not in active_slugs:
+            continue
+        connectors.extend(
+            connector_class(**kwargs) for connector_class in connector_classes
+        )
+    return connectors

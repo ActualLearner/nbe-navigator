@@ -149,6 +149,118 @@ class HarvestSourceTests(TestCase):
         self.assertEqual(nbe.documents.count(), 3)
 
 
+class HtmlPageHarvestTests(TestCase):
+    """HTML pages flow through harvest_source with hash short-circuit (#70)."""
+
+    PAGE_URL = "https://nbe.gov.et/about-us/our-history/"
+    PAGE_HTML = (
+        "<html><body><main><h1>History</h1><p>Modern banking in Ethiopia was "
+        "first introduced in 1906 when the Bank of Abyssinia opened its doors "
+        "in Addis Ababa, and the State Bank of Ethiopia followed decades later "
+        "before the National Bank of Ethiopia was established in 1963.</p>"
+        "</main></body></html>"
+    )
+
+    def _html_item(self) -> DiscoveredItem:
+        return DiscoveredItem(
+            source_url=self.PAGE_URL,
+            title="History",
+            category="About",
+            source_page=self.PAGE_URL,
+            upload_year=None,
+            upload_month=None,
+            doc_kind="html_page",
+        )
+
+    class _HtmlSession:
+        def __init__(self, pages):
+            self.pages = pages
+
+        def get(self, url, timeout=None, **kwargs):
+            class _Resp:
+                text = self.pages[url]
+
+                def raise_for_status(self):
+                    return None
+
+            return _Resp()
+
+    @patch("documents.services.etl.build_requests_session")
+    def test_harvest_source_registers_and_extracts_html_page(self, mock_build_session):
+        mock_build_session.return_value = self._HtmlSession(
+            {self.PAGE_URL: self.PAGE_HTML}
+        )
+        nbe = source("nbe")
+
+        summary = etl.harvest_source(_DiscoveringConnector([self._html_item()]))
+
+        self.assertEqual(summary.pdf_links_found, 1)
+        self.assertEqual(summary.documents_created, 1)
+        self.assertEqual(summary.extracted, 1)
+        document = nbe.documents.get(source_url=self.PAGE_URL)
+        self.assertEqual(document.doc_kind, "html_page")
+        self.assertIn("Bank of Abyssinia", document.extracted_markdown)
+        self.assertIsNotNone(document.content_hash)
+
+    @patch("documents.services.etl.build_requests_session")
+    def test_unchanged_html_page_short_circuits(self, mock_build_session):
+        session = self._HtmlSession({self.PAGE_URL: self.PAGE_HTML})
+        mock_build_session.return_value = session
+        source("nbe")
+
+        etl.harvest_source(_DiscoveringConnector([self._html_item()]))
+        doc = source("nbe").documents.get(source_url=self.PAGE_URL)
+        doc.embedded = True
+        doc.save(update_fields=["embedded"])
+
+        summary = etl.harvest_source(_DiscoveringConnector([self._html_item()]))
+
+        self.assertEqual(summary.extracted, 0)
+        self.assertEqual(summary.duplicates_skipped, 1)
+        doc.refresh_from_db()
+        # Hash short-circuit: no re-embed queued.
+        self.assertTrue(doc.embedded)
+
+    @patch("documents.services.etl.build_requests_session")
+    def test_changed_html_page_is_reextracted(self, mock_build_session):
+        session = self._HtmlSession({self.PAGE_URL: self.PAGE_HTML})
+        mock_build_session.return_value = session
+        source("nbe")
+
+        etl.harvest_source(_DiscoveringConnector([self._html_item()]))
+        old_hash = source("nbe").documents.get(source_url=self.PAGE_URL).content_hash
+
+        revised = self.PAGE_HTML.replace("established in 1963", "founded in 1963")
+        mock_build_session.return_value = self._HtmlSession({self.PAGE_URL: revised})
+        summary = etl.harvest_source(_DiscoveringConnector([self._html_item()]))
+
+        self.assertEqual(summary.extracted, 1)
+        doc = source("nbe").documents.get(source_url=self.PAGE_URL)
+        self.assertNotEqual(doc.content_hash, old_hash)
+        self.assertIn("founded in 1963", doc.extracted_markdown)
+        # Re-embedded on the next embed pass.
+        self.assertFalse(doc.embedded)
+
+    @patch("documents.services.etl.build_requests_session")
+    def test_broken_html_page_records_error_without_aborting(self, mock_build_session):
+        import requests as requests_lib
+
+        class _BrokenSession:
+            def get(self, url, timeout=None, **kwargs):
+                raise requests_lib.RequestException("boom")
+
+        mock_build_session.return_value = _BrokenSession()
+        nbe = source("nbe")
+
+        summary = etl.harvest_source(_DiscoveringConnector([self._html_item()]))
+
+        self.assertEqual(summary.extracted, 0)
+        self.assertEqual(len(summary.errors), 1)
+        self.assertIn("boom", summary.errors[0])
+        # Registration still happened; extraction retries next run.
+        self.assertEqual(nbe.documents.count(), 1)
+
+
 class EmbedPendingDocumentsTests(TestCase):
     @patch("documents.services.etl.embed_document")
     def test_embed_pending_documents_can_scope_to_one_source(self, mock_embed_document):

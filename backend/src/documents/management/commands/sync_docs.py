@@ -64,7 +64,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        from documents.connectors import active_connectors, get_connector
+        from documents.connectors import active_connectors, get_connectors
         from documents.models import HarvestRun
 
         stage = options["stage"]
@@ -76,16 +76,19 @@ class Command(BaseCommand):
             slugs = [s.strip() for s in options["source"].split(",") if s.strip()]
             if not slugs:
                 raise CommandError("--source requires at least one slug.")
-            connectors = [get_connector(slug) for slug in slugs]
+            connectors = [
+                connector for slug in slugs for connector in get_connectors(slug)
+            ]
         else:
             raise CommandError("Provide --source <slug>[,slug] or --all.")
 
-        runs = {
-            connector.slug: HarvestRun.objects.create(
-                source=connector.source, trigger=trigger
-            )
-            for connector in connectors
-        }
+        # One run per source even when a source registers several connectors.
+        runs: dict[str, HarvestRun] = {}
+        for connector in connectors:
+            if connector.slug not in runs:
+                runs[connector.slug] = HarvestRun.objects.create(
+                    source=connector.source, trigger=trigger
+                )
 
         try:
             if stage in ("harvest", "all"):
@@ -149,11 +152,15 @@ class Command(BaseCommand):
             self.stdout.write(f"  FAILED: {connector.slug} (see logs)")
             return
 
-        run.discovered = summary.pdf_links_found
-        run.new_documents = summary.documents_created
-        run.extracted = summary.extracted
+        # A source can register several connectors (#70); they share one
+        # HarvestRun row keyed by slug, so accumulate instead of overwrite.
+        run.discovered += summary.pdf_links_found
+        run.new_documents += summary.documents_created
+        run.extracted += summary.extracted
         run.failed += len(summary.errors)
-        run.errors = _truncate_errors("\n".join(summary.errors))
+        run.errors = _truncate_errors(
+            "\n".join(part for part in [run.errors, *summary.errors] if part)
+        )
         run.save(
             update_fields=[
                 "discovered",
