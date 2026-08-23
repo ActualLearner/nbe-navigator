@@ -60,14 +60,42 @@ class ChatMessageInputSerializer(serializers.Serializer):
         return list(dict.fromkeys(value))
 
 
+# ── Feedback (write path) ─────────────────────────────────────────────────────
+
+
+class MessageFeedbackInputSerializer(serializers.Serializer):
+    """Validates a 👍/👎 rating. null clears previously stored feedback."""
+
+    feedback = serializers.ChoiceField(
+        choices=ChatMessage.Feedback.choices,
+        allow_null=True,
+        required=True,
+    )
+
+
 # ── Read serializers (response path) ─────────────────────────────────────────
 
 
 class MessageSerializer(serializers.ModelSerializer):
     class Meta:
         model = ChatMessage
-        fields = ["id", "session", "role", "content", "source_urls", "created_at"]
-        read_only_fields = ["id", "session", "role", "source_urls", "created_at"]
+        fields = [
+            "id",
+            "session",
+            "role",
+            "content",
+            "source_urls",
+            "feedback",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "session",
+            "role",
+            "source_urls",
+            "feedback",
+            "created_at",
+        ]
 
 
 class SessionSerializer(serializers.ModelSerializer):

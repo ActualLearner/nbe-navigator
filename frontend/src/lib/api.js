@@ -223,6 +223,12 @@ export const api = {
       }),
     delete: (sessionId, messageId) =>
       request(`/api/sessions/${sessionId}/messages/${messageId}/`, { method: 'DELETE' }),
+    // value is 'up', 'down', or null (null clears stored feedback).
+    feedback: (sessionId, messageId, value) =>
+      request(`/api/sessions/${sessionId}/messages/${messageId}/feedback/`, {
+        method: 'POST',
+        body: JSON.stringify({ feedback: value }),
+      }),
   },
   account: {
     get: () => request('/api/account/'),

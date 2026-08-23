@@ -1,0 +1,53 @@
+{% extends "admin/base_site.html" %}
+
+{% block title %}Usage overview | {{ site_title }}{% endblock %}
+
+{% block content %}
+  <h2>All-time totals</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Total sessions</th>
+        <th>Total messages</th>
+        <th>Feedback 👍</th>
+        <th>Feedback 👎</th>
+        <th>% answered with citations</th>
+        <th>Median answer duration</th>
+        <th>p90 answer duration</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{{ total_sessions }} sessions</td>
+        <td>{{ total_messages }} messages</td>
+        <td>{{ feedback_up }}</td>
+        <td>{{ feedback_down }}</td>
+        <td>{% if citation_percent is not None %}{{ citation_percent }}%{% else %}—{% endif %}</td>
+        <td>{{ median_duration_display }}</td>
+        <td>{{ p90_duration_display }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Last {{ days|length }} days</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Day</th>
+        <th>Messages</th>
+        <th>Active users</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in days %}
+        <tr>
+          <td>{{ row.day }}</td>
+          <td>{{ row.message_count }}</td>
+          <td>{{ row.user_count }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <p><a href="{% url 'admin:chat_chatsession_changelist' %}">Back to sessions</a></p>
+{% endblock %}

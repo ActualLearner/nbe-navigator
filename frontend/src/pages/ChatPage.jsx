@@ -245,6 +245,22 @@ export default function ChatPage() {
     setMessages(prev => prev.filter(item => item.id !== message.id))
   }
 
+  // Optimistic 👍/👎; clicking the active value clears it. Rolled back if the
+  // server rejects the update. Only persisted messages (numeric ids) are
+  // rateable — tmp/stream/err ids don't exist on the backend yet.
+  async function rateMessage(message, value) {
+    if (!activeId || typeof message.id !== 'number') return
+    const next = message.feedback === value ? null : value
+    const previous = message.feedback
+    setMessages(prev => prev.map(item => item.id === message.id ? { ...item, feedback: next } : item))
+    try {
+      await api.messages.feedback(activeId, message.id, next)
+    } catch (error) {
+      console.error(error)
+      setMessages(prev => prev.map(item => item.id === message.id ? { ...item, feedback: previous } : item))
+    }
+  }
+
   async function sendMessage(content) {
     const trimmed = String(content || '').trim()
     if (!trimmed || sendingRef.current) return
@@ -373,7 +389,7 @@ export default function ChatPage() {
               {!activeId && messages.length === 0 ? (
                 <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} sending={sending} />
               ) : (
-                <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} />
+                <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} onFeedback={rateMessage} />
               )}
               <div ref={bottomRef} />
             </div>
