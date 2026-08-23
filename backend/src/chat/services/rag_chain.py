@@ -112,7 +112,14 @@ class RagChatBot:
             from django.conf import settings
 
             model_name = settings.GROQ_MODEL
-        llm = ChatGroq(model=model_name, temperature=temperature, max_tokens=2048)
+        # Cap completion tokens (Groq free-tier TPM counts input + output)
+        # and keep the reasoning model from burning budget before answering.
+        llm = ChatGroq(
+            model=model_name,
+            temperature=temperature,
+            max_tokens=2048,
+            model_kwargs={"reasoning_effort": "low"},
+        )
         return cls(vector_store, llm)
 
     # ── Retrieval helpers ─────────────────────────────────────────────────────
