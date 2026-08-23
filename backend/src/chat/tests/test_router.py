@@ -1,8 +1,9 @@
-import unittest
 from datetime import date
 
 from chat.acceptance.questions import CATALOGUE
 from chat.services.question_signals import build_plan
+from django.test import TestCase
+from documents.tests import factories
 
 # Map a catalogue output_type to the plan.intent(s) that satisfy it. "scoped"
 # follow-ups may legitimately resolve to either a targeted fact or a summary.
@@ -17,12 +18,18 @@ _OUTPUT_TYPE_TO_INTENTS = {
 }
 
 
-class RouterCoverageTests(unittest.TestCase):
+class RouterCoverageTests(TestCase):
     """Enforce the 50-question acceptance catalogue as a real regression gate.
 
     Previously this test only *printed* failures, so any routing regression
     shipped green. It now asserts, failing CI with a per-question diff.
+
+    Category recognition is Source-owned (#95), so the Sources must be
+    seeded before the plan builder runs.
     """
+
+    def setUp(self):
+        factories.seed_sources()
 
     def test_router_coverage(self):
         failures = []

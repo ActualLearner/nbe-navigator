@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from documents.connectors.nbe import NBE_PDF_SEEDS
+from documents.services.vocabulary import active_category_vocab
 
 _COUNT_RE = re.compile(
     r"\bhow many\b|\bnumber of\b|\bcount of\b|\bhow much\b|\bhow large\b", re.I
@@ -58,11 +58,33 @@ _SCOPE_RE = re.compile(
     re.I,
 )
 
-_CATEGORY_ALIASES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Quarterly Bulletin", re.compile(r"\bquarterly (reports?|bulletins?)\b", re.I)),
-    ("Annual Report", re.compile(r"\bannual (reports?|summaries|summary)\b", re.I)),
-    ("Financial Stability Report", re.compile(r"\bfinancial stability\b", re.I)),
-)
+
+def _term_pattern(term: str) -> re.Pattern[str]:
+    """Word-boundary pattern for a category name or alias string.
+
+    Shared pluralization handling (#95): a trailing "s" is optional on
+    either side, so "Directives" matches "directive"/"directives" and the
+    alias "quarterly report" matches "quarterly reports".
+    """
+    base = term.strip().lower().rstrip("s")
+    return re.compile(rf"\b{re.escape(base)}s?\b", re.IGNORECASE)
+
+
+def _detect_categories(text: str) -> tuple[str, ...]:
+    """Recognize category words using active Sources' declared vocabulary.
+
+    Each Source carries a ``category_vocab`` of ``{name, aliases}`` entries
+    (declared by its connector, #95); names are the exact Document.category
+    strings retrieval filters on.
+    """
+    found: list[str] = []
+    for entry in active_category_vocab():
+        terms = (entry["name"], *entry.get("aliases", []))
+        if any(_term_pattern(term).search(text) for term in terms):
+            name = entry["name"]
+            if name not in found:
+                found.append(name)
+    return tuple(found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,21 +139,6 @@ def _detect_date_window(text: str, today: date) -> DateWindow | None:
         y = int(match.group())
         return DateWindow(str(y), y, 1, y, 12)
     return None
-
-
-def _detect_categories(text: str) -> tuple[str, ...]:
-    lowered = text.lower()
-    found: list[str] = []
-    for category, pattern in _CATEGORY_ALIASES:
-        if pattern.search(lowered) and category not in found:
-            found.append(category)
-    for seed in NBE_PDF_SEEDS:
-        category = seed.category
-        stem = category.lower().rstrip("s")
-        pattern = re.compile(rf"\b{re.escape(stem)}s?\b")
-        if pattern.search(lowered) and category not in found:
-            found.append(category)
-    return tuple(found)
 
 
 @dataclass(frozen=True, slots=True)

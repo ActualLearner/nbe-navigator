@@ -1,3 +1,4 @@
+from documents.connectors.nbe import NBE_CATEGORY_VOCAB
 from documents.models import Document, Source
 
 SOURCE_DEFAULTS = {
@@ -6,6 +7,7 @@ SOURCE_DEFAULTS = {
         "institution": "National Bank of Ethiopia",
         "homepage_url": "https://nbe.gov.et/",
         "active": True,
+        "category_vocab": list(NBE_CATEGORY_VOCAB),
     },
     "esx": {
         "name": "Ethiopian Securities Exchange",
