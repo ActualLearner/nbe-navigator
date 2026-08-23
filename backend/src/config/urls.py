@@ -1,5 +1,6 @@
 import hmac
 import logging
+import os
 
 from django.conf import settings
 from django.contrib import admin
@@ -112,7 +113,8 @@ def trigger_embed(request):
 
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    # Admin path is configurable so the default /admin/ probe target moves.
+    path(os.environ.get("ADMIN_URL", "admin/"), admin.site.urls),
     path("api/health/", health),
     path("api/etl/harvest/", trigger_harvest),
     path("api/etl/embed/", trigger_embed),
