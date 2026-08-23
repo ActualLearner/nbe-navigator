@@ -28,7 +28,7 @@ async def _embed_batch(
     *,
     vector_store: VectorAdapter,
     document_name: str,
-    max_retries: int = 5,
+    max_retries: int = 2,
 ) -> None:
     """Embed one batch with exponential back-off on rate-limit errors."""
     for attempt in range(1, max_retries + 1):
@@ -53,7 +53,9 @@ async def _embed_batch(
                 if attempt == max_retries:
                     raise
                 match = _re.search(r"retryDelay.*?(\d+)s", err_str)
-                delay = int(match.group(1)) + 10 if match else 90 + 30 * (attempt - 1)
+                # Short intra-run waits only — the hourly schedule is the real
+                # retry mechanism, so fail fast and let the next run continue.
+                delay = int(match.group(1)) + 5 if match else 30 * attempt
                 logger.warning(
                     "Rate limited on %s (attempt %d/%d) — waiting %ds",
                     document_name,
@@ -71,7 +73,7 @@ async def embed_document(
     markdown_text: str,
     *,
     adapter: VectorAdapter | None = None,
-    max_retries: int = 7,
+    max_retries: int = 2,
 ) -> int:
     """
     Chunk markdown_text, embed in batches, mark the Document as embedded.
