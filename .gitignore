@@ -161,3 +161,4 @@ docker-data/
 # ------------------------------
 .cache/
 backend/data/extracted/
+.vercel
