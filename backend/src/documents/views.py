@@ -215,7 +215,11 @@ class DocumentIndexView(APIView):
                 }
             )
 
-        queryset = _with_publication_parts(Document.objects.all())
+        # html_page documents are chat-retrieval-only (D3, #70): never in the
+        # index, facets, or stats — and the detail endpoint 404s for them.
+        queryset = _with_publication_parts(
+            Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE)
+        )
 
         if query:
             queryset = queryset.filter(
@@ -387,7 +391,9 @@ class DocumentDetailView(APIView):
 
     def get_object(self, pk: int):
         try:
-            return Document.objects.get(pk=pk)
+            return Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE).get(
+                pk=pk
+            )
         except Document.DoesNotExist as exc:
             raise NotFound("Document not found.") from exc
 

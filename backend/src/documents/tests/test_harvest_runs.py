@@ -48,10 +48,12 @@ class SyncDocsHarvestRunTests(TestCase):
 
         run = HarvestRun.objects.get(source=source("nbe"))
         self.assertEqual(run.trigger, "cli")
-        self.assertEqual(run.discovered, 6)
-        self.assertEqual(run.new_documents, 3)
-        self.assertEqual(run.extracted, 2)
-        self.assertEqual(run.failed, 1)
+        # Both nbe connectors (PDF + HTML pages, #70) record into the same
+        # per-source run, so the counts are doubled.
+        self.assertEqual(run.discovered, 12)
+        self.assertEqual(run.new_documents, 6)
+        self.assertEqual(run.extracted, 4)
+        self.assertEqual(run.failed, 2)
         self.assertIn("boom", run.errors)
         self.assertIsNotNone(run.started_at)
         self.assertIsNotNone(run.finished_at)
@@ -111,7 +113,7 @@ class SyncDocsHarvestRunTests(TestCase):
         """--all embeds/summarizes each source with its own source scoping."""
         from documents.connectors import CONNECTOR_REGISTRY
 
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": _EsxConnector}), patch(
+        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
             HARVEST, return_value=HarvestSummary()
         ), patch(EMBED, return_value=(0, 0)) as mock_embed, patch(
             SUMMARIZE, return_value=(0, 0)
@@ -138,7 +140,7 @@ class SyncDocsHarvestRunTests(TestCase):
 
         from documents.connectors import CONNECTOR_REGISTRY
 
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": _EsxConnector}), patch(
+        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
             HARVEST, side_effect=fake_harvest
         ), patch(EMBED, return_value=(0, 0)), patch(SUMMARIZE, return_value=(0, 0)):
             call_command("sync_docs", "--all")

@@ -72,6 +72,19 @@ class PdfSeed:
 
 
 @dataclass(frozen=True, slots=True)
+class HtmlPageSeed:
+    """One configured informational page (#70, D3).
+
+    Discovery is static — the URL, title, and category are declared here and
+    the harvester fetches/extracts at extraction time.
+    """
+
+    url: str
+    title: str
+    category: str
+
+
+@dataclass(frozen=True, slots=True)
 class DiscoveredItem:
     source_url: str
     title: str
@@ -216,6 +229,9 @@ class Connector(ABC):
     document is tagged to its institution (D1). Discovery stats are kept on
     the instance (``pages_visited``, ``errors``) so the pipeline can report
     them without the registry knowing which strategy ran.
+
+    A source may register several connectors under one slug (e.g. NBE's PDF
+    listing connector plus its informational HTML pages connector, #70).
     """
 
     slug: ClassVar[str] = ""

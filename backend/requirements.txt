@@ -37,6 +37,8 @@ pymupdf4llm>=1.25.0.0
 requests>=2.31
 beautifulsoup4>=4.12
 markdownify>=0.11
+# HTML → clean markdown extraction for informational pages (#70, D3)
+trafilatura>=2.0
 
 # Auth
 PyJWT>=2.8

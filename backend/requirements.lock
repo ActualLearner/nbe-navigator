@@ -31,6 +31,8 @@ asyncpg==0.31.0
     # via langchain-postgres
 attrs==26.1.0
     # via aiohttp
+babel==2.18.0
+    # via courlan
 beautifulsoup4==4.14.3
     # via
     #   -r requirements.txt
@@ -41,14 +43,22 @@ certifi==2026.5.20
     #   httpx
     #   requests
     #   sentry-sdk
+    #   trafilatura
 cffi==2.0.0
     # via cryptography
 charset-normalizer==3.4.7
-    # via requests
+    # via
+    #   htmldate
+    #   requests
+    #   trafilatura
 click==8.4.1
     # via uvicorn
+courlan==1.4.0
+    # via trafilatura
 cryptography==50.0.0
     # via google-auth
+dateparser==1.4.2
+    # via htmldate
 distro==1.9.0
     # via
     #   google-genai
@@ -95,6 +105,8 @@ h11==0.16.0
     # via
     #   httpcore
     #   uvicorn
+htmldate==1.10.0
+    # via trafilatura
 httpcore==1.0.9
     # via httpx
 httptools==0.8.0
@@ -118,6 +130,8 @@ jsonpatch==1.33
     # via langchain-core
 jsonpointer==3.1.1
     # via jsonpatch
+justext==3.0.2
+    # via trafilatura
 langchain==1.3.2
     # via -r requirements.txt
 langchain-classic==1.0.7
@@ -166,6 +180,14 @@ langsmith==0.11.1
     #   langchain-classic
     #   langchain-community
     #   langchain-core
+lxml[html-clean]==6.1.2
+    # via
+    #   htmldate
+    #   justext
+    #   lxml-html-clean
+    #   trafilatura
+lxml-html-clean==0.4.5
+    # via lxml
 markdownify==1.2.2
     # via -r requirements.txt
 multidict==6.7.1
@@ -247,11 +269,17 @@ pymupdf-layout==1.27.2.3
     # via pymupdf4llm
 pymupdf4llm==1.27.2.3
     # via -r requirements.txt
+python-dateutil==2.9.0.post0
+    # via
+    #   dateparser
+    #   htmldate
 python-dotenv==1.2.2
     # via
     #   -r requirements.txt
     #   pydantic-settings
     #   uvicorn
+pytz==2026.3.post1
+    # via dateparser
 pyyaml==6.0.3
     # via
     #   langchain-classic
@@ -259,6 +287,8 @@ pyyaml==6.0.3
     #   langchain-core
     #   pymupdf-layout
     #   uvicorn
+regex==2026.7.19
+    # via dateparser
 requests==2.34.2
     # via
     #   -r requirements.txt
@@ -273,7 +303,9 @@ requests-toolbelt==1.0.0
 sentry-sdk==2.68.0
     # via -r requirements.txt
 six==1.17.0
-    # via markdownify
+    # via
+    #   markdownify
+    #   python-dateutil
 sniffio==1.3.1
     # via
     #   google-genai
@@ -296,6 +328,10 @@ tenacity==9.1.4
     #   google-genai
     #   langchain-community
     #   langchain-core
+tld==0.13.2
+    # via courlan
+trafilatura==2.1.0
+    # via -r requirements.txt
 typing-extensions==4.15.0
     # via
     #   aiohttp
@@ -317,10 +353,15 @@ typing-inspection==0.4.2
     # via
     #   pydantic
     #   pydantic-settings
+tzlocal==5.4.4
+    # via dateparser
 urllib3==2.7.0
     # via
+    #   courlan
+    #   htmldate
     #   requests
     #   sentry-sdk
+    #   trafilatura
 uuid-utils==0.16.0
     # via
     #   langchain-core

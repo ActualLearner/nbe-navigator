@@ -1,0 +1,101 @@
+"""HTML page harvesting for ``doc_kind=html_page`` documents (#70, D3).
+
+Fetches a configured informational page, converts it to clean markdown with
+trafilatura (nav/headers/footers/sidebars stripped), and stores the SHA-256
+of the extracted markdown on the Document row. A re-harvest re-embeds only
+when that hash changes; everything here is fail-safe — a broken page records
+an error and never aborts the run.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from typing import Final
+
+import requests
+import trafilatura
+from documents.connectors.base import DEFAULT_TIMEOUT_SECONDS
+from documents.models import Document
+
+logger = logging.getLogger(__name__)
+
+# Below this the extraction is considered a boilerplate-only miss (nav shell,
+# cookie wall) rather than real content — skip the page instead of indexing
+# noise. Above MAX we truncate so a runaway page cannot blow up chunking.
+MIN_EXTRACT_CHARS: Final = 200
+MAX_EXTRACT_CHARS: Final = 500_000
+
+
+def fetch_page_html(
+    url: str,
+    *,
+    session: requests.Session | None = None,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> str:
+    http = session or requests.Session()
+    response = http.get(url, timeout=timeout)
+    response.raise_for_status()
+    return response.text
+
+
+def extract_markdown(html: str) -> str | None:
+    """Convert page HTML to clean markdown, or None when no real content."""
+    try:
+        markdown_text = trafilatura.extract(
+            html, output_format="markdown", include_links=False
+        )
+    except Exception:
+        logger.warning("trafilatura extraction failed", exc_info=True)
+        return None
+    if not markdown_text:
+        return None
+    markdown_text = markdown_text.strip()
+    if len(markdown_text) < MIN_EXTRACT_CHARS:
+        return None
+    return markdown_text[:MAX_EXTRACT_CHARS]
+
+
+def content_hash(markdown_text: str) -> str:
+    return hashlib.sha256(markdown_text.encode("utf-8")).hexdigest()
+
+
+def harvest_html_page(
+    document: Document,
+    *,
+    session: requests.Session | None = None,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> tuple[str, str | None]:
+    """Fetch, extract, and hash-short-circuit one HTML page.
+
+    Returns ``(status, error)`` where status is one of:
+
+    - ``"updated"``   — new or changed content persisted; ``embedded`` reset
+      so the embed stage re-embeds (embed_document's upsert clears old chunks).
+    - ``"unchanged"`` — hash matches; nothing was touched.
+    - ``"skipped"``   — extraction yielded too little text; page left as-is.
+    - ``"error"``     — fetch failed; page left as-is.
+    """
+    url = document.source_url
+    try:
+        html = fetch_page_html(url, session=session, timeout=timeout)
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch %s", url, exc_info=True)
+        return "error", f"{url}: {exc}"
+
+    markdown_text = extract_markdown(html)
+    if markdown_text is None:
+        logger.warning("Skipping %s: extraction too short or empty", url)
+        return "skipped", f"{url}: extraction too short"
+
+    new_hash = content_hash(markdown_text)
+    if document.content_hash == new_hash:
+        return "unchanged", None
+
+    from documents.services.etl import persist_extracted_markdown
+
+    persist_extracted_markdown(document, markdown_text)
+    Document.objects.filter(pk=document.pk).update(
+        content_hash=new_hash, embedded=False
+    )
+    return "updated", None
