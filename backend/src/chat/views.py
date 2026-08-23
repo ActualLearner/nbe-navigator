@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 
 from adrf.views import APIView as AsyncAPIView
 from django.core.serializers.json import DjangoJSONEncoder
@@ -155,6 +156,10 @@ class ChatEndpoint(AsyncAPIView):
     throttle_scope = "chat"
 
     async def post(self, request, session_id):
+        # Wall-clock start for answer latency capture (duration_ms on the AI
+        # message): request received → final content persisted.
+        started_at = time.monotonic()
+
         # ── 1. Validate input ─────────────────────────────────────────────────
         input_serializer = ChatMessageInputSerializer(data=request.data)
         if not input_serializer.is_valid():
@@ -254,6 +259,7 @@ class ChatEndpoint(AsyncAPIView):
                         content=answer,
                         source_urls=source_urls,
                         answer_document_ids=answer_document_ids,
+                        duration_ms=int((time.monotonic() - started_at) * 1000),
                     )
 
                     if session_name:

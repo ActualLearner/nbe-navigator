@@ -52,6 +52,9 @@ class ChatMessage(models.Model):
         blank=True,
         db_index=True,
     )
+    # Wall-clock milliseconds from request received to final answer persisted.
+    # NULL for human turns and any turn that never completed.
+    duration_ms = models.IntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:
