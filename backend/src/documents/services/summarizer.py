@@ -96,7 +96,10 @@ async def generate_summary(markdown: str) -> str | None:
 
     from django.conf import settings
 
-    llm = ChatGroq(model=settings.GROQ_MODEL, temperature=0.3)
+    # Cap completion tokens: reasoning models burn their default budget
+    # before writing anything, and Groq free-tier TPM counts the whole
+    # request (input + completion) — must stay under 8,000 together.
+    llm = ChatGroq(model=settings.GROQ_MODEL, temperature=0.3, max_tokens=1024)
     chain = prompt | llm
 
     # Retry loop with exponential backoff
