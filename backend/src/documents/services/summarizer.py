@@ -94,7 +94,9 @@ async def generate_summary(markdown: str) -> str | None:
         ]
     )
 
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0.3)
+    from django.conf import settings
+
+    llm = ChatGroq(model=settings.GROQ_MODEL, temperature=0.3)
     chain = prompt | llm
 
     # Retry loop with exponential backoff
