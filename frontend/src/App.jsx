@@ -1,7 +1,9 @@
-import { Navigate, Outlet } from 'react-router-dom'
+import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Head } from 'vite-react-ssg'
+import { useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from './hooks/useAuth'
+import { trackPageview } from './lib/posthog'
 import { Toaster } from '@/components/ui/sonner'
 import { documentPaths } from './data/documents'
 import AccountPage from './pages/AccountPage'
@@ -25,6 +27,15 @@ function PrivateRoute({ children }) {
   return user ? children : <Navigate to="/auth" replace />
 }
 
+// $pageview on every route change (no-op unless VITE_POSTHOG_KEY is set).
+function AnalyticsPageviews() {
+  const location = useLocation()
+  useEffect(() => {
+    trackPageview()
+  }, [location.pathname])
+  return null
+}
+
 function RootLayout() {
   return (
     <>
@@ -36,6 +47,7 @@ function RootLayout() {
           content="Search and explore public National Bank of Ethiopia documents — directives, proclamations, regulations and notices — with direct links to the official source files."
         />
       </Head>
+      <AnalyticsPageviews />
       <Outlet />
       <Toaster position="bottom-right" />
     </>

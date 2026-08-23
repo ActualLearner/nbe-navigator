@@ -20,6 +20,7 @@ import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
+import sentry_sdk
 from asgiref.sync import sync_to_async
 from core.vector_store import VectorAdapter, get_vector_store
 from langchain_core.messages import BaseMessage
@@ -273,7 +274,10 @@ class RagChatBot:
 
         structured: StructuredContext | None = None
         if plan.has_structured_intent or plan.explicit_document_ids:
-            structured = await sync_to_async(build_structured_context)(plan)
+            with sentry_sdk.start_span(
+                name="retrieval.structured", op="retrieval.structured"
+            ):
+                structured = await sync_to_async(build_structured_context)(plan)
 
         pinned_urls: list[str] = []
         if plan.explicit_document_ids and structured:
@@ -292,9 +296,14 @@ class RagChatBot:
                 and plan.intent in ("fact", "summary", "comparison")
             ):
                 source_urls = structured.source_urls()
-            docs = await self._retrieve(
-                standalone, group_by_document=group_by_doc, source_urls=source_urls
-            )
+            with sentry_sdk.start_span(
+                name="retrieval.semantic", op="retrieval.semantic"
+            ):
+                docs = await self._retrieve(
+                    standalone,
+                    group_by_document=group_by_doc,
+                    source_urls=source_urls,
+                )
 
         comparison_warning = None
         if plan.intent == "comparison":
@@ -432,67 +441,76 @@ class RagChatBot:
         SSE view consumes the typed ``AnswerResult``.
         """
         is_new_session = len(history) == 0
-        plan, structured, docs, comparison_warning = await self._gather_context(
-            question, history, explicit_document_ids
-        )
-
-        done_event: dict[str, object]
-        if not plan.topic_text and structured:
-            # Structural-only questions don't need the LLM: the deterministic
-            # facts block is the answer, rendered without its prompt header.
-            result = AnswerResult(
-                answer=structured.as_answer_block(),
-                source_urls=self._merge_sources(structured, docs),
-                came_from_structured_facts=True,
+        transaction = sentry_sdk.start_transaction(name="chat.answer", op="chat.answer")
+        try:
+            plan, structured, docs, comparison_warning = await self._gather_context(
+                question, history, explicit_document_ids
             )
-            session_name = None
-            if is_new_session:
-                session_name = (
-                    "Document Search" if plan.intent == "list" else "Document Count"
+
+            done_event: dict[str, object]
+            if not plan.topic_text and structured:
+                # Structural-only questions don't need the LLM: the deterministic
+                # facts block is the answer, rendered without its prompt header.
+                result = AnswerResult(
+                    answer=structured.as_answer_block(),
+                    source_urls=self._merge_sources(structured, docs),
+                    came_from_structured_facts=True,
                 )
+                session_name = None
+                if is_new_session:
+                    session_name = (
+                        "Document Search" if plan.intent == "list" else "Document Count"
+                    )
+                done_event = {
+                    "done": True,
+                    "result": result,
+                    "session_name": session_name,
+                    "documents": self._documents_payload(structured),
+                }
+                yield done_event
+                return
+
+            chain = (
+                self._qa_prompt(
+                    is_new_session,
+                    is_document_scoped=bool(plan.explicit_document_ids),
+                )
+                | self.llm
+                | StrOutputParser()
+            )
+            inputs = self._chain_inputs(
+                question,
+                history,
+                structured,
+                docs,
+                plan=plan,
+                comparison_warning=comparison_warning,
+            )
+
+            answer_parts: list[str] = []
+            with sentry_sdk.start_span(name="llm.generation", op="llm.generation"):
+                async for token in chain.astream(inputs):
+                    if not token:
+                        continue
+                    answer_parts.append(token)
+                    yield {"token": token}
+
+            answer, session_name = self._split_title(
+                "".join(answer_parts), is_new_session
+            )
+            result = AnswerResult(
+                answer=answer,
+                source_urls=self._merge_sources(structured, docs),
+                came_from_structured_facts=False,
+            )
             done_event = {
                 "done": True,
                 "result": result,
                 "session_name": session_name,
-                "documents": self._documents_payload(structured),
+                "documents": self._documents_payload(structured) if structured else [],
             }
             yield done_event
-            return
-
-        chain = (
-            self._qa_prompt(
-                is_new_session,
-                is_document_scoped=bool(plan.explicit_document_ids),
-            )
-            | self.llm
-            | StrOutputParser()
-        )
-        inputs = self._chain_inputs(
-            question,
-            history,
-            structured,
-            docs,
-            plan=plan,
-            comparison_warning=comparison_warning,
-        )
-
-        answer_parts: list[str] = []
-        async for token in chain.astream(inputs):
-            if not token:
-                continue
-            answer_parts.append(token)
-            yield {"token": token}
-
-        answer, session_name = self._split_title("".join(answer_parts), is_new_session)
-        result = AnswerResult(
-            answer=answer,
-            source_urls=self._merge_sources(structured, docs),
-            came_from_structured_facts=False,
-        )
-        done_event = {
-            "done": True,
-            "result": result,
-            "session_name": session_name,
-            "documents": self._documents_payload(structured) if structured else [],
-        }
-        yield done_event
+        finally:
+            # Every exit path (structural return, stream end, consumer abort
+            # via aclose) must close the transaction.
+            transaction.finish()

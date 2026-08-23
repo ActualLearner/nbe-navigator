@@ -10,6 +10,7 @@ import Seo from '../components/Seo'
 import Guilloche from '../components/brand/Guilloche'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
+import { trackDocumentOpened } from '../lib/posthog'
 import { allDocuments, getDocumentById, documentDescription } from '../data/documents'
 import { formatPublicationLabel, urlWithoutProtocol } from '../lib/format'
 import { cn } from '@/lib/utils'
@@ -86,6 +87,16 @@ export default function DocumentDetailPage() {
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [documentId, seed])
+
+  // Funnel analytics: one document_opened event per loaded document. Waits
+  // for the full detail (seeded docs already have it; others get it from the
+  // fetch above) so the category property is populated.
+  const openedTrackedRef = useRef(null)
+  useEffect(() => {
+    if (loading || !doc?.id || openedTrackedRef.current === String(doc.id)) return
+    openedTrackedRef.current = String(doc.id)
+    trackDocumentOpened({ id: doc.id, category: doc.category })
+  }, [loading, doc?.id, doc?.category])
 
   function handleTabChange(value) {
     if (value !== 'text' || markdownRequested.current || doc?.extracted_markdown) return

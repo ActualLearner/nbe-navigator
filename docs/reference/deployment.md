@@ -49,6 +49,7 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 | `CORS_ALLOWED_ORIGINS` | `https://birrai.tech,https://www.birrai.tech` | every Vercel origin actually used |
 | `CSRF_TRUSTED_ORIGINS` | same list as CORS | |
 | `SKIP_MIGRATE` | `true` | required — release phase owns migrations (D38) |
+| `VITE_POSTHOG_KEY` | PostHog public key | funnel analytics (`question_sent`, `document_opened`, pageviews); set as a **Vercel** env var — frontend build only, fully inert when unset |
 
 Sentry wiring (D43) is a separate backend ticket — the DSN gets added as a config var when the SDK lands.
 

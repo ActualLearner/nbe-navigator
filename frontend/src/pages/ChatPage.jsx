@@ -8,6 +8,7 @@ import WelcomeScreen from '../components/WelcomeScreen'
 import AppTopbar from '../components/AppTopbar'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
+import { trackQuestionSent } from '../lib/posthog'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
@@ -268,6 +269,10 @@ export default function ChatPage() {
     sendingRef.current = true
     setSending(true)
     setPrefill('')
+
+    // Funnel analytics: fired on every send; first_for_session marks the
+    // first message of the session (empty transcript before this turn).
+    trackQuestionSent({ firstForSession: messages.length === 0 })
 
     let currentSessionId = activeId
     let streamingId = ''
