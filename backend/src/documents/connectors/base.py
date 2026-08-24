@@ -14,7 +14,7 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Iterable
+from typing import ClassVar, Iterable, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
 
 import requests
@@ -254,6 +254,99 @@ class Connector(ABC):
     @abstractmethod
     def discover(self) -> Iterable[DiscoveredItem]:
         """Yield every document this source currently lists."""
+
+
+class ApiSeed(NamedTuple):
+    """One JSON endpoint of an API-backed source."""
+
+    path: str
+    category: str
+    category_field: str | None = None
+    date_field: str | None = None
+
+
+class RestApiConnector(Connector):
+    """Base class for sources exposing a JSON API (D8 — e.g. MoR).
+
+    Subclasses declare ``base_url`` and ``api_seeds``; each seed is one
+    endpoint whose items are mapped to :class:`DiscoveredItem`. One broken
+    endpoint logs and skips — it never kills the harvest.
+    """
+
+    base_url: ClassVar[str] = ""
+    api_seeds: ClassVar[tuple[ApiSeed, ...]] = ()
+    url_field: ClassVar[str] = "pdfFile"
+    items_key: ClassVar[str | None] = (
+        None  # JSON key holding the list; None = top-level array
+    )
+
+    def fetch_items(self, seed: ApiSeed) -> list[dict]:
+        url = f"{self.base_url}/{seed.path}"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+        self.pages_visited += 1
+        payload = response.json()
+        if self.items_key:
+            return payload.get(self.items_key) or []
+        return payload if isinstance(payload, list) else []
+
+    def map_item(self, seed: ApiSeed, item: dict) -> DiscoveredItem | None:
+        url = item.get(self.url_field) or ""
+        if not url.startswith("http"):
+            # Inline base64 payloads (or missing files) are not fetchable
+            # documents — skip rather than choke the pipeline.
+            logger.warning(
+                "Skipping %s item %s: no fetchable file URL", seed.path, item.get("id")
+            )
+            return None
+
+        category = seed.category
+        if seed.category_field:
+            cat_obj = item.get(seed.category_field)
+            if isinstance(cat_obj, dict) and cat_obj.get("engName"):
+                category = cat_obj["engName"]
+
+        title = (item.get("title") or "").strip()
+        if item.get("number"):
+            title = (
+                f"{title} (No. {item['number']})" if title else f"No. {item['number']}"
+            )
+
+        upload_year = upload_month = None
+        date_value = item.get(seed.date_field) if seed.date_field else None
+        if date_value:
+            try:
+                upload_year, upload_month = int(date_value[:4]), int(date_value[5:7])
+            except (TypeError, ValueError):
+                pass
+
+        return DiscoveredItem(
+            source_url=url,
+            title=title,
+            category=category,
+            source_page=f"{self.base_url}/{seed.path}",
+            upload_year=upload_year,
+            upload_month=upload_month,
+        )
+
+    def discover(self) -> Iterable[DiscoveredItem]:
+        self.pages_visited = 0
+        self.errors = []
+        for seed in self.api_seeds:
+            try:
+                items = self.fetch_items(seed)
+            except requests.RequestException as exc:
+                logger.warning("API endpoint failed: %s", seed.path, exc_info=True)
+                self.errors.append(f"{self.base_url}/{seed.path}: {exc}")
+                continue
+            except ValueError as exc:
+                logger.warning("Bad JSON from %s: %s", seed.path, exc)
+                self.errors.append(f"{self.base_url}/{seed.path}: {exc}")
+                continue
+            for item in items:
+                mapped = self.map_item(seed, item)
+                if mapped is not None:
+                    yield mapped
 
 
 class WordPressConnector(Connector):

@@ -74,7 +74,9 @@ class PlanStructuredFieldsTests(TestCase):
         self.assertEqual(
             (plan.date_window.start_year, plan.date_window.start_month), (2026, 5)
         )
-        self.assertEqual(plan.categories, ("Quarterly Bulletin",))
+        self.assertIn("Quarterly Bulletin", plan.categories)
+        # Multi-source: mor's Reports vocabulary matches the same phrase.
+        self.assertIn("Reports", plan.categories)
 
     def test_temporal_selection_latest(self):
         plan = build_plan("What is the latest directive?", today=_TODAY)
@@ -135,7 +137,8 @@ class SourceVocabRecognitionTests(TestCase):
 
     def test_alias_matching(self):
         plan = build_plan("How many quarterly reports were released?", today=_TODAY)
-        self.assertEqual(plan.categories, ("Quarterly Bulletin",))
+        self.assertIn("Quarterly Bulletin", plan.categories)
+        self.assertIn("Reports", plan.categories)
 
     def test_pluralized_alias_matches_singular_form(self):
         plan = build_plan("Do you have any annual summary documents?", today=_TODAY)
@@ -143,7 +146,9 @@ class SourceVocabRecognitionTests(TestCase):
 
     def test_name_matching_with_pluralization(self):
         plan = build_plan("Which directives were published last month?", today=_TODAY)
-        self.assertEqual(plan.categories, ("Directives",))
+        self.assertIn("Directives", plan.categories)
+        # Multi-source: mor's Domestic Directives matches "directives" too.
+        self.assertIn("Domestic Directives", plan.categories)
 
     def test_multi_source_vocab_aggregation(self):
         Source.objects.create(

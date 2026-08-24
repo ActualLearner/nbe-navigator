@@ -6,6 +6,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 from documents.connectors import CONNECTOR_REGISTRY
+from documents.connectors.mor import MoRConnector
 from documents.services.pdf_harvester import HarvestSummary
 from documents.tests.factories import seed_sources
 
@@ -91,15 +92,20 @@ class SyncDocsAllTests(TestCase):
 
     def test_all_runs_connectors_concurrently(self):
         """--all harvests every active, registered source through a pool."""
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
+        with patch.dict(
+            CONNECTOR_REGISTRY,
+            {"esx": (_EsxConnector,), "mor": (MoRConnector,)},
+        ), patch(
             HARVEST, return_value=HarvestSummary(pages_visited=1)
-        ) as mock_harvest, patch(EMBED, return_value=(0, 0)), patch(
+        ) as mock_harvest, patch(
+            EMBED, return_value=(0, 0)
+        ), patch(
             SUMMARIZE, return_value=(0, 0)
         ):
             call_command("sync_docs", "--all")
 
         harvested_slugs = {call.args[0].slug for call in mock_harvest.call_args_list}
-        self.assertEqual(harvested_slugs, {"nbe", "esx"})
+        self.assertEqual(harvested_slugs, {"nbe", "esx", "mor"})
 
     def test_all_one_failing_connector_does_not_block_others(self):
         """A connector that raises must not prevent other sources from syncing."""
@@ -111,9 +117,14 @@ class SyncDocsAllTests(TestCase):
                 raise RuntimeError("nbe exploded")
             return HarvestSummary(pages_visited=2, documents_created=1)
 
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
-            HARVEST, side_effect=fake_harvest
-        ), patch(EMBED, return_value=(0, 0)), patch(SUMMARIZE, return_value=(0, 0)):
+        with patch.dict(
+            CONNECTOR_REGISTRY,
+            {"esx": (_EsxConnector,), "mor": (MoRConnector,)},
+        ), patch(HARVEST, side_effect=fake_harvest), patch(
+            EMBED, return_value=(0, 0)
+        ), patch(
+            SUMMARIZE, return_value=(0, 0)
+        ):
             call_command("sync_docs", "--all")
 
-        self.assertEqual(set(results["calls"]), {"nbe", "esx"})
+        self.assertEqual(set(results["calls"]), {"nbe", "esx", "mor"})
