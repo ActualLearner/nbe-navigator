@@ -8,6 +8,7 @@ on; aliases are synonym phrases chat's question signals must also recognize.
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
+from documents.connectors.esx import ESX_CATEGORY_VOCAB
 from documents.connectors.nbe import NBE_CATEGORY_VOCAB, NBE_PDF_SEEDS
 from documents.models import Source
 from documents.services.vocabulary import active_category_vocab
@@ -95,7 +96,15 @@ class ActiveCategoryVocabLookupTests(TestCase):
     def test_returns_seeded_source_vocabulary(self):
         factories.seed_sources()
         vocab = active_category_vocab()
-        self.assertEqual(list(vocab), list(NBE_CATEGORY_VOCAB))
+        # Both seeded connector sources contribute their declared vocabulary
+        # (nbe since 0007, esx since 0009).
+        self.assertEqual(
+            {entry["name"] for entry in vocab},
+            {entry["name"] for entry in NBE_CATEGORY_VOCAB}
+            | {entry["name"] for entry in ESX_CATEGORY_VOCAB},
+        )
+        nbe_entries = [e for e in vocab if e["name"] == "Directives"]
+        self.assertEqual(nbe_entries[0]["aliases"], [])
 
     def test_aggregates_across_multiple_active_sources(self):
         factories.seed_sources()
