@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -112,6 +113,16 @@ def _progress_label(label: str | None, position: int | None, total: int | None) 
     return "document"
 
 
+def encode_file_url(url: str) -> str:
+    """Percent-encode non-ASCII characters in a file URL's path.
+
+    MoR serves PDFs from paths containing double-encoded UTF-8 (mojibake);
+    raw non-ASCII in a request URL breaks clients. Encoding is idempotent
+    for already-clean ASCII URLs.
+    """
+    return urllib.parse.quote(url, safe=":/?&=%")
+
+
 def download_pdf_to_file(
     pdf_url: str,
     *,
@@ -122,6 +133,7 @@ def download_pdf_to_file(
     total: int | None = None,
 ) -> Path:
     http = session or build_requests_session()
+    pdf_url = encode_file_url(pdf_url)
     fd, tmp_name = tempfile.mkstemp(prefix="nbe_pdf_", suffix=".pdf")
     os.close(fd)
     pdf_path = Path(tmp_name)
@@ -174,11 +186,15 @@ def register_document(
     decides whether a download is needed based on the returned flags.
     """
     source = source or Source.objects.get(slug=Source.NBE_SLUG)
+    # Filenames and titles are display metadata; percent-encoded URLs (MoR's
+    # mojibake paths) can blow past the varchar limits — truncate defensively.
+    filename = Path(urlparse(item.source_url).path).name[:255]
+    title = (item.title or "")[:255]
     document, created = Document.objects.get_or_create(
         source_url=item.source_url,
         defaults={
-            "filename": Path(urlparse(item.source_url).path).name,
-            "title": item.title,
+            "filename": filename,
+            "title": title,
             "source": source,
             "doc_kind": item.doc_kind,
             "source_page": item.source_page,
@@ -191,8 +207,8 @@ def register_document(
     if not created:
         # Keep metadata fresh without resetting embedded status.
         updates: list[str] = []
-        if item.title and document.title != item.title:
-            document.title = item.title
+        if title and document.title != title:
+            document.title = title
             updates.append("title")
         if item.source_page and document.source_page != item.source_page:
             document.source_page = item.source_page

@@ -21,10 +21,8 @@ Quirks documented for future maintainers:
 - ``year`` fields are Ethiopian-calendar years — never used as upload dates.
 """
 
-import dataclasses
 import logging
 from typing import ClassVar
-from urllib.parse import quote as urlquote
 
 import requests
 import urllib3
@@ -97,18 +95,12 @@ class MoRConnector(RestApiConnector):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        # Swap in the verify=False session AFTER the base constructor built
+        # the default one, preserving its headers (User-Agent).
+        headers = self.session.headers.copy()
+        self.session = MorApiSession()
+        self.session.headers.update(headers)
         self.session.headers.update({"Accept": "application/json"})
-
-    def map_item(self, seed, item):
-        mapped = super().map_item(seed, item)
-        if mapped is None:
-            return None
-        # MoR file paths contain double-encoded UTF-8 (mojibake). Percent-
-        # encode once here so registration, dedupe, and download all share
-        # one consistent, fetchable URL form.
-        return dataclasses.replace(
-            mapped, source_url=urlquote(mapped.source_url, safe=":/?&=")
-        )
 
 
 # Category vocabulary for the mor Source row (English names as they appear in

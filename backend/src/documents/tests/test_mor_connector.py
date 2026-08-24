@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.test import TestCase
-from documents.connectors import get_connectors
+from documents.connectors import DiscoveredItem, get_connectors
 from documents.connectors.mor import MOR_CATEGORY_VOCAB, MoRConnector
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mor"
@@ -96,12 +96,20 @@ class MoRDiscoveryTests(TestCase):
         self.assertTrue(dated)
         self.assertEqual(dated[0].upload_year, 2026)
 
-    def test_mojibake_urls_percent_encoded(self):
+    def test_mojibake_urls_stored_raw_then_encoded_for_download(self):
+        # Registration stores the raw (site-issued) URL — it is the dedupe
+        # key and the citation target. Encoding happens at download time.
         patcher, _ = self._patch_fetch()
         with patcher:
             items = list(self.connector.discover())
-        for item in items:
-            self.assertNotRegex(item.source_url, r"[^\x20-\x7E]")
+        mojibake = [i for i in items if any(ord(c) > 127 for c in i.source_url)]
+        self.assertTrue(mojibake)
+
+        from documents.services.pdf_harvester import encode_file_url
+
+        encoded = encode_file_url(mojibake[0].source_url)
+        self.assertFalse(any(ord(c) > 127 for c in encoded))
+        self.assertEqual(encode_file_url(encoded), encoded)  # idempotent
 
     def test_base64_guard_skips_item(self):
         payloads = dict(self.payloads)
@@ -141,3 +149,26 @@ class MoRVocabTests(TestCase):
     def test_registry_has_mor(self):
         connectors = get_connectors("mor")
         self.assertIsInstance(connectors[0], MoRConnector)
+
+
+class LongMetadataTests(TestCase):
+    """MoR's percent-encoded mojibake basenames can exceed varchar(255);
+    registration must truncate display metadata instead of failing."""
+
+    def test_register_truncates_long_filename(self):
+        from documents.services.pdf_harvester import register_document
+        from documents.tests.factories import source
+
+        long_name = "á" * 300 + ".pdf"
+        item = DiscoveredItem(
+            source_url=f"https://www.mor.gov.et/DomesticDirectives/{long_name}",
+            title="ረጅሙ ርዕስ " * 60,
+            category="Domestic Directives",
+            source_page="https://www.mor.gov.et/api/domestic-directives",
+            upload_year=None,
+            upload_month=None,
+        )
+        document, created = register_document(item, source=source("mor"))
+        self.assertTrue(created)
+        self.assertLessEqual(len(document.filename), 255)
+        self.assertLessEqual(len(document.title), 255)
