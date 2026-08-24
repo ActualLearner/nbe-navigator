@@ -71,9 +71,7 @@ def harvest_source(connector: Connector) -> HarvestSummary:
     ``summary.errors``.
     """
     summary = HarvestSummary()
-    # Downloads ride the connector's own session so host-specific behavior
-    # (e.g. MoR's broken TLS chain needing verify=False) applies to them too.
-    http = getattr(connector, "session", None) or build_requests_session()
+    http = build_requests_session()
     source = connector.source
 
     pending: list[PendingItem] = []

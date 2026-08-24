@@ -98,8 +98,22 @@ class DiscoveredItem:
     listing_date: str | None = None
 
 
+# Hosts with known-broken TLS chains (e.g. MoR serves an incomplete
+# certificate chain). Verification is skipped for these hosts ONLY.
+TLS_EXCEPTION_HOSTS = ("www.mor.gov.et",)
+
+
+class HarvestSession(requests.Session):
+    """Session applying per-host TLS exceptions during harvest downloads."""
+
+    def request(self, method, url, **kwargs):  # noqa: D102
+        if any(host in url for host in TLS_EXCEPTION_HOSTS):
+            kwargs.setdefault("verify", False)
+        return super().request(method, url, **kwargs)
+
+
 def build_requests_session() -> requests.Session:
-    session = requests.Session()
+    session = HarvestSession()
     session.headers.update(
         {
             "User-Agent": (

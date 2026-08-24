@@ -28,7 +28,7 @@ import requests
 import urllib3
 from urllib3.exceptions import InsecureRequestWarning
 
-from .base import ApiSeed, RestApiConnector
+from .base import ApiSeed, HarvestSession, RestApiConnector
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +40,12 @@ MOR_API_BASE = "https://www.mor.gov.et/api"
 MOR_HOST = "www.mor.gov.et"
 
 
-class MorApiSession(requests.Session):
-    """Session that skips verification for mor.gov.et only."""
+class MorApiSession(HarvestSession):
+    """Harvest session plus JSON-negotiation header for the MoR API."""
 
-    def request(self, method, url, **kwargs):  # noqa: D102
-        if MOR_HOST in url:
-            kwargs.setdefault("verify", False)
-        return super().request(method, url, **kwargs)
+    def __init__(self):
+        super().__init__()
+        self.headers.update({"Accept": "application/json"})
 
 
 class MoRConnector(RestApiConnector):
