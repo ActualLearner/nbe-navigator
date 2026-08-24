@@ -161,9 +161,9 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
       aria-label={`Open ${title}`}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') open() }}
-      className="grid cursor-pointer gap-2.5 border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid-cols-[minmax(0,1fr)_150px_96px_110px] md:items-center md:gap-3.5"
+      className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid-cols-[minmax(0,1fr)_150px_96px_110px] md:items-center md:gap-x-3.5"
     >
-      <div className="min-w-0">
+      <div className="min-w-0 md:col-start-1 md:row-start-1">
         <h2 className="text-sm font-medium leading-[1.4]">
           <Highlight text={title} query={query} />
         </h2>
@@ -176,9 +176,27 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
           <span>PDF</span>
           <span aria-hidden="true">·</span>
           <span>{doc.source_host || urlHost(doc.source_url)}</span>
+          {/* Mobile: category + date fold into the meta line */}
+          {doc.category && (
+            <span className="md:hidden" aria-hidden="true">·</span>
+          )}
+          {doc.category && (
+            <span
+              className={cn(
+                'md:hidden',
+                categoryActive ? 'text-primary' : 'text-foreground'
+              )}
+            >
+              {doc.category}
+            </span>
+          )}
+          <span className="md:hidden" aria-hidden="true">·</span>
+          <span className="md:hidden">
+            {formatPublicationLabel(doc.publication_date, { fallbackYear: doc.upload_year })}
+          </span>
         </div>
       </div>
-      <div className="min-w-0">
+      <div className="hidden min-w-0 md:col-start-2 md:row-start-1 md:block">
         {doc.category && (
           <span
             title={doc.category}
@@ -193,10 +211,10 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
           </span>
         )}
       </div>
-      <div className="font-mono text-xs text-muted-foreground">
+      <div className="hidden font-mono text-xs text-muted-foreground md:col-start-3 md:row-start-1 md:block">
         {formatPublicationLabel(doc.publication_date, { fallbackYear: doc.upload_year })}
       </div>
-      <div className="flex items-center gap-1.5 md:justify-end">
+      <div className="row-span-2 flex flex-col items-end justify-center gap-1.5 md:col-span-1 md:col-start-4 md:row-start-1 md:flex-row md:items-center md:justify-end">
         <button
           type="button"
           disabled={saving}

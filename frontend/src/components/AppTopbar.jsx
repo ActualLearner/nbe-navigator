@@ -149,8 +149,9 @@ export function AppNav({ user, className }) {
         <span className="inline-block size-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
       ) : (
         <div className="flex items-center gap-1 sm:gap-2">
+          {/* CTA is desktop-only on small screens the hamburger carries it */}
           {!user && (
-            <Button size="sm" asChild>
+            <Button size="sm" className="hidden sm:inline-flex" asChild>
               <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
             </Button>
           )}
