@@ -250,9 +250,15 @@ class ChatEndpoint(AsyncAPIView):
                     session_name = event.get("session_name")
                     source_urls = result.source_urls
                     documents = event.get("documents", [])
+                    document_tag_ids = event.get("document_tag_ids") or []
 
+                    # When the LLM tagged specific documents inline, persist
+                    # only those so the stored answer matches what the user
+                    # saw; otherwise keep the full matched set (D21).
                     answer_document_ids = (
-                        [d["id"] for d in documents] if documents else []
+                        list(document_tag_ids)
+                        if document_tag_ids
+                        else [d["id"] for d in documents] if documents else []
                     )
                     ai_message = await session.messages.acreate(
                         role=ChatMessage.Role.AI,
@@ -273,6 +279,7 @@ class ChatEndpoint(AsyncAPIView):
                     response_data = MessageSerializer(ai_message).data
                     response_data["source_urls"] = source_urls
                     response_data["documents"] = documents
+                    response_data["document_tag_ids"] = list(document_tag_ids)
                     response_data["session_name"] = session_name
                     response_data["done"] = True
                     response_data["content"] = answer

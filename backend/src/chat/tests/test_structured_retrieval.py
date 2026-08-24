@@ -60,3 +60,75 @@ class StructuredRetrievalTests(TestCase):
         self.assertEqual(ctx.total_count, 1)
         self.assertEqual([d.id for d in ctx.matched_documents], [picked.id])
         self.assertEqual(ctx.source_urls(), [picked.source_url])
+
+
+class MultiWindowRetrievalTests(TestCase):
+    """D21: the plan may carry several date windows; retrieval unions them."""
+
+    def _make(self, title, year, month, **kwargs):
+        import uuid as _uuid
+
+        defaults = dict(
+            filename=f"{title}.pdf",
+            title=title,
+            category="Directives",
+            upload_year=year,
+            upload_month=month,
+            source_url=f"https://nbe.gov.et/files/{_uuid.uuid4().hex}.pdf",
+        )
+        defaults.update(kwargs)
+        return create_document(**defaults)
+
+    def test_windows_union_across_months(self):
+        self._make("Feb doc", 2026, 2)
+        self._make("April doc", 2026, 4)
+        march = self._make("March doc", 2026, 3)
+
+        plan = build_plan("List directives from February or April 2026", today=_TODAY)
+        # The regex planner only detects one window; simulate what the LLM
+        # router produces by extending the plan's windows.
+        from dataclasses import replace
+
+        from chat.services.question_signals import DateWindow
+
+        plan = replace(
+            plan,
+            date_windows=(
+                DateWindow("February 2026", 2026, 2, 2026, 2),
+                DateWindow("April 2026", 2026, 4, 2026, 4),
+            ),
+        )
+        ctx = build_structured_context(plan)
+
+        titles = {d.title for d in ctx.matched_documents}
+        self.assertEqual(titles, {"Feb doc", "April doc"})
+        self.assertEqual(ctx.total_count, 2)
+        self.assertNotIn(march.id, [d.id for d in ctx.matched_documents])
+        self.assertIn("February 2026", ctx.window_label or "")
+
+    def test_single_window_behavior_unchanged(self):
+        inside = self._make("In window", 2026, 5)
+        outside = self._make("Outside", 2026, 1)
+        plan = build_plan("How many documents last month?", today=_TODAY)
+        ctx = build_structured_context(plan)
+        ids = [d.id for d in ctx.matched_documents]
+        self.assertIn(inside.id, ids)
+        self.assertNotIn(outside.id, ids)
+        self.assertEqual(ctx.total_count, 1)
+
+
+class ListCapTests(TestCase):
+    """Structured retrieval surfaces up to 20 matched documents."""
+
+    def test_cap_at_twenty_with_exact_total(self):
+        for i in range(25):
+            create_document(
+                filename=f"doc-{i}.pdf",
+                title=f"Doc {i}",
+                category="Directives",
+                source_url=f"https://nbe.gov.et/files/{uuid.uuid4().hex}.pdf",
+            )
+        plan = build_plan("List all directives", today=_TODAY)
+        ctx = build_structured_context(plan)
+        self.assertEqual(ctx.total_count, 25)
+        self.assertEqual(len(ctx.matched_documents), 20)

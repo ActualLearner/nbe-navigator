@@ -25,7 +25,10 @@ from .question_signals import DateWindow, QueryPlan
 
 # How many documents to surface in the prompt block / API list. Keeps the LLM
 # context bounded; the total count is always exact regardless of this cap.
-MAX_LISTED_DOCUMENTS = 10
+# D21 raised it from 10 to 20: with LLM-formatted answers the matched
+# documents are passed to the model as data (and surfaced through the
+# document-tag UI), so a wider window is useful.
+MAX_LISTED_DOCUMENTS = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,13 +111,25 @@ def _publication_label(year: int | None, month: int | None) -> str:
 
 
 def _filter_by_window(queryset, window: DateWindow):
+    return queryset.filter(_window_q(window)).filter(upload_year__isnull=False)
+
+
+def _window_q(window: DateWindow) -> Q:
     after_start = Q(upload_year__gt=window.start_year) | Q(
         upload_year=window.start_year, upload_month__gte=window.start_month
     )
     before_end = Q(upload_year__lt=window.end_year) | Q(
         upload_year=window.end_year, upload_month__lte=window.end_month
     )
-    return queryset.filter(after_start & before_end).filter(upload_year__isnull=False)
+    return after_start & before_end
+
+
+def _filter_by_windows(queryset, windows: tuple[DateWindow, ...]):
+    """Union of all plan windows (D21): "Feb or April 2026" matches either."""
+    combined = Q()
+    for window in windows:
+        combined |= _window_q(window)
+    return queryset.filter(combined).filter(upload_year__isnull=False)
 
 
 def _matched_documents(docs) -> tuple[MatchedDocument, ...]:
@@ -154,14 +169,14 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
 
     if plan.categories:
         queryset = queryset.filter(category__in=list(plan.categories))
-    if plan.date_window is not None:
-        queryset = _filter_by_window(queryset, plan.date_window)
+    if plan.date_windows:
+        queryset = _filter_by_windows(queryset, plan.date_windows)
 
     if (
         plan.topic_text
         and plan.intent == "list"
         and not plan.categories
-        and not plan.date_window
+        and not plan.date_windows
     ):
         # Topic discovery: semantic handles it.
         pass
@@ -199,6 +214,8 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
     return StructuredContext(
         total_count=total_count,
         matched_documents=_matched_documents(ordered),
-        window_label=plan.date_window.label if plan.date_window else None,
+        window_label=(
+            ", ".join(w.label for w in plan.date_windows) if plan.date_windows else None
+        ),
         categories=plan.categories,
     )

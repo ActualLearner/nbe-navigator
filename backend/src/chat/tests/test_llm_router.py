@@ -1,0 +1,289 @@
+"""D21 LLM router adapter + D22 fallback semantics.
+
+All Groq calls are mocked — CI makes zero external LLM calls.
+"""
+
+import json
+from datetime import date
+from unittest.mock import patch
+
+from chat.services import llm_router
+from chat.services.llm_router import RouterError, llm_build_plan
+from chat.services.question_signals import build_plan
+from django.test import TestCase, override_settings
+from documents.tests import factories
+from langchain_core.messages import AIMessage
+
+from .helpers import TODAY as _TODAY
+
+
+def _payload(**overrides) -> str:
+    """A minimal valid router payload, overridden per test."""
+    data = {
+        "intents": ["count"],
+        "temporal_selection": None,
+        "categories": [],
+        "date_windows": [],
+        "is_content_question": False,
+    }
+    data.update(overrides)
+    return json.dumps(data)
+
+
+class FakeRouterClient:
+    """Stands in for ChatGroq; records prompts and returns canned output."""
+
+    def __init__(self, content: str | None = None, error: Exception | None = None):
+        self.content = content
+        self.error = error
+        self.prompts: list[str] = []
+
+    def invoke(self, prompt):
+        self.prompts.append(prompt)
+        if self.error is not None:
+            raise self.error
+        return AIMessage(content=self.content or "")
+
+
+def _client(content: str | None = None, error: Exception | None = None):
+    fake = FakeRouterClient(content=content, error=error)
+    return fake
+
+
+class LLMRouterAdapterTests(TestCase):
+    """llm_build_plan maps validated router JSON onto the QueryPlan shape."""
+
+    def setUp(self):
+        factories.seed_sources()
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_valid_json_produces_plan(self):
+        raw = _payload(intents=["count"], categories=["Directives"])
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            plan = llm_build_plan("How many directives are there?")
+        self.assertEqual(plan.intent, "count")
+        self.assertTrue(plan.wants_count)
+        self.assertEqual(plan.categories, ("Directives",))
+        self.assertIsNone(plan.topic_text)
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_multiple_intents_and_date_windows(self):
+        raw = _payload(
+            intents=["list", "count"],
+            categories=["Directives"],
+            date_windows=[
+                {
+                    "label": "February 2026",
+                    "start_year": 2026,
+                    "start_month": 2,
+                    "end_year": 2026,
+                    "end_month": 2,
+                },
+                {
+                    "label": "April 2026",
+                    "start_year": 2026,
+                    "start_month": 4,
+                    "end_year": 2026,
+                    "end_month": 4,
+                },
+            ],
+            is_content_question=False,
+        )
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            plan = llm_build_plan(
+                "List directives from February or April 2026 — how many?"
+            )
+        self.assertEqual(len(plan.date_windows), 2)
+        # Backward-compatible accessor exposes the first window.
+        self.assertEqual(plan.date_window.label, "February 2026")
+        self.assertEqual(plan.intent, "count")  # precedence matches regex planner
+        self.assertTrue(plan.wants_count)
+        self.assertTrue(plan.wants_list)
+        self.assertTrue(plan.has_structured_intent)
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_content_question_carries_topic_text(self):
+        question = "What are the minimum capital requirements?"
+        raw = _payload(
+            intents=["fact"],
+            is_content_question=True,
+        )
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            plan = llm_build_plan(question)
+        self.assertEqual(plan.topic_text, question)
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_explicit_document_ids_folded_into_plan(self):
+        raw = _payload(intents=["summary"], is_content_question=True)
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            plan = llm_build_plan("Summarize this document", explicit_document_ids=(5,))
+        self.assertEqual(plan.explicit_document_ids, (5,))
+        self.assertTrue(plan.conversation_scope)
+
+
+class LLMRouterValidationTests(TestCase):
+    """Strict validation: any deviation raises RouterError (D22)."""
+
+    def setUp(self):
+        factories.seed_sources()
+
+    def _run(self, content: str, question: str = "How many documents?"):
+        with patch.object(llm_router, "_get_client", lambda: _client(content)):
+            return llm_build_plan(question)
+
+    def test_invalid_json_raises(self):
+        with self.assertRaises(RouterError):
+            self._run("this is not json at all")
+
+    def test_non_object_json_raises(self):
+        with self.assertRaises(RouterError):
+            self._run('["count"]')
+
+    def test_unknown_top_level_key_raises(self):
+        raw = _payload(intents=["count"])
+        raw = json.dumps({**json.loads(raw), "surprise": True})
+        with self.assertRaises(RouterError):
+            self._run(raw)
+
+    def test_empty_intents_raise(self):
+        with self.assertRaises(RouterError):
+            self._run(_payload(intents=[]))
+
+    def test_unknown_intent_raises(self):
+        with self.assertRaises(RouterError):
+            self._run(_payload(intents=["delete_all"]))
+
+    def test_unknown_category_raises(self):
+        with self.assertRaises(RouterError):
+            self._run(_payload(categories=["Space Law"]))
+
+    def test_bad_month_raises(self):
+        bad_window = {
+            "label": "Smarch",
+            "start_year": 2026,
+            "start_month": 13,
+            "end_year": 2026,
+            "end_month": 13,
+        }
+        with self.assertRaises(RouterError):
+            self._run(_payload(date_windows=[bad_window]))
+
+    def test_bad_temporal_selection_raises(self):
+        with self.assertRaises(RouterError):
+            self._run(_payload(temporal_selection="soonest"))
+
+    def test_provider_error_wrapped_as_router_error(self):
+        with patch.object(
+            llm_router,
+            "_get_client",
+            lambda: _client(error=TimeoutError("groq timeout")),
+        ):
+            with self.assertRaises(RouterError):
+                llm_build_plan("How many documents?")
+
+
+@override_settings(ROUTER_MODE="llm")
+class DispatcherFallbackTests(TestCase):
+    """build_plan dispatches on ROUTER_MODE and falls back to regex (D22)."""
+
+    def setUp(self):
+        factories.seed_sources()
+
+    def test_llm_failure_falls_back_to_regex_plan(self):
+        question = "How many documents do you have?"
+        with patch.object(
+            llm_router,
+            "_get_client",
+            lambda: _client(error=RuntimeError("provider down")),
+        ):
+            plan = build_plan(question)
+        # The fallback must equal what the regex planner produces alone.
+        self.assertEqual(plan.intent, "count")
+        self.assertTrue(plan.wants_count)
+
+    def test_fallback_is_logged_with_reason(self):
+        with self.assertLogs("chat.router", level="WARNING") as captured:
+            with patch.object(
+                llm_router,
+                "_get_client",
+                lambda: _client(content="{invalid"),
+            ):
+                plan = build_plan("List all directives")
+        self.assertEqual(plan.intent, "list")
+        joined = "\n".join(captured.output)
+        self.assertIn("router fallback", joined)
+
+    @override_settings(ROUTER_MODE="regex")
+    def test_regex_mode_never_calls_the_llm(self):
+        called = []
+        sentinel = FakeRouterClient()
+
+        def spy():
+            called.append(True)
+            return sentinel
+
+        with patch.object(llm_router, "_get_client", spy):
+            plan = build_plan(
+                "How many directives were published last month?", today=_TODAY
+            )
+        self.assertEqual(called, [])
+        self.assertEqual(plan.intent, "count")
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_llm_mode_routes_through_the_adapter(self):
+        raw = _payload(intents=["availability"], categories=["Public Notice"])
+        seen = []
+
+        def factory():
+            seen.append(True)
+            return _client(raw)
+
+        with patch.object(llm_router, "_get_client", factory):
+            plan = build_plan("Do you have any public notices about mobile money?")
+        self.assertEqual(seen, [True])
+        self.assertEqual(plan.intent, "availability")
+
+
+class RegexPlannerBackwardCompatTests(TestCase):
+    """The regex fallback keeps its public behavior byte-identical."""
+
+    def setUp(self):
+        factories.seed_sources()
+
+    def test_regex_plan_exposes_date_window_accessor(self):
+        plan = build_plan("How many documents were released last month?", today=_TODAY)
+        self.assertIsNotNone(plan.date_window)
+        self.assertEqual(
+            (plan.date_window.start_year, plan.date_window.start_month), (2026, 5)
+        )
+        self.assertEqual(len(plan.date_windows), 1)
+
+    def test_regex_plan_without_window(self):
+        plan = build_plan("What are the capital requirements?", today=_TODAY)
+        self.assertIsNone(plan.date_window)
+        self.assertEqual(plan.date_windows, ())
+
+
+class RouterPromptContractTests(TestCase):
+    """The prompt carries everything validation depends on."""
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_prompt_includes_today_and_active_categories(self):
+        factories.seed_sources()
+        holder: dict = {}
+
+        class RecordingClient(FakeRouterClient):
+            def invoke(self, prompt):
+                holder["prompt"] = prompt
+                return super().invoke(prompt)
+
+        with patch.object(
+            llm_router,
+            "_get_client",
+            lambda: RecordingClient(content=_payload()),
+        ):
+            llm_build_plan("How many documents?")
+
+        prompt = holder.get("prompt", "")
+        self.assertIn(str(date.today().year), prompt)
+        self.assertIn("Directives", prompt)

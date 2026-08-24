@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
 from documents.services.vocabulary import active_category_vocab
+
+logger = logging.getLogger("chat.router")
 
 _COUNT_RE = re.compile(
     r"\bhow many\b|\bnumber of\b|\bcount of\b|\bhow much\b|\bhow large\b", re.I
@@ -154,14 +157,19 @@ class QueryPlan:
     intent: Literal["count", "availability", "list", "fact", "summary", "comparison"]
     temporal_selection: Literal["latest", "earliest", "top_n"] | None
     categories: tuple[str, ...]
-    date_window: DateWindow | None
-    topic_text: str | None
-    explicit_document_ids: tuple[int, ...]
-    conversation_scope: bool
+    date_windows: tuple[DateWindow, ...] = ()
+    topic_text: str | None = None
+    explicit_document_ids: tuple[int, ...] = ()
+    conversation_scope: bool = False
     wants_count: bool = False
     wants_availability: bool = False
     wants_list: bool = False
     is_content_question: bool = True
+
+    @property
+    def date_window(self) -> DateWindow | None:
+        """Backward-compatible accessor for the (single) primary window."""
+        return self.date_windows[0] if self.date_windows else None
 
     @property
     def has_structured_intent(self) -> bool:
@@ -169,7 +177,7 @@ class QueryPlan:
             self.wants_count
             or self.wants_availability
             or self.wants_list
-            or self.date_window is not None
+            or bool(self.date_windows)
             or bool(self.categories)
         )
 
@@ -180,12 +188,36 @@ def build_plan(
     today: date | None = None,
     explicit_document_ids: tuple[int, ...] = (),
 ) -> QueryPlan:
-    """Classify a question into one complete plan.
+    """Classify a question into one complete plan — the single entry point.
 
-    The only classification entry point: every regex runs exactly once per
-    question, and both the structured-retrieval signals and the intent are
-    derived from that single pass.
+    D21/D22 dispatcher: with ``ROUTER_MODE = "llm"`` the plan comes from the
+    LLM router adapter; on any router failure it falls back to the regex
+    planner below, logging the reason. ``ROUTER_MODE = "regex"`` never calls
+    the LLM.
     """
+    from django.conf import settings
+
+    if getattr(settings, "ROUTER_MODE", "regex") == "llm":
+        from .llm_router import RouterError, llm_build_plan
+
+        try:
+            return llm_build_plan(question, explicit_document_ids=explicit_document_ids)
+        except RouterError as exc:
+            logger.warning("router fallback: %s", exc)
+        except Exception as exc:  # provider SDKs raise assorted types
+            logger.warning("router fallback: unexpected error: %s", exc)
+    return build_regex_plan(
+        question, today=today, explicit_document_ids=explicit_document_ids
+    )
+
+
+def build_regex_plan(
+    question: str,
+    *,
+    today: date | None = None,
+    explicit_document_ids: tuple[int, ...] = (),
+) -> QueryPlan:
+    """The deterministic regex planner — kept intact as the D22 fallback."""
     today = today or date.today()
     text = question or ""
 
@@ -240,7 +272,7 @@ def build_plan(
         intent=intent,
         temporal_selection=temporal_selection,
         categories=categories,
-        date_window=date_window,
+        date_windows=(date_window,) if date_window else (),
         topic_text=text if is_content else None,
         explicit_document_ids=tuple(explicit_document_ids),
         conversation_scope=bool(explicit_document_ids) or bool(_SCOPE_RE.search(text)),
