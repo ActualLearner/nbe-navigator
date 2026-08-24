@@ -34,6 +34,38 @@ from .structured_retrieval import StructuredContext, build_structured_context
 # How many chunks semantic retrieval fetches per question.
 RETRIEVAL_K = 5
 
+# D21: the answer LLM may place this marker on its own line where a
+# document-list UI belongs; it is stripped before display/persistence and the
+# parsed ids ride the done event (additive SSE field).
+_DOCUMENT_TAG_RE = re.compile(r"<<documents:\s*([0-9,\s]*)>>")
+MAX_DOCUMENT_TAG_IDS = 20
+
+
+def extract_document_tags(
+    text: str, valid_ids: set[int] | frozenset[int]
+) -> tuple[str, tuple[int, ...]]:
+    """Strip every ``<<documents:...>>`` marker and parse the referenced ids.
+
+    Unknown ids are dropped, duplicates collapse, and at most 20 ids are kept.
+    The returned text never contains the marker — guaranteed even when no id
+    is valid, so a hallucinated marker can never reach the user.
+    """
+    ids: list[int] = []
+    seen: set[int] = set()
+    for match in _DOCUMENT_TAG_RE.finditer(text):
+        for part in match.group(1).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            doc_id = int(part)
+            if doc_id in valid_ids and doc_id not in seen:
+                if len(ids) >= MAX_DOCUMENT_TAG_IDS:
+                    break
+                seen.add(doc_id)
+                ids.append(doc_id)
+    clean = _DOCUMENT_TAG_RE.sub("", text)
+    return clean, tuple(ids)
+
 
 @dataclass(frozen=True)
 class AnswerResult:
@@ -41,11 +73,15 @@ class AnswerResult:
 
     ``came_from_structured_facts`` is True when the answer was rendered
     directly from deterministic database facts rather than LLM prose.
+    ``document_tag_ids`` carries the ids the LLM tagged inline with
+    ``<<documents:...>>`` markers (empty when it emitted none — the caller
+    then keeps the default structured-documents UI below the message).
     """
 
     answer: str
     source_urls: list[str]
     came_from_structured_facts: bool
+    document_tag_ids: tuple[int, ...] = ()
 
 
 _REPHRASE_SYSTEM = (
@@ -85,6 +121,18 @@ _TITLE_INSTRUCTION = (
 
 _NO_STRUCTURED_FACTS = "(none — this question does not target document metadata)"
 _NO_CONTEXT = "(no document excerpts were retrieved for this question)"
+
+# D21: when structured results exist, the LLM formats them and marks where
+# the document-list UI belongs instead of duplicating the list in prose.
+_DOCUMENT_TAG_INSTRUCTION = (
+    "The STRUCTURED DOCUMENT FACTS above list matched documents, each with an "
+    "id. Write a natural-language answer that references these documents; do "
+    "NOT copy the full document list into your prose. Where a document-list "
+    "UI should appear in your answer, place on its own line the marker "
+    "<<documents:id1,id2,...>> listing ONLY ids taken verbatim from those "
+    "facts. Use the marker at most twice and only when matched documents "
+    "exist."
+)
 
 _SCOPED_DOCUMENT_NOTE = (
     "The user has restricted this question to the specific document(s) listed "
@@ -416,6 +464,8 @@ class RagChatBot:
         facts = structured.as_prompt_block() if structured else _NO_STRUCTURED_FACTS
         if comparison_warning:
             facts += f"\n\n{comparison_warning}"
+        if structured and structured.matched_documents:
+            facts += f"\n\n{_DOCUMENT_TAG_INSTRUCTION}"
 
         return {
             "input": question,
@@ -466,6 +516,7 @@ class RagChatBot:
                     "result": result,
                     "session_name": session_name,
                     "documents": self._documents_payload(structured),
+                    "document_tag_ids": [],
                 }
                 yield done_event
                 return
@@ -498,16 +549,24 @@ class RagChatBot:
             answer, session_name = self._split_title(
                 "".join(answer_parts), is_new_session
             )
+            valid_ids = (
+                frozenset(d.id for d in structured.matched_documents)
+                if structured
+                else frozenset()
+            )
+            answer, document_tag_ids = extract_document_tags(answer, valid_ids)
             result = AnswerResult(
                 answer=answer,
                 source_urls=self._merge_sources(structured, docs),
                 came_from_structured_facts=False,
+                document_tag_ids=document_tag_ids,
             )
             done_event = {
                 "done": True,
                 "result": result,
                 "session_name": session_name,
                 "documents": self._documents_payload(structured) if structured else [],
+                "document_tag_ids": list(document_tag_ids),
             }
             yield done_event
         finally:

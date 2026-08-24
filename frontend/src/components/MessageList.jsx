@@ -7,6 +7,15 @@ import { Button } from '@/components/ui/button'
 import BrandMark from './brand/BrandMark'
 import { urlFileName } from '../lib/format'
 
+// D21: the answer LLM marks where a document-list UI belongs with
+// <<documents:id1,id2>>. The backend strips it before persisting, but raw
+// streaming tokens can still carry it mid-flight — never render it.
+const DOCUMENT_TAG_RE = /<<documents:[^>]*>>/g
+
+function stripDocumentTags(content) {
+  return String(content || '').replace(DOCUMENT_TAG_RE, '')
+}
+
 export default function MessageList({ messages, loading, sending, onDeleteMessage, onFeedback }) {
   if (loading) {
     return (
@@ -41,9 +50,16 @@ function Message({ message, onDelete, onFeedback }) {
   const isHuman = message.role === 'human'
   const [copied, setCopied] = useState(false)
   const documents = (!isHuman && Array.isArray(message.documents) ? message.documents : []).filter((d) => d && d.id)
+  // When the answer tagged specific documents inline, the "Matching
+  // documents" UI shows exactly those (in tag order) instead of the full
+  // matched set — no duplication of what the prose already references.
+  const tagIds = Array.isArray(message.document_tag_ids) ? message.document_tag_ids : []
+  const displayDocuments = tagIds.length > 0
+    ? tagIds.map((id) => documents.find((d) => d.id === id)).filter(Boolean)
+    : documents
   // Documents shown as answer rows already carry their official link — don't
   // repeat them in the grounding-sources footer (two species, no overlap).
-  const documentUrls = new Set(documents.map((d) => d.source_url).filter(Boolean))
+  const documentUrls = new Set(displayDocuments.map((d) => d.source_url).filter(Boolean))
   const urls = (message.source_urls || []).filter((url) => !documentUrls.has(url))
   const feedbackable = !isHuman && !message.streaming && !message.error
 
@@ -52,7 +68,7 @@ function Message({ message, onDelete, onFeedback }) {
   }
 
   async function copyMessage() {
-    await navigator.clipboard.writeText(message.content || '')
+    await navigator.clipboard.writeText(stripDocumentTags(message.content) || '')
     setCopied(true)
     setTimeout(() => setCopied(false), 1400)
   }
@@ -77,13 +93,13 @@ function Message({ message, onDelete, onFeedback }) {
             <TypingDots />
           ) : (
             <>
-              <AiContent content={message.content || ''} />
+              <AiContent content={stripDocumentTags(message.content) || ''} />
               {message.streaming && <span className="type-caret text-primary" aria-hidden="true" />}
             </>
           )}
         </div>
 
-        {!message.streaming && documents.length > 0 && <MatchedDocuments documents={documents} />}
+        {!message.streaming && displayDocuments.length > 0 && <MatchedDocuments documents={displayDocuments} />}
         {!message.streaming && !isHuman && urls.length > 0 && <SourcesFooter urls={urls} />}
 
         {feedbackable && (

@@ -69,6 +69,13 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 # Groq deprecates models periodically — never hardcode the id at call sites.
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 
+# D21/D22 router mode: "llm" classifies questions via one structured-output
+# Groq call (falling back to the regex planner on any failure); "regex" never
+# calls the LLM. The test runner pins regex so CI makes zero external calls.
+ROUTER_MODE = os.environ.get("ROUTER_MODE", "llm")
+if "test" in sys.argv:
+    ROUTER_MODE = "regex"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "users.authentication.SupabaseJWTAuthentication",
