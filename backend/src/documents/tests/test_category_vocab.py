@@ -9,6 +9,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 from documents.connectors.esx import ESX_CATEGORY_VOCAB
+from documents.connectors.mor import MOR_CATEGORY_VOCAB
 from documents.connectors.nbe import NBE_CATEGORY_VOCAB, NBE_PDF_SEEDS
 from documents.models import Source
 from documents.services.vocabulary import active_category_vocab
@@ -96,12 +97,13 @@ class ActiveCategoryVocabLookupTests(TestCase):
     def test_returns_seeded_source_vocabulary(self):
         factories.seed_sources()
         vocab = active_category_vocab()
-        # Both seeded connector sources contribute their declared vocabulary
-        # (nbe since 0007, esx since 0009).
+        # All seeded connector sources contribute their declared vocabulary
+        # (nbe since 0007, esx since 0009, mor since 0010).
         self.assertEqual(
             {entry["name"] for entry in vocab},
             {entry["name"] for entry in NBE_CATEGORY_VOCAB}
-            | {entry["name"] for entry in ESX_CATEGORY_VOCAB},
+            | {entry["name"] for entry in ESX_CATEGORY_VOCAB}
+            | {entry["name"] for entry in MOR_CATEGORY_VOCAB},
         )
         nbe_entries = [e for e in vocab if e["name"] == "Directives"]
         self.assertEqual(nbe_entries[0]["aliases"], [])

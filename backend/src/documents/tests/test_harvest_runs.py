@@ -29,6 +29,17 @@ class _EsxConnector:
         return source("esx")
 
 
+class _MorConnector:
+    slug = "mor"
+
+    def __init__(self, **kwargs):
+        pass
+
+    @property
+    def source(self):
+        return source("mor")
+
+
 class SyncDocsHarvestRunTests(TestCase):
     def setUp(self):
         # The test DB runs the 0005 data migration, so all four sources exist.
@@ -113,9 +124,11 @@ class SyncDocsHarvestRunTests(TestCase):
         """--all embeds/summarizes each source with its own source scoping."""
         from documents.connectors import CONNECTOR_REGISTRY
 
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
-            HARVEST, return_value=HarvestSummary()
-        ), patch(EMBED, return_value=(0, 0)) as mock_embed, patch(
+        with patch.dict(
+            CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
+        ), patch(HARVEST, return_value=HarvestSummary()), patch(
+            EMBED, return_value=(0, 0)
+        ) as mock_embed, patch(
             SUMMARIZE, return_value=(0, 0)
         ) as mock_summarize:
             call_command("sync_docs", "--all")
@@ -124,8 +137,8 @@ class SyncDocsHarvestRunTests(TestCase):
         summarize_sources = {
             c.kwargs["source"].slug for c in mock_summarize.call_args_list
         }
-        self.assertEqual(embed_sources, {"nbe", "esx"})
-        self.assertEqual(summarize_sources, {"nbe", "esx"})
+        self.assertEqual(embed_sources, {"nbe", "esx", "mor"})
+        self.assertEqual(summarize_sources, {"nbe", "esx", "mor"})
 
     def test_connector_failure_captured_without_blocking_other_sources(self):
         results = {"calls": []}
@@ -140,12 +153,16 @@ class SyncDocsHarvestRunTests(TestCase):
 
         from documents.connectors import CONNECTOR_REGISTRY
 
-        with patch.dict(CONNECTOR_REGISTRY, {"esx": (_EsxConnector,)}), patch(
-            HARVEST, side_effect=fake_harvest
-        ), patch(EMBED, return_value=(0, 0)), patch(SUMMARIZE, return_value=(0, 0)):
+        with patch.dict(
+            CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
+        ), patch(HARVEST, side_effect=fake_harvest), patch(
+            EMBED, return_value=(0, 0)
+        ), patch(
+            SUMMARIZE, return_value=(0, 0)
+        ):
             call_command("sync_docs", "--all")
 
-        self.assertEqual(set(results["calls"]), {"nbe", "esx"})
+        self.assertEqual(set(results["calls"]), {"nbe", "esx", "mor"})
 
         nbe_run = HarvestRun.objects.get(source=source("nbe"))
         esx_run = HarvestRun.objects.get(source=source("esx"))
