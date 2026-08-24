@@ -10,12 +10,14 @@ ran (D1, D8).
 from __future__ import annotations
 
 from documents.connectors.base import Connector, DiscoveredItem, WordPressConnector
+from documents.connectors.esx import ESXConnector
 from documents.connectors.nbe import NbeHtmlPagesConnector, NbePdfConnector
 
 __all__ = [
     "CONNECTOR_REGISTRY",
     "Connector",
     "DiscoveredItem",
+    "ESXConnector",
     "NbeHtmlPagesConnector",
     "NbePdfConnector",
     "WordPressConnector",
@@ -30,6 +32,7 @@ __all__ = [
 # single-connector callers are unaffected.
 CONNECTOR_REGISTRY: dict[str, tuple[type[Connector], ...]] = {
     NbePdfConnector.slug: (NbePdfConnector, NbeHtmlPagesConnector),
+    ESXConnector.slug: (ESXConnector,),
 }
 
 

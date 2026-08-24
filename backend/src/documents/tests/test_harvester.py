@@ -157,15 +157,16 @@ class ConnectorRegistryTests(TestCase):
         from documents.connectors import get_connector
 
         with self.assertRaises(ValueError):
-            get_connector("esx")  # seeded but no connector until #71
+            get_connector("ecma")  # seeded but no connector until #72
 
     def test_active_connectors_skips_sources_without_connectors(self):
         from documents.connectors import active_connectors
 
-        # All four sources are seeded active; only nbe has connectors in M1,
-        # and nbe now registers two (PDF listings + HTML pages, #70).
+        # All four sources are seeded active; only nbe and esx have
+        # connectors in M1, and nbe registers two (PDF listings + HTML
+        # pages, #70) while esx registers one (#71).
         connectors = active_connectors()
-        self.assertEqual([c.slug for c in connectors], ["nbe", "nbe"])
+        self.assertEqual([c.slug for c in connectors], ["nbe", "nbe", "esx"])
 
 
 class NbePdfConnectorTests(TestCase):
