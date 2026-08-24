@@ -558,7 +558,7 @@ export default function LandingPage() {
   const { user } = useAuth()
 
   return (
-    <div className="grain min-h-dvh bg-background">
+    <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
       <style>{LANDING_CSS}</style>
       <Seo
         title="Birr AI"
@@ -574,6 +574,10 @@ export default function LandingPage() {
 
       <AppTopbar user={user} />
 
+      {/* App-shell scroll containment (same as chat/documents): the page
+          scrolls inside this region only, so the navbar never shifts between
+          pages due to the body scrollbar appearing/disappearing. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <main>
         {/* Hero */}
         <section className="relative overflow-hidden">
@@ -825,6 +829,7 @@ export default function LandingPage() {
           </p>
         </div>
       </footer>
+      </div>
     </div>
   )
 }
