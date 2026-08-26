@@ -14,6 +14,10 @@ class Source(models.Model):
     # Document.category strings retrieval filters on; aliases are synonym
     # phrases chat's question signals must also recognize.
     category_vocab = models.JSONField(default=list, blank=True)
+    # Alert suppression (#77): events fire only for documents discovered
+    # after the source's first successful harvest, so a new source's initial
+    # backfill never blasts subscribers. Flipped at the end of harvest_source.
+    backfill_completed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

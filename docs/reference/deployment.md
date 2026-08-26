@@ -50,6 +50,7 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 | `CSRF_TRUSTED_ORIGINS` | same list as CORS | |
 | `SKIP_MIGRATE` | `true` | required — release phase owns migrations (D38) |
 | `VITE_POSTHOG_KEY` | PostHog public key | funnel analytics (`question_sent`, `document_opened`, pageviews); set as a **Vercel** env var — frontend build only, fully inert when unset |
+| `EMAIL_PASSWORD` | Resend API key | alert email SMTP (#78); host/user/port default to `smtp.resend.com:465` as `resend` — no other email vars needed. `SITE_URL` (default `https://birrai.tech`) builds links inside emails |
 
 Sentry wiring (D43) is a separate backend ticket — the DSN gets added as a config var when the SDK lands.
 

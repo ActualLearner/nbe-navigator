@@ -249,4 +249,16 @@ export const api = {
     save: (id) => request(`/api/documents/${id}/save/`, { method: 'POST' }),
     unsave: (id) => request(`/api/documents/${id}/save/`, { method: 'DELETE' }),
   },
+  sources: {
+    list: () => publicRequest('/api/sources/'),
+  },
+  alerts: {
+    subscriptions: () => request('/api/alerts/subscriptions/'),
+    // source: slug string for one source, or null for all sources.
+    subscribe: (source) => request('/api/alerts/subscriptions/', {
+      method: 'POST',
+      body: JSON.stringify({ source }),
+    }),
+    unsubscribe: (id) => request(`/api/alerts/subscriptions/${id}/`, { method: 'DELETE' }),
+  },
 }
