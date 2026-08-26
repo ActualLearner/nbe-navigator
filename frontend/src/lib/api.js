@@ -139,14 +139,17 @@ async function streamRequest(path, options = {}, onEvent) {
 
   if (!res.ok) {
     let detail = `Request failed: ${res.status}`
+    let data = null
     try {
-      const data = await readResponseBody(res)
+      data = await readResponseBody(res)
       detail = data.user_message || data.detail || detail
     } catch {
       // Streaming errors may not be JSON.
     }
     const error = new Error(detail)
     error.status = res.status
+    error.response = data
+    error.code = data?.code
     throw error
   }
 

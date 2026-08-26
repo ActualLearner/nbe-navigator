@@ -150,6 +150,11 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
 
         try:
             user = User.get_or_create_from_claims(claims)
+            # Supabase anonymous (guest) sessions carry is_anonymous=true in
+            # the JWT. Stashed per-request on the instance — the DB row itself
+            # is identical for guests and signed-in users; the claim is the
+            # only signal (used by guest-quota enforcement, issue #133).
+            user.auth_is_anonymous = bool(claims.get("is_anonymous", False))
             return (user, token)
         except Exception:
             logger.exception(

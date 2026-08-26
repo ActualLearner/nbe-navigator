@@ -3,6 +3,7 @@ import logging
 import time
 
 from adrf.views import APIView as AsyncAPIView
+from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count
 from django.http import StreamingHttpResponse
@@ -197,7 +198,32 @@ class ChatEndpoint(AsyncAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # ── 3. Build history ──────────────────────────────────────────────────
+        # ── 3. Guest quota — before any LLM work (fail fast, no cost) ────────
+        # Anonymous (guest) users get GUEST_MESSAGE_LIMIT assistant replies
+        # lifetime, counted from persisted AI messages across their sessions;
+        # signed-in users are unlimited. A per-request DB count is the source
+        # of truth (deterministic boundary) and is race-tolerant enough for a
+        # single user.
+        guest_limit = getattr(settings, "GUEST_MESSAGE_LIMIT", 5)
+        is_guest = bool(getattr(request.user, "auth_is_anonymous", False))
+        guest_replies_used = 0
+        if is_guest and guest_limit:
+            guest_replies_used = await ChatMessage.objects.filter(
+                session__user=request.user, role=ChatMessage.Role.AI
+            ).acount()
+            if guest_replies_used >= guest_limit:
+                return Response(
+                    {
+                        "detail": (
+                            f"You've used your {guest_limit} free messages. "
+                            "Sign in to keep chatting."
+                        ),
+                        "code": "guest_quota_exhausted",
+                    },
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+
+        # ── 4. Build history ──────────────────────────────────────────────────
         # Most recent messages only, restored to chronological order.
         history_rows = [
             msg
@@ -207,7 +233,7 @@ class ChatEndpoint(AsyncAPIView):
         ]
         history = _build_history(list(reversed(history_rows)))
 
-        # ── 4. Persist human message ──────────────────────────────────────────
+        # ── 5. Persist human message ──────────────────────────────────────────
         # Written before the LLM call so it's in history if the user retries.
         # Intentionally retained if the streaming call fails after this point:
         # deleting it would make the user's turn vanish. It's only removed if
@@ -216,7 +242,7 @@ class ChatEndpoint(AsyncAPIView):
             role=ChatMessage.Role.HUMAN, content=content, documents_context=document_ids
         )
 
-        # ── 5. Run RAG chain ──────────────────────────────────────────────────
+        # ── 6. Run RAG chain ──────────────────────────────────────────────────
         try:
             bot = await RagChatBot.create()
         except Exception:
@@ -283,6 +309,10 @@ class ChatEndpoint(AsyncAPIView):
                     response_data["session_name"] = session_name
                     response_data["done"] = True
                     response_data["content"] = answer
+                    if is_guest:
+                        response_data["guest_messages_remaining"] = max(
+                            guest_limit - guest_replies_used - 1, 0
+                        )
 
                     yield _sse_data(response_data)
             except Exception:
