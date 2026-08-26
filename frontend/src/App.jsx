@@ -27,6 +27,16 @@ function PrivateRoute({ children }) {
   return user ? children : <Navigate to="/auth" replace />
 }
 
+// Account settings manage the real (email/password) identity, so anonymous
+// "continue as guest" sessions are bounced to /auth — where signing up
+// converts their guest session in place and preserves their chat history.
+function AccountRoute({ children }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingScreen />
+  if (!user || user.is_anonymous) return <Navigate to="/auth" replace />
+  return children
+}
+
 // $pageview on every route change (no-op unless VITE_POSTHOG_KEY is set).
 function AnalyticsPageviews() {
   const location = useLocation()
@@ -44,7 +54,7 @@ function RootLayout() {
         <title>Birr AI</title>
         <meta
           name="description"
-          content="Search and explore public National Bank of Ethiopia documents — directives, proclamations, regulations and notices — with direct links to the official source files."
+          content="Ask the public documents of Ethiopia's financial institutions — National Bank of Ethiopia, Ethiopian Securities Exchange, Capital Market Authority and Ministry of Revenue — with direct links to the official source files."
         />
       </Head>
       <AnalyticsPageviews />
@@ -73,7 +83,7 @@ export const routes = [
         entry: 'src/pages/DocumentDetailPage.jsx',
         getStaticPaths: () => documentPaths,
       },
-      { path: '/account', element: <PrivateRoute><AccountPage /></PrivateRoute> },
+      { path: '/account', element: <AccountRoute><AccountPage /></AccountRoute> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
