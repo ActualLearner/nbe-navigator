@@ -105,7 +105,7 @@ class SyncDocsAllTests(TestCase):
             call_command("sync_docs", "--all")
 
         harvested_slugs = {call.args[0].slug for call in mock_harvest.call_args_list}
-        self.assertEqual(harvested_slugs, {"nbe", "esx", "mor"})
+        self.assertEqual(harvested_slugs, {"nbe", "esx", "ecma", "mor"})
 
     def test_all_one_failing_connector_does_not_block_others(self):
         """A connector that raises must not prevent other sources from syncing."""
@@ -127,4 +127,4 @@ class SyncDocsAllTests(TestCase):
         ):
             call_command("sync_docs", "--all")
 
-        self.assertEqual(set(results["calls"]), {"nbe", "esx", "mor"})
+        self.assertEqual(set(results["calls"]), {"nbe", "esx", "ecma", "mor"})
