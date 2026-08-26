@@ -137,8 +137,8 @@ class SyncDocsHarvestRunTests(TestCase):
         summarize_sources = {
             c.kwargs["source"].slug for c in mock_summarize.call_args_list
         }
-        self.assertEqual(embed_sources, {"nbe", "esx", "mor"})
-        self.assertEqual(summarize_sources, {"nbe", "esx", "mor"})
+        self.assertEqual(embed_sources, {"nbe", "esx", "ecma", "mor"})
+        self.assertEqual(summarize_sources, {"nbe", "esx", "ecma", "mor"})
 
     def test_connector_failure_captured_without_blocking_other_sources(self):
         results = {"calls": []}
@@ -162,7 +162,7 @@ class SyncDocsHarvestRunTests(TestCase):
         ):
             call_command("sync_docs", "--all")
 
-        self.assertEqual(set(results["calls"]), {"nbe", "esx", "mor"})
+        self.assertEqual(set(results["calls"]), {"nbe", "esx", "ecma", "mor"})
 
         nbe_run = HarvestRun.objects.get(source=source("nbe"))
         esx_run = HarvestRun.objects.get(source=source("esx"))

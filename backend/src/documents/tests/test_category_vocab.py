@@ -8,6 +8,7 @@ on; aliases are synonym phrases chat's question signals must also recognize.
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
+from documents.connectors.ecma import ECMA_CATEGORY_VOCAB
 from documents.connectors.esx import ESX_CATEGORY_VOCAB
 from documents.connectors.mor import MOR_CATEGORY_VOCAB
 from documents.connectors.nbe import NBE_CATEGORY_VOCAB, NBE_PDF_SEEDS
@@ -98,15 +99,19 @@ class ActiveCategoryVocabLookupTests(TestCase):
         factories.seed_sources()
         vocab = active_category_vocab()
         # All seeded connector sources contribute their declared vocabulary
-        # (nbe since 0007, esx since 0009, mor since 0010).
+        # (nbe since 0007, esx since 0009, mor since 0010, ecma since 0011).
         self.assertEqual(
             {entry["name"] for entry in vocab},
             {entry["name"] for entry in NBE_CATEGORY_VOCAB}
             | {entry["name"] for entry in ESX_CATEGORY_VOCAB}
-            | {entry["name"] for entry in MOR_CATEGORY_VOCAB},
+            | {entry["name"] for entry in MOR_CATEGORY_VOCAB}
+            | {entry["name"] for entry in ECMA_CATEGORY_VOCAB},
         )
-        nbe_entries = [e for e in vocab if e["name"] == "Directives"]
-        self.assertEqual(nbe_entries[0]["aliases"], [])
+        # "Directives" is declared by both ecma and nbe; sources are walked
+        # in slug order, so ecma's declaration wins the dedupe.
+        directives = [e for e in vocab if e["name"] == "Directives"]
+        self.assertEqual(len(directives), 1)
+        self.assertEqual(directives[0]["aliases"], ["directive", "ecma directives"])
 
     def test_aggregates_across_multiple_active_sources(self):
         factories.seed_sources()
@@ -152,4 +157,6 @@ class ActiveCategoryVocabLookupTests(TestCase):
         )
         guidelines = [e for e in active_category_vocab() if e["name"] == "Guidelines"]
         self.assertEqual(len(guidelines), 1)
-        self.assertEqual(guidelines[0]["aliases"], [])
+        # The first declaration wins — ecma's seeded entry (0009+ order), not
+        # zdupe's.
+        self.assertEqual(guidelines[0]["aliases"], ["guideline"])
