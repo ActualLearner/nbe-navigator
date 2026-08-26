@@ -51,7 +51,7 @@ jobs:
       - name: Run Django tests
         run: |
           cd backend
-          python src/manage.py test chat documents users core --verbosity=2
+          python src/manage.py test chat documents users core alerts --verbosity=2
 
   frontend:
     name: Frontend — build

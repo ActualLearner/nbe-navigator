@@ -8,12 +8,13 @@ import time
 from pathlib import Path
 
 import requests
+from alerts.services.events import record_new_document_event
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
     build_requests_session,
 )
-from documents.models import Document
+from documents.models import Document, Source
 from documents.services.embedder import embed_document
 from documents.services.errors import DailyQuotaError
 from documents.services.extractor import extract_pdf_to_text
@@ -27,6 +28,14 @@ from documents.services.pdf_harvester import (
 from documents.services.publication_date import parse_publication_date
 
 logger = logging.getLogger(__name__)
+
+
+def _record_alert_event(document: Document) -> None:
+    """Best-effort alert event capture (#77): must never fail or slow harvest."""
+    try:
+        record_new_document_event(document)
+    except Exception:
+        logger.exception("Alert event capture failed for document %s", document.pk)
 
 
 def _delete_temp_pdf(pdf_path: Path) -> None:
@@ -89,6 +98,7 @@ def harvest_source(connector: Connector) -> HarvestSummary:
 
         if created:
             summary.documents_created += 1
+            _record_alert_event(document)
 
         if item.doc_kind == Document.DocKind.HTML_PAGE:
             # HTML pages are hash-checked on every run (D3): they change in
@@ -122,6 +132,11 @@ def harvest_source(connector: Connector) -> HarvestSummary:
 
     summary.pages_visited = connector.pages_visited
     summary.errors.extend(connector.errors)
+
+    # First successful harvest completes the backfill: from the next run on,
+    # genuinely-new documents raise alert events (#77).
+    if not source.backfill_completed:
+        Source.objects.filter(pk=source.pk).update(backfill_completed=True)
 
     total_files = len(pending)
     for index, item in enumerate(pending, start=1):

@@ -121,5 +121,6 @@ urlpatterns = [
     path("api/sources/", SourceListView.as_view(), name="source-list"),
     path("api/", include("users.urls")),
     path("api/documents/", include("documents.urls")),
+    path("api/alerts/", include("alerts.urls")),
     path("api/", include("chat.urls")),
 ]

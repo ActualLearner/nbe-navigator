@@ -121,6 +121,7 @@ INSTALLED_APPS = [
     "users",
     "documents",
     "chat",
+    "alerts",
 ]
 
 MIDDLEWARE = [
@@ -207,6 +208,35 @@ if not DEBUG and "test" not in sys.argv:
 CSRF_TRUSTED_ORIGINS = _env_list("CSRF_TRUSTED_ORIGINS", "")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Email (alerts #78): Resend SMTP. Credentials come only from the environment
+# (Heroku config vars in production). Backend selection: console in dev and
+# tests, real SMTP in production — overridable via EMAIL_BACKEND either way,
+# so CI can never open a connection.
+if "test" in sys.argv:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+else:
+    EMAIL_BACKEND = os.environ.get(
+        "EMAIL_BACKEND",
+        (
+            "django.core.mail.backends.console.EmailBackend"
+            if DEBUG
+            else "django.core.mail.backends.smtp.EmailBackend"
+        ),
+    )
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.resend.com")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "resend")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_PASSWORD") or os.environ.get(
+    "RESEND_API_KEY", ""
+)
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "True") == "True"
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", "Birr AI <noreply@birrai.tech>"
+)
+
+# Absolute site origin used to build links inside alert emails (#78/#79).
+SITE_URL = os.environ.get("SITE_URL", "https://birrai.tech").rstrip("/")
 
 # Configure logging to stdout for 12-factor compatibility
 LOG_LEVEL = "DEBUG" if DEBUG else "INFO"
