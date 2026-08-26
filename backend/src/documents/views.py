@@ -202,6 +202,7 @@ class DocumentIndexView(APIView):
             .lower()
         )
         recent = (request.query_params.get("recent") or "").strip().lower()
+        source_slug = (request.query_params.get("source") or "").strip().lower()
 
         if year_from and year_to and year_from > year_to:
             raise ValidationError({"year_to": "To year must be after from year."})
@@ -257,6 +258,16 @@ class DocumentIndexView(APIView):
         if file_type:
             queryset = _apply_file_type_filter(queryset, file_type)
         queryset = _apply_recent_filter(queryset, recent)
+
+        # Faceted-search convention (#source filter): the sources facet is
+        # computed from every other active filter EXCEPT the source selection,
+        # so its counts stay stable while users switch sources. The source
+        # filter itself applies before category facets, so choosing a source
+        # narrows the category list (dependent-filter behavior).
+        source_facet_queryset = queryset
+
+        if source_slug:
+            queryset = queryset.filter(source__slug=source_slug)
 
         category_options_queryset = queryset
         if category:
@@ -332,6 +343,20 @@ class DocumentIndexView(APIView):
             max_year=Max("pub_year"),
         )
 
+        source_counts = (
+            source_facet_queryset.values("source__slug", "source__name")
+            .annotate(total=Count("id", distinct=True))
+            .order_by("source__slug")
+        )
+        sources = [
+            {
+                "slug": row["source__slug"],
+                "name": row["source__name"],
+                "count": row["total"],
+            }
+            for row in source_counts
+        ]
+
         # One pass over filenames/URLs instead of an EXISTS probe per type.
         known_types = sorted(ALLOWED_FILE_TYPES - {"other"})
         present: set[str] = set()
@@ -367,6 +392,7 @@ class DocumentIndexView(APIView):
                 "previous": paginator.get_previous_link(),
                 "categories": categories,
                 "category_counts": category_counts,
+                "sources": sources,
                 "file_types": file_types,
                 "year_range": {
                     "min": year_stats.get("min_year"),
