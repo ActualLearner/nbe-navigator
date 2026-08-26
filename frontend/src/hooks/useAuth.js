@@ -54,6 +54,15 @@ export function useAuth() {
   }, [])
 
   const signOut = () => supabase.auth.signOut()
+  const signInAsGuest = () => supabase.auth.signInAnonymously()
 
-  return { user: store.user, loading: store.loading, signOut }
+  // Supabase marks anonymous sessions on the user object; guests are
+  // authenticated (they pass PrivateRoute) but have no email/account yet.
+  return {
+    user: store.user,
+    loading: store.loading,
+    isGuest: Boolean(store.user?.is_anonymous),
+    signOut,
+    signInAsGuest,
+  }
 }

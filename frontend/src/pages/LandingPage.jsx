@@ -401,7 +401,7 @@ function FactsWall() {
   const categoriesRef = useCountUp(corpusStats.categories, { delay: 360 })
 
   const facts = [
-    { ref: docsRef, fallback: docsValue, label: 'Documents indexed' },
+    { ref: docsRef, fallback: docsValue, label: 'Official documents indexed' },
     { ref: directivesRef, fallback: String(corpusStats.directives), label: 'Directives' },
     { ref: yearsRef, fallback: String(corpusStats.yearsCovered), label: 'Years covered' },
     { ref: categoriesRef, fallback: String(corpusStats.categories), label: 'Categories harvested' },
@@ -452,7 +452,7 @@ function Ticker() {
   return (
     <div
       className="landing-marquee mt-16 flex overflow-hidden border-y py-3.5"
-      aria-label="Recently indexed NBE documents"
+      aria-label="Recently indexed documents"
     >
       <TickerList />
       <TickerList hidden />
@@ -482,7 +482,7 @@ const CORE_FEATURES = [
     title: 'Grounded answers',
     wide: true,
     icon: BookOpen,
-    text: 'Every substantive claim carries its citation, separated visually from the prose — and each citation links straight to the official file on nbe.gov.et. We never re-host or proxy the documents.',
+    text: 'Every substantive claim carries its citation, separated visually from the prose — and each citation links straight to the official file on its source website. We never re-host or proxy the documents.',
     chips: ['Source-linked', 'Official PDFs', 'One click to verify', 'No re-hosting'],
   },
   {
@@ -509,7 +509,7 @@ const SECONDARY_FEATURES = [
   {
     icon: RefreshCw,
     title: 'Fresh by construction',
-    text: 'The index re-harvests hourly from nbe.gov.et, with publication dates parsed from the documents themselves.',
+    text: 'The index re-harvests hourly from official source websites, with publication dates parsed from the documents themselves.',
   },
   {
     icon: Languages,
@@ -518,13 +518,13 @@ const SECONDARY_FEATURES = [
   },
   {
     icon: Library,
-    title: 'Built for more sources',
-    text: 'The ingestion framework is multi-source from day one — ESX, ECMA and Ministry of Revenue are next.',
+    title: 'Multi-source by design',
+    text: 'National Bank of Ethiopia, Ethiopian Securities Exchange, Capital Market Authority, and Ministry of Revenue — one index, more sources on the way.',
   },
   {
     icon: Scale,
     title: 'Independent by design',
-    text: 'Not an official NBE product. Sources sit beside answers so verification is always one click away.',
+    text: 'Not an official product of any listed institution. Sources sit beside answers so verification is always one click away.',
   },
 ]
 
@@ -542,7 +542,7 @@ const STEPS = [
   {
     icon: Scale,
     title: 'Verify',
-    text: 'Every answer cites the exact source file on nbe.gov.et, so checking the original is always one click.',
+    text: 'Every answer cites the exact source file on its official website, so checking the original is always one click.',
   },
 ]
 
@@ -562,13 +562,14 @@ export default function LandingPage() {
       <style>{LANDING_CSS}</style>
       <Seo
         title="Birr AI"
-        description="Ask the public documents of the National Bank of Ethiopia in plain language, or browse the full index of directives, proclamations, notices, and reports — every answer linked back to the official source."
+        description="Ask the public documents of Ethiopia's financial institutions — National Bank of Ethiopia directives, Ethiopian Securities Exchange rules, Capital Market Authority proclamations, and Ministry of Revenue tax law — or browse the full index, every answer linked back to the official source."
         path="/"
         jsonLd={{
           '@context': 'https://schema.org',
           '@type': 'WebSite',
           name: 'Birr AI',
-          description: 'Search and explore public National Bank of Ethiopia documents.',
+          description:
+            "Search and explore the public documents of Ethiopia's financial institutions — National Bank of Ethiopia, Ethiopian Securities Exchange, Capital Market Authority, and Ministry of Revenue.",
         }}
       />
 
@@ -593,16 +594,17 @@ export default function LandingPage() {
 
           <div className="container relative z-10 flex flex-col items-center pb-16 pt-20 text-center sm:pt-24">
             <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
-              Built on public documents of the National Bank of Ethiopia
+              Built on public documents of Ethiopia&apos;s financial institutions
             </span>
             <h1 className="mt-5 max-w-3xl text-balance font-display text-4xl leading-[1.05] sm:text-5xl md:text-6xl">
-              Every NBE document.
+              Every regulator&apos;s document.
               <br />
               One <em className="not-italic text-primary">conversation</em> away.
             </h1>
             <p className="mt-6 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Ask in plain language, or browse the full index of directives, proclamations,
-              notices, and reports — every answer linked back to the official source.
+              Ask the public documents of the National Bank of Ethiopia, the Ethiopian
+              Securities Exchange, the Capital Market Authority, and the Ministry of Revenue —
+              every answer linked back to the official source.
             </p>
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
               <Button
@@ -738,7 +740,7 @@ export default function LandingPage() {
                     one click from the source.
                   </>
                 }
-                text="Search, filter by category and date, sort by newest — and jump straight to the official download on nbe.gov.et."
+                text="Search, filter by category and date, sort by newest — and jump straight to the download page on each document's official source website."
               />
             </Reveal>
             <Reveal delay={150}>
@@ -800,7 +802,7 @@ export default function LandingPage() {
               </span>
             </h2>
             <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted-foreground/80 md:text-base">
-              Free during beta. Browsing the index requires no account at all.
+              Free during beta. Start as a guest — no account needed to ask your first question.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button
@@ -824,8 +826,9 @@ export default function LandingPage() {
         <div className="container flex flex-col items-center justify-between gap-3 py-8 text-center text-xs leading-relaxed text-muted-foreground sm:flex-row sm:text-left">
           <BrandLockup size="sm" to="/" showSubtitle={false} />
           <p className="max-w-xl">
-            Birr AI is an independent tool and not an official NBE product. It does not provide
-            legal or compliance advice — always verify against the official source documents.
+            Birr AI is an independent tool and not an official product of any of the listed
+            institutions. It does not provide legal or compliance advice — always verify
+            against the official source documents.
           </p>
         </div>
       </footer>

@@ -57,9 +57,10 @@ function ThemeMenuItem() {
   and sign out.
 */
 function AccountMenu({ user }) {
-  const { signOut } = useAuth()
+  const { signOut, isGuest } = useAuth()
   const navigate = useNavigate()
-  const initials = (user?.user_metadata?.full_name || user?.email || '?')
+  const displayName = user?.user_metadata?.full_name || (isGuest ? 'Guest' : '') || user?.email
+  const initials = (displayName || '?')
     .split(/[\s@.]+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -84,10 +85,10 @@ function AccountMenu({ user }) {
         {user && (
           <>
             <div className="px-2 py-1.5">
-              <p className="truncate text-sm font-medium">
-                {user.user_metadata?.full_name || 'Account'}
+              <p className="truncate text-sm font-medium">{displayName || 'Account'}</p>
+              <p className="truncate text-xs text-muted-foreground">
+                {isGuest ? 'Guest session — chats kept when you sign up' : user.email}
               </p>
-              <p className="truncate text-xs text-muted-foreground">{user.email}</p>
             </div>
             <DropdownMenuSeparator />
           </>
@@ -95,12 +96,21 @@ function AccountMenu({ user }) {
         <ThemeMenuItem />
         {user ? (
           <>
-            <DropdownMenuItem asChild>
-              <Link to="/account" className="cursor-pointer gap-2">
-                <UserCircle className="h-4 w-4" />
-                Account settings
-              </Link>
-            </DropdownMenuItem>
+            {isGuest ? (
+              <DropdownMenuItem asChild>
+                <Link to="/auth" className="cursor-pointer gap-2">
+                  <UserCircle className="h-4 w-4" />
+                  Create account
+                </Link>
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem asChild>
+                <Link to="/account" className="cursor-pointer gap-2">
+                  <UserCircle className="h-4 w-4" />
+                  Account settings
+                </Link>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="cursor-pointer gap-2 text-destructive focus:text-destructive"
