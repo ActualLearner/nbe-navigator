@@ -30,6 +30,21 @@ class SupabaseJWTAuthenticationTests(TestCase):
         self.assertEqual(user.email, "auth@example.com")
         mock_get.assert_called_once()
 
+    @patch("users.authentication._decode_token")
+    def test_anonymous_claim_stashed_on_user(self, mock_decode):
+        """Supabase anonymous sessions carry is_anonymous=true; the auth layer
+        must surface that on the user for guest-quota enforcement (#133)."""
+        sub = uuid.uuid4()
+        mock_decode.return_value = {"sub": str(sub), "is_anonymous": True}
+        request = self.factory.get("/api/documents/", HTTP_AUTHORIZATION="Bearer t")
+
+        user, _ = SupabaseJWTAuthentication().authenticate(request)
+        self.assertTrue(user.auth_is_anonymous)
+
+        mock_decode.return_value = {"sub": str(sub)}
+        user2, _ = SupabaseJWTAuthentication().authenticate(request)
+        self.assertFalse(user2.auth_is_anonymous)
+
     @override_settings(
         SUPABASE_URL="https://example.supabase.co", SUPABASE_ANON_KEY="anon"
     )

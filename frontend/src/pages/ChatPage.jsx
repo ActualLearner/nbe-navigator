@@ -6,6 +6,7 @@ import MessageList from '../components/MessageList'
 import Sidebar from '../components/Sidebar'
 import WelcomeScreen from '../components/WelcomeScreen'
 import AppTopbar from '../components/AppTopbar'
+import GuestQuotaModal from '../components/GuestQuotaModal'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import { trackQuestionSent } from '../lib/posthog'
@@ -14,6 +15,9 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 
 const SIDEBAR_STORAGE_KEY = 'birr-chat-sidebar'
+// Mirrors the backend GUEST_MESSAGE_LIMIT default — used only for the
+// remaining-messages hint copy; enforcement is server-side (#133).
+const GUEST_MESSAGE_LIMIT = 5
 // Width model: opens at DEFAULT, draggable between MIN (just enough to read
 // session names) and MAX (clamped so the chat column always keeps room).
 // Dragging below MIN by a grace distance hands off to an animated collapse.
@@ -60,7 +64,7 @@ function useIsNarrow() {
 }
 
 export default function ChatPage() {
-  const { user } = useAuth()
+  const { user, isGuest } = useAuth()
   const { sessionId } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -79,6 +83,10 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false)
   const [sessionsLoading, setSessionsLoading] = useState(true)
   const [sending, setSending] = useState(false)
+  const [quotaModalOpen, setQuotaModalOpen] = useState(false)
+  // Remaining free replies for guests, as reported by the backend on each
+  // successful ask (null = unknown / not a guest — hint stays hidden).
+  const [guestRemaining, setGuestRemaining] = useState(null)
   const [profileName, setProfileName] = useState('')
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [sidebar, setSidebar] = useState(loadSidebarPrefs)
@@ -276,6 +284,7 @@ export default function ChatPage() {
 
     let currentSessionId = activeId
     let streamingId = ''
+    let humanId = ''
 
     try {
       if (!currentSessionId) {
@@ -287,9 +296,9 @@ export default function ChatPage() {
       }
 
       const timestamp = Date.now()
-      const human = { id: `tmp-${timestamp}`, role: 'human', content: trimmed, created_at: new Date().toISOString() }
+      humanId = `tmp-${timestamp}`
       streamingId = `stream-${timestamp}`
-      setMessages(prev => [...prev, human, { id: streamingId, role: 'ai', content: '', streaming: true, created_at: new Date().toISOString() }])
+      setMessages(prev => [...prev, { id: humanId, role: 'human', content: trimmed, created_at: new Date().toISOString() }, { id: streamingId, role: 'ai', content: '', streaming: true, created_at: new Date().toISOString() }])
 
       const aiMessage = await api.messages.ask(currentSessionId, trimmed, token => {
         setMessages(prev => prev.map(message => message.id === streamingId ? { ...message, content: `${message.content}${token}` } : message))
@@ -298,7 +307,18 @@ export default function ChatPage() {
       if (aiMessage.session_name) {
         setSessions(prev => prev.map(session => session.id === currentSessionId ? { ...session, name: aiMessage.session_name } : session))
       }
+      if (isGuest && aiMessage.guest_messages_remaining !== undefined) {
+        setGuestRemaining(aiMessage.guest_messages_remaining)
+      }
     } catch (error) {
+      // Guest over their lifetime quota — the backend blocked the turn before
+      // any LLM work; nothing was persisted, so drop the optimistic messages
+      // and offer sign-in (the anon→permanent conversion keeps the chat).
+      if (error.status === 429 && error.code === 'guest_quota_exhausted') {
+        setMessages(prev => prev.filter(message => message.id !== streamingId && message.id !== humanId))
+        setQuotaModalOpen(true)
+        return
+      }
       const fallback = streamingId
         ? 'The assistant had trouble answering. Please try again.'
         : 'Could not start the chat. Please try again.'
@@ -401,6 +421,11 @@ export default function ChatPage() {
           </div>
 
           <div className="shrink-0 border-t bg-background/85 px-4 py-3 backdrop-blur">
+            {isGuest && guestRemaining !== null && (
+              <p className="mb-1.5 text-center text-xs text-muted-foreground">
+                {guestRemaining} of {GUEST_MESSAGE_LIMIT} free messages left
+              </p>
+            )}
             <Composer
               onSend={sendMessage}
               sending={sending}
@@ -411,6 +436,8 @@ export default function ChatPage() {
           </div>
         </main>
       </div>
+
+      <GuestQuotaModal open={quotaModalOpen} onOpenChange={setQuotaModalOpen} />
     </div>
   )
 }

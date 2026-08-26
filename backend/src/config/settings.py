@@ -66,6 +66,9 @@ VECTOR_ADAPTER = os.environ.get("VECTOR_ADAPTER", "production")
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+# Lifetime assistant-reply quota for anonymous (guest) users; signed-in
+# users are unlimited. Enforced in chat.views before any LLM call (#133).
+GUEST_MESSAGE_LIMIT = int(os.environ.get("GUEST_MESSAGE_LIMIT", "5"))
 # Groq deprecates models periodically — never hardcode the id at call sites.
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 
