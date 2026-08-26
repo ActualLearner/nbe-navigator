@@ -116,6 +116,40 @@ function RailHeading({ children }) {
   return <h5 className="mb-2 mt-[18px] text-[12.5px] font-medium">{children}</h5>
 }
 
+// Radio-style single-select row for the Source facet (one active source).
+function SourceOption({ label, count, checked, onSelect }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onSelect}
+      className={cn(
+        'group flex w-full items-center gap-2.5 py-[5px] text-left text-[13.5px] leading-tight text-foreground',
+        checked && 'font-medium'
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'grid h-4 w-4 shrink-0 place-items-center rounded-full border-[1.5px] transition-colors',
+          checked
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-border bg-card group-hover:border-primary'
+        )}
+      >
+        {checked && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+      </span>
+      <span className="min-w-0 truncate">{label}</span>
+      {count !== undefined && (
+        <span className="ml-auto pl-2 font-mono text-[11.5px] text-muted-foreground">
+          {count.toLocaleString()}
+        </span>
+      )}
+    </button>
+  )
+}
+
 function AppliedChip({ label, onRemove }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-accent py-1 pl-2.5 pr-1.5 font-mono text-[11px] font-medium text-primary">
@@ -255,6 +289,7 @@ export default function DocumentsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState(searchParams.get('q') || '')
   const [category, setCategory] = useState(searchParams.get('category') || '')
+  const [source, setSource] = useState(searchParams.get('source') || '')
   const [sort, setSort] = useState(searchParams.get('sort') || DEFAULT_SORT)
   const [hasSummary, setHasSummary] = useState(searchParams.get('has_summary') || '')
   const [saved, setSaved] = useState(searchParams.get('saved') || '')
@@ -279,34 +314,34 @@ export default function DocumentsPage() {
     setLoading(true)
     setError('')
     api.documents.list({
-      q: debouncedQuery, category, sort, has_summary: hasSummary, saved,
+      q: debouncedQuery, category, source, sort, has_summary: hasSummary, saved,
       recent, year_from: yearFrom, year_to: yearTo, page, page_size: PAGE_SIZE,
     })
       .then(result => { if (alive) setData(result) })
       .catch(err => { if (alive) setError(getErrorMessage(err, 'Could not load documents.')) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [category, debouncedQuery, hasSummary, page, recent, saved, sort, yearFrom, yearTo])
+  }, [category, debouncedQuery, hasSummary, page, recent, saved, sort, source, yearFrom, yearTo])
 
   useEffect(() => fetchDocuments(), [fetchDocuments])
-  useEffect(() => { setPage(1) }, [category, debouncedQuery, hasSummary, recent, saved, sort, yearFrom, yearTo])
+  useEffect(() => { setPage(1) }, [category, debouncedQuery, hasSummary, recent, saved, sort, source, yearFrom, yearTo])
 
   useEffect(() => {
     const next = new URLSearchParams()
     const values = {
-      q: debouncedQuery, category, sort: sort === DEFAULT_SORT ? '' : sort,
+      q: debouncedQuery, category, source, sort: sort === DEFAULT_SORT ? '' : sort,
       has_summary: hasSummary, saved, recent,
       year_from: yearFrom, year_to: yearTo, page: page > 1 ? String(page) : '',
     }
     Object.entries(values).forEach(([key, value]) => { if (value) next.set(key, value) })
     setSearchParams(next, { replace: true })
-  }, [category, debouncedQuery, hasSummary, page, recent, saved, setSearchParams, sort, yearFrom, yearTo])
+  }, [category, debouncedQuery, hasSummary, page, recent, saved, setSearchParams, sort, source, yearFrom, yearTo])
 
   const activeFilters = selectedCategories.length
-    + [debouncedQuery, recent, yearFrom || yearTo, saved, hasSummary].filter(Boolean).length
+    + [debouncedQuery, recent, yearFrom || yearTo, saved, hasSummary, source].filter(Boolean).length
 
   function clearFilters() {
-    setQuery(''); setCategory(''); setSort(DEFAULT_SORT); setHasSummary(''); setSaved('')
+    setQuery(''); setCategory(''); setSource(''); setSort(DEFAULT_SORT); setHasSummary(''); setSaved('')
     setRecent(''); setYearFrom(''); setYearTo(''); setDraftFrom(''); setDraftTo('')
     setCustomOpen(false); setPage(1)
   }
@@ -368,6 +403,9 @@ export default function DocumentsPage() {
   const rangeFrom = shown ? (page - 1) * PAGE_SIZE + 1 : 0
   const rangeTo = (page - 1) * PAGE_SIZE + shown
   const categoryCounts = data?.category_counts || {}
+  const sourceOptions = data?.sources || []
+  const totalSourceCount = sourceOptions.reduce((sum, s) => sum + s.count, 0)
+  const selectedSourceName = sourceOptions.find(s => s.slug === source)?.name || source
 
   const yearRangeLabel = yearFrom && yearTo
     ? (yearFrom === yearTo ? yearFrom : `${yearFrom}–${yearTo}`)
@@ -398,6 +436,31 @@ export default function DocumentsPage() {
         </button>
       </div>
 
+      <RailHeading>Source</RailHeading>
+      {/* Single-select: counts come from the API's sources facet, which is
+          computed excluding the source filter itself so switching never
+          hides other options. */}
+      <div role="radiogroup" aria-label="Filter by source">
+        {sourceOptions.length > 0 && (
+          <SourceOption
+            label="All Sources"
+            count={totalSourceCount}
+            checked={!source}
+            onSelect={() => setSource('')}
+          />
+        )}
+        {sourceOptions.map(option => (
+          <SourceOption
+            key={option.slug}
+            label={option.name}
+            count={option.count}
+            checked={source === option.slug}
+            onSelect={() => setSource(source === option.slug ? '' : option.slug)}
+          />
+        ))}
+      </div>
+
+      <div className="mt-[18px] h-px bg-border" />
       <RailHeading>Category</RailHeading>
       <div>
         {(data?.categories || []).map(name => {
@@ -504,206 +567,203 @@ export default function DocumentsPage() {
       />
       <AppTopbar user={user} />
 
-      {/* Scroll containment: the page scrolls below the navbar only, so the
-          scrollbar never spans the navbar lane and the topbar stays visible. */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <main className="mx-auto max-w-[1180px] px-4 pb-20 pt-8 sm:px-6">
-        {/* Mobile filter trigger */}
-        <div className="mb-4 md:hidden">
-          <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-            <SheetTrigger asChild>
-              <Button variant="outline" className="w-full">
-                <SlidersHorizontal className="h-4 w-4" /> Filters
-                {activeFilters > 0 && <Badge variant="secondary">{activeFilters}</Badge>}
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-[300px] overflow-y-auto">
-              <SheetHeader className="mb-2"><SheetTitle>Filters</SheetTitle></SheetHeader>
-              {railBody}
-            </SheetContent>
-          </Sheet>
-        </div>
+      {/* Two independent scroll areas below the navbar: the rail and the list
+          each own a scrollbar, so scrolling one never moves the other and no
+          whole-page scrollbar exists. */}
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-[240px] shrink-0 overflow-y-auto border-r border-border md:block">
+          <div className="pl-6 pr-4 pt-8">{railBody}</div>
+        </aside>
 
-        <div className="flex items-start gap-7">
-          {/* direction-rtl flips the scrollbar to the rail's LEFT edge so it
-              never crowds the facet counts; inner restores normal direction. */}
-          <aside
-            className="sticky top-0 hidden max-h-full w-[240px] shrink-0 overflow-y-auto md:block"
-            style={{ direction: 'rtl' }}
-          >
-            <div className="pl-3" style={{ direction: 'ltr' }}>
-              {railBody}
-            </div>
-          </aside>
-
-          <section className="min-w-0 flex-1">
-            <div className="mb-4">
-              <h1 className="font-display text-[26px]">Documents</h1>
-              <p className="mt-1 text-[13px] text-muted-foreground">
-                {allDocuments.length.toLocaleString()} downloadable files from nbe.gov.et · publication dates, official links
-              </p>
+        <main className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-[1180px] px-4 pb-20 pt-8 sm:px-6">
+            {/* Mobile filter trigger */}
+            <div className="mb-4 md:hidden">
+              <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+                <SheetTrigger asChild>
+                  <Button variant="outline" className="w-full">
+                    <SlidersHorizontal className="h-4 w-4" /> Filters
+                    {activeFilters > 0 && <Badge variant="secondary">{activeFilters}</Badge>}
+                  </Button>
+                </SheetTrigger>
+                <SheetContent side="left" className="w-[300px] overflow-y-auto">
+                  <SheetHeader className="mb-2"><SheetTitle>Filters</SheetTitle></SheetHeader>
+                  {railBody}
+                </SheetContent>
+              </Sheet>
             </div>
 
-            <div className="mb-3 flex gap-2.5">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Search titles, sources, summaries…"
-                  aria-label="Search documents"
-                  className="pl-9 pr-9"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery('')}
-                    aria-label="Clear search"
-                    className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-4 w-4" />
+            <section className="min-w-0">
+              <div className="mb-4">
+                <h1 className="font-display text-[26px]">Documents</h1>
+                <p className="mt-1 text-[13px] text-muted-foreground">
+                  {allDocuments.length.toLocaleString()} downloadable files from nbe.gov.et · publication dates, official links
+                </p>
+              </div>
+
+              <div className="mb-3 flex gap-2.5">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder="Search titles, sources, summaries…"
+                    aria-label="Search documents"
+                    className="pl-9 pr-9"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <Select value={sort} onValueChange={setSort}>
+                  <SelectTrigger className="w-[176px] shrink-0" aria-label="Sort documents">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SORT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* min-height keeps the row from collapsing when no chips are active,
+                  so toggling the first filter never shifts the table below. */}
+              <div className="mb-4 flex min-h-[26px] flex-wrap items-center gap-2">
+                {activeFilters > 0 && <span className="text-xs text-muted-foreground">Filtered by</span>}
+                {debouncedQuery && <AppliedChip label={`“${debouncedQuery}”`} onRemove={() => setQuery('')} />}
+                {source && (
+                  <AppliedChip label={selectedSourceName} onRemove={() => setSource('')} />
+                )}
+                {selectedCategories.map(name => (
+                  <AppliedChip key={name} label={name} onRemove={() => toggleCategory(name)} />
+                ))}
+                {recent && (
+                  <AppliedChip
+                    label={RECENT_OPTIONS.find(o => o.value === recent)?.label || recent}
+                    onRemove={() => setRecent('')}
+                  />
+                )}
+                {yearRangeLabel && <AppliedChip label={yearRangeLabel} onRemove={clearYearRange} />}
+                {saved === 'true' && <AppliedChip label="Saved by me" onRemove={() => setSaved('')} />}
+                {hasSummary === 'true' && <AppliedChip label="Has summary" onRemove={() => setHasSummary('')} />}
+                {activeFilters > 0 && (
+                  <button type="button" onClick={clearFilters} className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+                    Clear
                   </button>
                 )}
+                <span className="ml-auto text-xs text-muted-foreground">
+                  <b className="font-mono font-semibold text-foreground">{count.toLocaleString()}</b> results
+                </span>
               </div>
-              <Select value={sort} onValueChange={setSort}>
-                <SelectTrigger className="w-[176px] shrink-0" aria-label="Sort documents">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SORT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
 
-            {/* min-height keeps the row from collapsing when no chips are active,
-                so toggling the first filter never shifts the table below. */}
-            <div className="mb-4 flex min-h-[26px] flex-wrap items-center gap-2">
-              {activeFilters > 0 && <span className="text-xs text-muted-foreground">Filtered by</span>}
-              {debouncedQuery && <AppliedChip label={`“${debouncedQuery}”`} onRemove={() => setQuery('')} />}
-              {selectedCategories.map(name => (
-                <AppliedChip key={name} label={name} onRemove={() => toggleCategory(name)} />
-              ))}
-              {recent && (
-                <AppliedChip
-                  label={RECENT_OPTIONS.find(o => o.value === recent)?.label || recent}
-                  onRemove={() => setRecent('')}
-                />
+              {error && (
+                <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
               )}
-              {yearRangeLabel && <AppliedChip label={yearRangeLabel} onRemove={clearYearRange} />}
-              {saved === 'true' && <AppliedChip label="Saved by me" onRemove={() => setSaved('')} />}
-              {hasSummary === 'true' && <AppliedChip label="Has summary" onRemove={() => setHasSummary('')} />}
-              {activeFilters > 0 && (
-                <button type="button" onClick={clearFilters} className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-                  Clear
-                </button>
+              {loading && !shown && <SkeletonRows />}
+
+              {!loading && !error && shown === 0 && (
+                <div className="flex flex-col items-center rounded-xl border bg-card py-16 text-center">
+                  <FileText className="h-8 w-8 text-muted-foreground" />
+                  <h2 className="mt-4 font-display text-lg">No documents matched</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">Try a broader search term, clear a range, or reset the filters.</p>
+                  <Button variant="outline" className="mt-4" onClick={clearFilters}><RotateCcw className="h-4 w-4" />Clear filters</Button>
+                </div>
               )}
-              <span className="ml-auto text-xs text-muted-foreground">
-                <b className="font-mono font-semibold text-foreground">{count.toLocaleString()}</b> results
-              </span>
-            </div>
 
-            {error && (
-              <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
-            )}
-            {loading && !shown && <SkeletonRows />}
-
-            {!loading && !error && shown === 0 && (
-              <div className="flex flex-col items-center rounded-xl border bg-card py-16 text-center">
-                <FileText className="h-8 w-8 text-muted-foreground" />
-                <h2 className="mt-4 font-display text-lg">No documents matched</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Try a broader search term, clear a range, or reset the filters.</p>
-                <Button variant="outline" className="mt-4" onClick={clearFilters}><RotateCcw className="h-4 w-4" />Clear filters</Button>
-              </div>
-            )}
-
-            {shown > 0 && (
-              <>
-                <div className="hidden gap-3.5 px-4 pb-2 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_150px_96px_110px]">
-                  <div>Document</div>
-                  <div>Category</div>
-                  <div>Published</div>
-                  <div className="text-right">Actions</div>
-                </div>
-                <div className={cn('overflow-hidden rounded-xl border bg-card', loading && 'opacity-70')}>
-                  {data.results.map(doc => (
-                    <DocumentRow
-                      key={doc.id}
-                      doc={doc}
-                      query={debouncedQuery}
-                      selectedCategories={selectedCategories}
-                      saving={savingIds.has(doc.id)}
-                      onSaveToggle={toggleSave}
-                    />
-                  ))}
-                </div>
-
-                {user && activeFilters > 0 && (
-                  <div className="mt-4 flex flex-col gap-3 rounded-xl bg-accent px-[18px] py-4 sm:flex-row sm:items-center">
-                    <BrandMark size="md" className="shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] font-medium text-accent-foreground">
-                        Ask about these {count.toLocaleString()} documents
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">“{exampleQuestion}”</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      className="shrink-0 transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                      onClick={() => navigate('/chat', { state: { prompt: exampleQuestion } })}
-                    >
-                      Open in chat →
-                    </Button>
+              {shown > 0 && (
+                <>
+                  <div className="hidden gap-3.5 px-4 pb-2 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_150px_96px_110px]">
+                    <div>Document</div>
+                    <div>Category</div>
+                    <div>Published</div>
+                    <div className="text-right">Actions</div>
                   </div>
-                )}
-
-                {/* Pagination centered under the table; range readout beneath. */}
-                <div className="mt-5 flex flex-col items-center gap-2.5">
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
-                      aria-label="Previous page"
-                      className="grid h-8 min-w-8 place-items-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    {pageWindow(page, totalPages).map(p => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setPage(p)}
-                        aria-label={`Page ${p}`}
-                        aria-current={p === page ? 'page' : undefined}
-                        className={cn(
-                          'grid h-8 min-w-8 place-items-center rounded-lg border px-1 text-[13px] font-medium transition-colors',
-                          p === page
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
-                        )}
-                      >
-                        {p}
-                      </button>
+                  <div className={cn('overflow-hidden rounded-xl border bg-card', loading && 'opacity-70')}>
+                    {data.results.map(doc => (
+                      <DocumentRow
+                        key={doc.id}
+                        doc={doc}
+                        query={debouncedQuery}
+                        selectedCategories={selectedCategories}
+                        saving={savingIds.has(doc.id)}
+                        onSaveToggle={toggleSave}
+                      />
                     ))}
-                    <button
-                      type="button"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
-                      aria-label="Next page"
-                      className="grid h-8 min-w-8 place-items-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
                   </div>
-                  <span className="font-mono text-xs text-muted-foreground">
-                    Showing {rangeFrom.toLocaleString()}–{rangeTo.toLocaleString()} of {count.toLocaleString()}
-                  </span>
-                </div>
-              </>
-            )}
+
+                  {user && activeFilters > 0 && (
+                    <div className="mt-4 flex flex-col gap-3 rounded-xl bg-accent px-[18px] py-4 sm:flex-row sm:items-center">
+                      <BrandMark size="md" className="shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13.5px] font-medium text-accent-foreground">
+                          Ask about these {count.toLocaleString()} documents
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">“{exampleQuestion}”</p>
+                      </div>
+                      <Button
+                        size="sm"
+                        className="shrink-0 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                        onClick={() => navigate('/chat', { state: { prompt: exampleQuestion } })}
+                      >
+                        Open in chat →
+                      </Button>
+                    </div>
+                  )}
+
+                  {/* Pagination centered under the table; range readout beneath. */}
+                  <div className="mt-5 flex flex-col items-center gap-2.5">
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => setPage(page - 1)}
+                        aria-label="Previous page"
+                        className="grid h-8 min-w-8 place-items-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      {pageWindow(page, totalPages).map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setPage(p)}
+                          aria-label={`Page ${p}`}
+                          aria-current={p === page ? 'page' : undefined}
+                          className={cn(
+                            'grid h-8 min-w-8 place-items-center rounded-lg border px-1 text-[13px] font-medium transition-colors',
+                            p === page
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                          )}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={page >= totalPages}
+                        onClick={() => setPage(page + 1)}
+                        aria-label="Next page"
+                        className="grid h-8 min-w-8 place-items-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      Showing {rangeFrom.toLocaleString()}–{rangeTo.toLocaleString()} of {count.toLocaleString()}
+                    </span>
+                  </div>
+                </>
+              )}
           </section>
-        </div>
-      </main>
+          </div>
+        </main>
       </div>
     </div>
   )
