@@ -17,13 +17,12 @@ const MODE_COPY = {
   signin: {
     overline: 'Workspace access',
     title: 'Welcome back.',
-    subtitle: 'Pick up your sessions, saved documents, and scoped chats.',
     submit: 'Sign in',
   },
   signup: {
     overline: 'New account',
-    title: "Start exploring Ethiopia's financial documents.",
-    subtitle: 'Free during beta. One account unlocks the full workspace:',
+    title: "Sign up",
+    subtitle: 'Get access to Birr AI features.',
     submit: 'Create account',
   },
   reset: {
@@ -47,10 +46,6 @@ const MODE_COPY = {
 }
 
 const SIGNUP_BENEFITS = [
-  'Cited answers to plain-language questions',
-  'Saved documents, one heart away',
-  'Chat history with resumable sessions',
-  'Questions scoped to a single document',
 ]
 
 /*
@@ -59,7 +54,7 @@ const SIGNUP_BENEFITS = [
 */
 function StatusMessage({ error, success }) {
   return (
-    <div className="min-h-[42px]" aria-live="polite">
+    <div aria-live="polite">
       {error && (
         <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
@@ -216,14 +211,10 @@ export default function AuthPage() {
           >
             <ArrowLeft className="h-4 w-4" /> Home
           </Link>
-          <ThemeToggle />
         </div>
 
-        <div className="flex flex-1 items-center justify-center py-10">
+        <div className="flex flex-1 items-center justify-center">
           <div className="w-full max-w-[420px]">
-            <div className="mb-6">
-              <BrandLockup size="md" to="/" />
-            </div>
 
             <div className="border-border/60 rounded-2xl border bg-card/95 p-6 shadow-[0_20px_50px_-25px_rgba(15,23,42,0.25)] backdrop-blur-sm sm:p-8 dark:shadow-[0_20px_60px_-25px_rgba(0,0,0,0.7)]">
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">
@@ -232,22 +223,7 @@ export default function AuthPage() {
               <h1 className="font-display mt-2 text-3xl">{copy.title}</h1>
               <p className="mt-2 text-sm text-muted-foreground">{copy.subtitle}</p>
 
-              {/* Sign-up is visually its own page: a benefits checklist replaces
-                  the compact sign-in framing. */}
-              {isSignup && (
-                <ul className="mt-4 space-y-2">
-                  {SIGNUP_BENEFITS.map((benefit) => (
-                    <li key={benefit} className="flex items-start gap-2.5 text-sm text-foreground/90">
-                      <span className="mt-0.5 grid h-4.5 w-4.5 shrink-0 place-items-center rounded-full bg-verdigris/15 p-0.5 text-verdigris">
-                        <Check className="h-3 w-3" strokeWidth={3} />
-                      </span>
-                      {benefit}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              <form onSubmit={handleSubmit} className="mt-3 space-y-4">
                 {needsEmail && (
                   <div className="space-y-2">
                     <Label htmlFor="email">Email</Label>
@@ -392,11 +368,6 @@ export default function AuthPage() {
               </div>
             </div>
 
-            <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
-              Browsing the document index requires no account. Guests can chat right away —
-              create an account afterwards to keep the conversation. Not legal advice or an
-              official interpretation of any listed institution.
-            </p>
           </div>
         </div>
       </main>
