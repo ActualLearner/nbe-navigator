@@ -242,6 +242,22 @@ class ChatEndpoint(AsyncAPIView):
             role=ChatMessage.Role.HUMAN, content=content, documents_context=document_ids
         )
 
+        # Conversational referent (#53): with no explicit ids this turn, hand
+        # the orchestrator the most recent document set the conversation
+        # pinned — the last AI answer's visible documents or the last human
+        # turn's documents_context. Binding is decided inside the pipeline
+        # (only conversation-scoped plans use it); history_rows are
+        # newest-first and were fetched before this turn's message above.
+        fallback_document_ids: list[int] = []
+        if not document_ids:
+            for msg in history_rows:
+                if msg.role == ChatMessage.Role.HUMAN and msg.documents_context:
+                    fallback_document_ids = list(msg.documents_context)
+                    break
+                if msg.role == ChatMessage.Role.AI and msg.answer_document_ids:
+                    fallback_document_ids = list(msg.answer_document_ids)
+                    break
+
         # ── 6. Run RAG chain ──────────────────────────────────────────────────
         try:
             bot = await RagChatBot.create()
@@ -265,7 +281,10 @@ class ChatEndpoint(AsyncAPIView):
         async def event_stream():
             try:
                 async for event in bot.stream_answer(
-                    content, history, explicit_document_ids=tuple(document_ids)
+                    content,
+                    history,
+                    explicit_document_ids=tuple(document_ids),
+                    fallback_document_ids=tuple(fallback_document_ids),
                 ):
                     if not event.get("done"):
                         yield _sse_data(event)

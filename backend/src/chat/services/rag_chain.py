@@ -18,7 +18,7 @@ sources are collected from whichever retrievers actually contributed.
 
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import sentry_sdk
 from asgiref.sync import sync_to_async
@@ -297,6 +297,7 @@ class RagChatBot:
         question: str,
         history: list[BaseMessage],
         explicit_document_ids: tuple[int, ...] = (),
+        fallback_document_ids: tuple[int, ...] = (),
     ) -> tuple[QueryPlan, StructuredContext | None, list, str | None]:
         """Run the deterministic retrievers the question's signals imply.
 
@@ -311,6 +312,12 @@ class RagChatBot:
         ``source_url``s, so "summarize this document" answers from the pinned
         document instead of whatever the embedding search happens to surface.
 
+        ``fallback_document_ids`` carries the documents the conversation
+        already pinned (the prior turn's answer, #53). They are bound only
+        when the user pinned none and the plan says the question is
+        conversation-scoped, so "what does it say about X" resolves to the
+        same document while corpus-wide questions stay corpus-wide.
+
         The plan is built here exactly once — with the explicit ids folded in —
         and returned so callers never recompute it with divergent inputs.
         """
@@ -319,6 +326,12 @@ class RagChatBot:
         plan = await sync_to_async(build_plan)(
             question, explicit_document_ids=explicit_document_ids
         )
+        if (
+            not explicit_document_ids
+            and fallback_document_ids
+            and plan.conversation_scope
+        ):
+            plan = replace(plan, explicit_document_ids=tuple(fallback_document_ids))
 
         structured: StructuredContext | None = None
         if plan.has_structured_intent or plan.explicit_document_ids:
@@ -483,18 +496,23 @@ class RagChatBot:
         question: str,
         history: list[BaseMessage],
         explicit_document_ids: tuple[int, ...] = (),
+        fallback_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, object]]:
         """The one answer pipeline.
 
         Yields ``{"token": ...}`` events while the LLM streams prose, then a
         terminal ``{"done": True, "result": AnswerResult, ...}`` event. The
         SSE view consumes the typed ``AnswerResult``.
+
+        ``fallback_document_ids`` is the conversation's previously pinned
+        document set (#53); ``_gather_context`` binds it only for
+        conversation-scoped questions that carry no explicit ids.
         """
         is_new_session = len(history) == 0
         transaction = sentry_sdk.start_transaction(name="chat.answer", op="chat.answer")
         try:
             plan, structured, docs, comparison_warning = await self._gather_context(
-                question, history, explicit_document_ids
+                question, history, explicit_document_ids, fallback_document_ids
             )
 
             done_event: dict[str, object]

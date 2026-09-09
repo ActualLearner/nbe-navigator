@@ -312,9 +312,20 @@ class ExplicitDocumentIdsForwardingTests(TransactionTestCase):
 
         original = bot._gather_context
 
-        async def spy(question, history, explicit_document_ids=()):
+        async def spy(
+            question,
+            history,
+            explicit_document_ids=(),
+            fallback_document_ids=(),
+        ):
             captured["explicit_document_ids"] = explicit_document_ids
-            return await original(question, history, explicit_document_ids)
+            captured["fallback_document_ids"] = fallback_document_ids
+            return await original(
+                question,
+                history,
+                explicit_document_ids,
+                fallback_document_ids,
+            )
 
         bot._gather_context = spy
 
@@ -333,3 +344,97 @@ class ExplicitDocumentIdsForwardingTests(TransactionTestCase):
             (1, 2, 3),
             "stream_answer must forward explicit_document_ids to _gather_context",
         )
+        self.assertEqual(captured.get("fallback_document_ids"), ())
+
+
+class ConversationalReferentTests(TransactionTestCase):
+    """Scope-marked follow-ups bind to the conversation's pinned document
+    when the client sends no explicit ids (#53)."""
+
+    def _bot_with_docs(self, reply: str, fake_docs: list) -> RagChatBot:
+        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        return RagChatBot(FakeVectorAdapter(fake_docs), llm)
+
+    @staticmethod
+    def _make_doc(url: str, text: str = "chunk text") -> LCDocument:
+        return LCDocument(page_content=text, metadata={"source_url": url})
+
+    def _pinned_document(self) -> object:
+        return create_document(
+            filename="pinned.pdf",
+            title="Payment Instrument Issuer Directive",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/pinned.pdf",
+        )
+
+    def test_scope_marked_followup_binds_last_pinned_document(self):
+        """\"What does it say about …\" after a pinned answer searches only the
+        pinned document — the referent resolves from the prior turn."""
+        pinned = self._pinned_document()
+        docs = [
+            self._make_doc("https://nbe.gov.et/files/other.pdf", "unrelated text"),
+            self._make_doc("https://nbe.gov.et/files/pinned.pdf", "issuer rules"),
+        ]
+        bot = self._bot_with_docs("The directive says …", docs)
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "What does it say about minimum capital?",
+                    history=[],
+                    fallback_document_ids=(pinned.id,),
+                )
+            )
+        )
+
+        done = events[-1]
+        self.assertTrue(done.get("done"))
+        # The bound referent restricts the search itself, not post-trimming.
+        self.assertEqual(
+            bot.vector_store.calls[0]["source_urls"],
+            ["https://nbe.gov.et/files/pinned.pdf"],
+        )
+        result = done["result"]
+        self.assertIn("https://nbe.gov.et/files/pinned.pdf", result.source_urls)
+        self.assertNotIn("https://nbe.gov.et/files/other.pdf", result.source_urls)
+
+    def test_followup_without_scope_markers_stays_unscoped(self):
+        """A question with no scope markers must not silently inherit the
+        conversation's earlier document — full-corpus behaviour is unchanged."""
+        pinned = self._pinned_document()
+        docs = [
+            self._make_doc("https://nbe.gov.et/files/other.pdf", "other text"),
+            self._make_doc("https://nbe.gov.et/files/pinned.pdf", "pinned text"),
+        ]
+        bot = self._bot_with_docs("Corpus-wide answer …", docs)
+
+        list(
+            _drain(
+                bot.stream_answer(
+                    "What are the capital requirements for banks?",
+                    history=[],
+                    fallback_document_ids=(pinned.id,),
+                )
+            )
+        )
+
+        self.assertIsNone(bot.vector_store.calls[0]["source_urls"])
+
+    def test_scope_markers_without_fallback_ids_stay_unscoped(self):
+        """A scope-marked question in a conversation that never pinned a
+        document must not crash and must search the whole corpus."""
+        docs = [self._make_doc("https://nbe.gov.et/files/a.pdf", "some text")]
+        bot = self._bot_with_docs("Answer …", docs)
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "What does this document say about licensing?",
+                    history=[],
+                    fallback_document_ids=(),
+                )
+            )
+        )
+
+        self.assertTrue(events[-1].get("done"))
+        self.assertIsNone(bot.vector_store.calls[0]["source_urls"])
