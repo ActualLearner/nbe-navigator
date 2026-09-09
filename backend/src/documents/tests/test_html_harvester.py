@@ -11,6 +11,7 @@ from documents.services.html_harvester import (
     harvest_html_page,
 )
 from documents.tests.factories import create_document
+from documents.tests.test_language_filter import AMHARIC_BLOCK
 
 PAGE_HTML = """
 <html><body>
@@ -175,3 +176,76 @@ class HarvestHtmlPageTests(TestCase):
 class MinExtractConstantTests(TestCase):
     def test_min_extract_chars_is_positive(self):
         self.assertGreater(MIN_EXTRACT_CHARS, 0)
+
+
+class EnglishOnlyHtmlHarvestTests(TestCase):
+    """Amharic blocks are stripped from HTML pages too (#69, D4/D5)."""
+
+    URL = "https://nbe.gov.et/amharic-notice/"
+
+    BILINGUAL_PAGE = """
+<html><body>
+<main><h1>Public Notice</h1>
+<p>%s</p>
+<p>The National Bank of Ethiopia hereby informs the public that the license
+of the institution has been revoked with effect from today, and all
+customers are advised to settle their outstanding matters directly with
+the appointed liquidator at the head office in Addis Ababa.</p>
+</main>
+</body></html>
+""" % (
+        (AMHARIC_BLOCK + " ") * 8
+    )
+
+    ALL_AMHARIC_PAGE = """
+<html><body>
+<main><h1>የባንክ መግለጫ</h1>
+<p>%s</p>
+</main>
+</body></html>
+""" % (
+        (AMHARIC_BLOCK + " ") * 8
+    )
+
+    def _doc(self):
+        return create_document(
+            filename="notice.html",
+            title="Notice",
+            source_url=self.URL,
+            doc_kind="html_page",
+        )
+
+    def test_bilingual_page_stores_english_only(self):
+        doc = self._doc()
+        session = _FakeSession({self.URL: self.BILINGUAL_PAGE})
+
+        status, error = harvest_html_page(doc, session=session)
+
+        self.assertEqual(status, "updated")
+        self.assertIsNone(error)
+        doc.refresh_from_db()
+        self.assertNotIn(AMHARIC_BLOCK[:10], doc.extracted_markdown)
+        self.assertIn("appointed liquidator", doc.extracted_markdown)
+        self.assertTrue(doc.english_extracted)
+        # Hash stays consistent with the stored (filtered) markdown.
+        self.assertEqual(doc.content_hash, _sha(doc.extracted_markdown))
+
+    def test_all_amharic_page_is_flagged(self):
+        doc = self._doc()
+        session = _FakeSession({self.URL: self.ALL_AMHARIC_PAGE})
+
+        status, error = harvest_html_page(doc, session=session)
+
+        self.assertEqual(status, "updated")
+        doc.refresh_from_db()
+        self.assertFalse(doc.english_extracted)
+        self.assertEqual(doc.extracted_markdown, "")
+
+    def test_amharic_page_is_not_queued_for_embedding(self):
+        doc = self._doc()
+        harvest_html_page(doc, session=_FakeSession({self.URL: self.ALL_AMHARIC_PAGE}))
+
+        from documents.services import etl
+
+        embed_ok, _ = etl.embed_pending_documents()
+        self.assertEqual(embed_ok, 0)

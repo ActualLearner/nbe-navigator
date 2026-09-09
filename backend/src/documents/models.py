@@ -103,6 +103,10 @@ class Document(models.Model):
     # change in place; a re-harvest skips re-embedding unless this changes.
     content_hash = models.CharField(max_length=64, null=True, blank=True)
     embedded = models.BooleanField(default=False)
+    # English-only extraction (#69, D4/D5): False when the extracted text is
+    # >90% Ethiopic. Those documents are excluded from embedding but remain
+    # listed in the index. Default True keeps the pre-D4 corpus embeddable.
+    english_extracted = models.BooleanField(default=True)
     extracted_markdown = models.TextField(blank=True, null=True)
     summary = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)

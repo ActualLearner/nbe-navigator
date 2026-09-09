@@ -17,6 +17,7 @@ import requests
 import trafilatura
 from documents.connectors.base import DEFAULT_TIMEOUT_SECONDS
 from documents.models import Document
+from documents.services.language_filter import filter_english_blocks
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,11 @@ def harvest_html_page(
         logger.warning("Skipping %s: extraction too short or empty", url)
         return "skipped", f"{url}: extraction too short"
 
-    new_hash = content_hash(markdown_text)
+    # English-only extraction (#69, D4/D5): hash the filtered text so the
+    # content hash always matches what lands in extracted_markdown. The
+    # persist step re-runs the same deterministic filter.
+    filtered_markdown = filter_english_blocks(markdown_text).markdown
+    new_hash = content_hash(filtered_markdown)
     if document.content_hash == new_hash:
         return "unchanged", None
 

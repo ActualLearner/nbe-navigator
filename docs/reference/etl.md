@@ -64,6 +64,19 @@ The harvest stage reads the 11 configured seeds from
 4. Register or update `Document` rows using `source_url` as the unique key.
 5. Return pending PDF metadata for documents that still need Markdown.
 
+### English-only extraction (#69, D4/D5)
+
+Extracted markdown is filtered to English before it is stored, in
+`documents.services.language_filter`. The markdown is split at
+double-newline block boundaries; a block whose Ethiopic-codepoint ratio
+(U+1200–U+137F) exceeds 0.5 is dropped. The raw bilingual text is never
+stored — `extracted_markdown` holds only the filtered English text, for
+both PDF and HTML-page pipelines. English-only documents pass through
+byte-identical. Documents whose overall text is more than 90% Ethiopic get
+`english_extracted=False`: they are excluded from the embed stage, counted
+as `non_english` in the harvest output, and remain listed in the index
+(the original file is still reachable via its `source_url`).
+
 ### Pagination
 
 Most category pages render their lists through the **Search & Filter Pro**

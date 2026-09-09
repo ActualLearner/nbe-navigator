@@ -1,0 +1,78 @@
+"""Language separation (D4): deterministic Ethiopic block filtering.
+
+NBE and other Ethiopian-source publications are frequently bilingual
+(Amharic + English). Amharic uses the Ethiopic Unicode block
+(U+1200–U+137F), so a trivial codepoint check is ~100% accurate — no
+probabilistic language detection (D4). After extraction, markdown is split
+at double-newline block boundaries; blocks whose Ethiopic-codepoint ratio
+exceeds 0.5 are dropped from ``extracted_markdown``. The raw bilingual text
+is never stored (D5). Documents whose overall text is more than 90%
+Ethiopic get ``english_extracted=False``: excluded from embedding, surfaced
+in harvest output, still listed in the index.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+# Ethiopic Unicode block (D4).
+ETHIOPIC_FIRST = 0x1200
+ETHIOPIC_LAST = 0x137F
+
+# Blocks above this Ethiopic ratio are dropped (D4).
+DROP_BLOCK_RATIO = 0.5
+# Documents above this overall Ethiopic ratio are flagged non-English (D4).
+NON_ENGLISH_RATIO = 0.9
+
+_BLOCK_SEPARATOR_RE = re.compile(r"\n{2,}")
+
+
+@dataclass(frozen=True, slots=True)
+class EnglishFilterResult:
+    """Filtered markdown plus the document-level English flag."""
+
+    markdown: str
+    is_english: bool
+    dropped_blocks: int
+
+
+def ethiopic_ratio(text: str) -> float:
+    """Fraction of non-whitespace codepoints in the Ethiopic block."""
+    total = sum(1 for ch in text if not ch.isspace())
+    if total == 0:
+        return 0.0
+    ethiopic = sum(1 for ch in text if ETHIOPIC_FIRST <= ord(ch) <= ETHIOPIC_LAST)
+    return ethiopic / total
+
+
+def filter_english_blocks(markdown_text: str | None) -> EnglishFilterResult:
+    """Strip Ethiopic-majority blocks; flag documents that are not English.
+
+    Blocks are split at double-newline boundaries, which in practice align
+    with section breaks in bilingual government documents (D4). When no
+    block is dropped the input is returned byte-identical — English-only
+    documents must pass through unchanged.
+    """
+    if not markdown_text:
+        return EnglishFilterResult(markdown="", is_english=True, dropped_blocks=0)
+
+    kept: list[str] = []
+    dropped = 0
+    for block in _BLOCK_SEPARATOR_RE.split(markdown_text):
+        if block.strip() and ethiopic_ratio(block) > DROP_BLOCK_RATIO:
+            dropped += 1
+            continue
+        if block.strip():
+            kept.append(block)
+
+    is_english = ethiopic_ratio(markdown_text) <= NON_ENGLISH_RATIO
+
+    if dropped == 0:
+        return EnglishFilterResult(
+            markdown=markdown_text, is_english=is_english, dropped_blocks=0
+        )
+
+    return EnglishFilterResult(
+        markdown="\n\n".join(kept), is_english=is_english, dropped_blocks=dropped
+    )

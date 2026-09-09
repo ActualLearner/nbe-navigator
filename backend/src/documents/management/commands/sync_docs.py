@@ -174,7 +174,8 @@ class Command(BaseCommand):
             f"  {connector.slug}: pages={summary.pages_visited} "
             f"created={summary.documents_created} "
             f"extracted={summary.extracted} "
-            f"skipped={summary.duplicates_skipped} errors={len(summary.errors)}"
+            f"skipped={summary.duplicates_skipped} "
+            f"non_english={summary.non_english} errors={len(summary.errors)}"
         )
         for err in summary.errors:
             logger.warning(err)

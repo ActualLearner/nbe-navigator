@@ -19,6 +19,11 @@ from documents.services.embedder import embed_document
 from documents.services.errors import DailyQuotaError
 from documents.services.extractor import extract_pdf_to_text
 from documents.services.html_harvester import harvest_html_page
+from documents.services.language_filter import (
+    NON_ENGLISH_RATIO,
+    EnglishFilterResult,
+    filter_english_blocks,
+)
 from documents.services.pdf_harvester import (
     HarvestSummary,
     PendingItem,
@@ -57,10 +62,21 @@ def _extract_markdown_from_temp_pdf(document: Document, pdf_path: Path) -> str:
 
 def persist_extracted_markdown(
     document: Document, markdown_text: str, listing_date: str | None = None
-) -> None:
-    updates: dict[str, object] = {"extracted_markdown": markdown_text}
+) -> EnglishFilterResult:
+    """Filter Amharic blocks (D4) and persist the English-only markdown (D5).
+
+    The raw bilingual text is never stored: ``extracted_markdown`` receives
+    the filtered English text, and documents that are >90% Ethiopic overall
+    get ``english_extracted=False``. Publication-date parsing runs on the
+    filtered text (issue dates are printed in the English sections).
+    """
+    result = filter_english_blocks(markdown_text)
+    updates: dict[str, object] = {
+        "extracted_markdown": result.markdown,
+        "english_extracted": result.is_english,
+    }
     publication_date = parse_publication_date(
-        markdown_text,
+        result.markdown,
         title=document.title or document.filename,
         upload_year=document.upload_year,
         upload_month=document.upload_month,
@@ -69,6 +85,13 @@ def persist_extracted_markdown(
     if publication_date:
         updates["publication_date"] = publication_date
     Document.objects.filter(pk=document.pk).update(**updates)
+    if not result.is_english:
+        logger.warning(
+            "Document %s is >%.0f%% Ethiopic — flagged english_extracted=False",
+            document.pk,
+            NON_ENGLISH_RATIO * 100,
+        )
+    return result
 
 
 def harvest_source(connector: Connector) -> HarvestSummary:
@@ -121,6 +144,11 @@ def harvest_source(connector: Connector) -> HarvestSummary:
         status, error = harvest_html_page(document, session=http)
         if status == "updated":
             summary.extracted += 1
+            # The filter ran inside harvest_html_page; re-read the flag it
+            # persisted so all-Amharic pages surface in the harvest output.
+            document.refresh_from_db(fields=["english_extracted"])
+            if not document.english_extracted:
+                summary.non_english += 1
             logger.info("Harvested HTML page %s", document.source_url)
         elif status == "unchanged":
             summary.duplicates_skipped += 1
@@ -171,9 +199,11 @@ def harvest_source(connector: Connector) -> HarvestSummary:
             summary.errors.append(f"{document.source_url}: extraction failed")
             continue
 
-        persist_extracted_markdown(
+        result = persist_extracted_markdown(
             document, markdown_text, listing_date=item.item.listing_date
         )
+        if not result.is_english:
+            summary.non_english += 1
         summary.extracted += 1
         logger.info(
             "Completed extraction for file %d/%d: %s", index, total_files, label
@@ -194,6 +224,9 @@ def embed_pending_documents(source=None) -> tuple[int, int]:
     # whole backlog (300+ documents) into a list at once is real memory.
     queryset = (
         Document.objects.filter(embedded=False)
+        # English-only extraction (#69, D4/D5): documents that are >90%
+        # Ethiopic stay out of the vector store for good.
+        .exclude(english_extracted=False)
         .exclude(extracted_markdown__isnull=True)
         .exclude(extracted_markdown="")
     )
