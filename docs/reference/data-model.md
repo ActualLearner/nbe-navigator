@@ -20,7 +20,8 @@ NBE seed pages.
 | `upload_year` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
 | `upload_month` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
 | `embedded` | BooleanField | True after vectors have been written to pgvector. |
-| `extracted_markdown` | TextField, nullable | Durable Markdown extracted from the PDF. |
+| `english_extracted` | BooleanField | False when the extracted text is >90% Ethiopic (#69, D4/D5); those documents are excluded from embedding but remain listed in the index. |
+| `extracted_markdown` | TextField, nullable | Durable, **English-only** Markdown extracted from the document. |
 | `summary` | TextField, nullable | Short generated summary or fallback message. |
 | `created_at` | DateTimeField | First discovery time. |
 | `updated_at` | DateTimeField | Last metadata/content update time. |
@@ -35,7 +36,9 @@ Invariants:
 - `source_url` remains unique.
 - Original PDFs are temporary and are not stored in the database or repo.
 - `extracted_markdown` is persisted so embedding and summary retries do not
-  require another PDF download.
+  require another PDF download, and holds English-only text: Ethiopic-majority
+  blocks are stripped at extraction time and the raw bilingual text is never
+  stored (#69, decisions D4/D5).
 - `embedded=False` plus non-empty `extracted_markdown` means the document is
   staged for embedding.
 - `embedded=True` plus `summary=NULL` means the document is staged for summary.

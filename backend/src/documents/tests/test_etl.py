@@ -8,6 +8,11 @@ from documents.connectors.base import DiscoveredItem
 from documents.connectors.nbe import NbePdfConnector
 from documents.services import etl
 from documents.tests.factories import create_document, source
+from documents.tests.test_language_filter import (
+    ALL_AMHARIC_MARKDOWN,
+    BILINGUAL_MARKDOWN,
+    has_ethiopic,
+)
 
 
 class _DiscoveringConnector(NbePdfConnector):
@@ -395,3 +400,101 @@ class SummarizerThresholdTests(TestCase):
         self.assertEqual((summary_ok, summary_err), (0, 0))
         doc.refresh_from_db()
         self.assertEqual(doc.summary, "")
+
+
+class EnglishOnlyExtractionTests(TestCase):
+    """English-only extraction at the persist seam (#69, D4/D5)."""
+
+    def _harvest(self, extracted_markdown):
+        nbe = source("nbe")
+        discovered = _item("https://example.com/bilingual.pdf")
+
+        temp_file = NamedTemporaryFile(delete=False, suffix=".pdf")
+        pdf_path = Path(temp_file.name)
+        temp_file.close()
+
+        with patch("documents.services.etl.time.sleep"), patch(
+            "documents.services.etl.download_pdf_to_file",
+            return_value=pdf_path,
+        ), patch.object(etl, "extract_pdf_to_text", return_value=extracted_markdown):
+            summary = etl.harvest_source(_DiscoveringConnector([discovered]))
+
+        document = nbe.documents.get(source_url=discovered.source_url)
+        return document, summary
+
+    def test_bilingual_extraction_stores_english_only(self):
+        document, summary = self._harvest(BILINGUAL_MARKDOWN)
+
+        self.assertFalse(has_ethiopic(document.extracted_markdown))
+        self.assertIn("National Bank of Ethiopia", document.extracted_markdown)
+        self.assertIn("prescribed ratio", document.extracted_markdown)
+        # Bilingual but under the 90% threshold — still English-extracted.
+        self.assertTrue(document.english_extracted)
+        self.assertEqual(summary.non_english, 0)
+
+    def test_all_amharic_document_is_flagged_and_surfaced(self):
+        document, summary = self._harvest(ALL_AMHARIC_MARKDOWN)
+
+        self.assertFalse(document.english_extracted)
+        self.assertFalse(has_ethiopic(document.extracted_markdown))
+        self.assertEqual(summary.non_english, 1)
+
+    def test_flagged_document_is_not_queued_for_embedding(self):
+        create_document(
+            filename="amharic.pdf",
+            title="Amharic",
+            source_url="https://example.com/flagged-amharic.pdf",
+            embedded=False,
+            english_extracted=False,
+            extracted_markdown="## Page 1",
+        )
+
+        with patch.object(etl, "embed_document") as mock_embed_document:
+            embed_ok, embed_err = etl.embed_pending_documents()
+
+        self.assertEqual((embed_ok, embed_err), (0, 0))
+        mock_embed_document.assert_not_called()
+
+    def test_english_document_passes_through_byte_identical(self):
+        markdown = "\n\n".join(
+            [
+                "# Reserve Requirement Directive",
+                "## Page 1",
+                "Every bank shall hold reserves with the Bank.",
+                "Issued December 31, 2025.",
+            ]
+        )
+
+        document, summary = self._harvest(markdown)
+
+        self.assertEqual(document.extracted_markdown, markdown)
+        self.assertTrue(document.english_extracted)
+        self.assertEqual(summary.non_english, 0)
+
+    def test_non_english_document_is_excluded_from_embedding(self):
+        create_document(
+            filename="amharic.pdf",
+            title="Amharic",
+            source_url="https://example.com/amharic.pdf",
+            embedded=False,
+            english_extracted=False,
+            extracted_markdown="# still has text",
+        )
+        create_document(
+            filename="english.pdf",
+            title="English",
+            source_url="https://example.com/english.pdf",
+            embedded=False,
+            english_extracted=True,
+            extracted_markdown="# content",
+        )
+
+        with patch.object(etl, "embed_document") as mock_embed_document:
+
+            async def _fake_embed(document, markdown_text):
+                return 2
+
+            mock_embed_document.side_effect = _fake_embed
+            embed_ok, embed_err = etl.embed_pending_documents()
+
+        self.assertEqual((embed_ok, embed_err), (1, 0))
