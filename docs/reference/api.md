@@ -63,7 +63,8 @@ Query parameters:
 | Parameter | Values |
 |-----------|--------|
 | `q` | Text search across title, filename, category, source URL, and summary. |
-| `category` | Exact category value. |
+| `category` | Exact category value; comma-separated values multi-select. |
+| `source` | Source slug (e.g. `nbe`); comma-separated slugs (`nbe,esx`) multi-select (#76). Unknown slugs match nothing. |
 | `embedded` | `true` or `false`. |
 | `has_summary` | `true` or `false`. |
 | `saved` | `true` or `false`, scoped to the authenticated user. |
@@ -76,11 +77,21 @@ Query parameters:
 | `page_size` | Page size, capped by the paginator. |
 
 Response includes pagination metadata, filtered results, available categories,
-available file types, the filtered upload-year range, embedded counts, document
-stats, richer computed metadata, and whether each row is saved by the current
-user.
+available file types, a `sources` facet (slug, name, and document count per
+institution, computed excluding the source filter itself), the filtered
+upload-year range, embedded counts, document stats, richer computed metadata,
+and whether each row is saved by the current user. Each result row carries its
+institution as `source_slug` / `source_name` (#76).
 
 Legacy compatibility: `GET /api/` currently serves the same document index.
+
+### `GET /api/documents/categories/`
+
+Categories grouped by source for the filter UI (#76): one group per Source
+that has indexable documents, each carrying that source's category counts
+over the whole public index. HTML-page documents are never included.
+
+Auth: public (anonymous-friendly).
 
 ### `GET /api/documents/<document_id>/`
 

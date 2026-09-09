@@ -29,6 +29,11 @@ class DocumentSerializer(serializers.ModelSerializer):
     file_extension = serializers.SerializerMethodField()
     source_host = serializers.SerializerMethodField()
     source_page_host = serializers.SerializerMethodField()
+    # The Source institution (D2) — not to be confused with source_host,
+    # which is the hostname of the file URL. Rows and detail both surface
+    # the institution so multi-source rows are distinguishable (#76).
+    source_slug = serializers.CharField(source="source.slug", read_only=True)
+    source_name = serializers.CharField(source="source.name", read_only=True)
     has_summary = serializers.SerializerMethodField()
     has_extracted_text = serializers.SerializerMethodField()
     saved_by_current_user = serializers.SerializerMethodField()
@@ -119,6 +124,8 @@ class DocumentSerializer(serializers.ModelSerializer):
             "file_extension",
             "source_url",
             "source_host",
+            "source_slug",
+            "source_name",
             "source_page",
             "source_page_host",
             "summary",
