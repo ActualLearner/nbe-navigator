@@ -265,9 +265,10 @@ export default function DocumentDetailPage() {
                 </Button>
               </div>
 
-              <dl className="mt-6 grid max-w-[860px] grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border min-[880px]:grid-cols-4">
+              <dl className="mt-6 grid max-w-[860px] grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border min-[880px]:grid-cols-5">
                 <MetaCell label="Published" value={formatPublicationLabel(doc.publication_date, { style: 'long' })} />
                 <MetaCell label="Category" value={doc.category || 'Uncategorized'} />
+                <MetaCell label="Institution" value={doc.source_name || '—'} />
                 <MetaCell label="First indexed" value={formatTimestamp(doc.created_at)} />
                 <MetaCell label="Source" value={urlWithoutProtocol(doc.source_url)} mono />
               </dl>

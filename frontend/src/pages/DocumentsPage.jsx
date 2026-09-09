@@ -116,14 +116,14 @@ function RailHeading({ children }) {
   return <h5 className="mb-2 mt-[18px] text-[12.5px] font-medium">{children}</h5>
 }
 
-// Radio-style single-select row for the Source facet (one active source).
-function SourceOption({ label, count, checked, onSelect }) {
+// Checkbox-style row for the Source facet (multi-select, #76).
+function SourceOption({ label, count, checked, onToggle }) {
   return (
     <button
       type="button"
-      role="radio"
+      role="checkbox"
       aria-checked={checked}
-      onClick={onSelect}
+      onClick={onToggle}
       className={cn(
         'group flex w-full items-center gap-2.5 py-[5px] text-left text-[13.5px] leading-tight text-foreground',
         checked && 'font-medium'
@@ -132,13 +132,13 @@ function SourceOption({ label, count, checked, onSelect }) {
       <span
         aria-hidden="true"
         className={cn(
-          'grid h-4 w-4 shrink-0 place-items-center rounded-full border-[1.5px] transition-colors',
+          'grid h-4 w-4 shrink-0 place-items-center rounded-[5px] border-[1.5px] transition-colors',
           checked
             ? 'border-primary bg-primary text-primary-foreground'
             : 'border-border bg-card group-hover:border-primary'
         )}
       >
-        {checked && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+        {checked && <Check className="h-3 w-3" strokeWidth={3} />}
       </span>
       <span className="min-w-0 truncate">{label}</span>
       {count !== undefined && (
@@ -147,6 +147,15 @@ function SourceOption({ label, count, checked, onSelect }) {
         </span>
       )}
     </button>
+  )
+}
+
+// Muted source-name header above each grouped category block (#76).
+function SourceGroupHeading({ children }) {
+  return (
+    <p className="mb-1 mt-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground/80">
+      {children}
+    </p>
   )
 }
 
@@ -209,7 +218,7 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
           )}
           <span>PDF</span>
           <span aria-hidden="true">·</span>
-          <span>{doc.source_host || urlHost(doc.source_url)}</span>
+          <span>{doc.source_name || doc.source_host || urlHost(doc.source_url)}</span>
           {/* Mobile: category + date fold into the meta line */}
           {doc.category && (
             <span className="md:hidden" aria-hidden="true">·</span>
@@ -308,6 +317,22 @@ export default function DocumentsPage() {
   const debouncedQuery = useDebounce(query, 280)
 
   const selectedCategories = useMemo(() => (category ? category.split(',') : []), [category])
+  const selectedSources = useMemo(
+    () => (source ? source.split(',').filter(Boolean) : []),
+    [source]
+  )
+
+  // Categories grouped by source (#76): the rail renders one muted header
+  // per source and narrows to the selected sources. Flat facets from the
+  // index response remain the fallback when this request fails.
+  const [sourceGroups, setSourceGroups] = useState([])
+  useEffect(() => {
+    let alive = true
+    api.documents.categoriesGrouped()
+      .then(groups => { if (alive) setSourceGroups(Array.isArray(groups) ? groups : []) })
+      .catch(() => { if (alive) setSourceGroups([]) })
+    return () => { alive = false }
+  }, [])
 
   const fetchDocuments = useCallback(() => {
     let alive = true
@@ -350,6 +375,12 @@ export default function DocumentsPage() {
       ? selectedCategories.filter(c => c !== name)
       : [...selectedCategories, name]
     setCategory(next.join(','))
+  }
+  function toggleSource(slug) {
+    const next = selectedSources.includes(slug)
+      ? selectedSources.filter(s => s !== slug)
+      : [...selectedSources, slug]
+    setSource(next.join(','))
   }
   function toggleRecent(value) {
     setYearFrom(''); setYearTo('')
@@ -405,7 +436,9 @@ export default function DocumentsPage() {
   const categoryCounts = data?.category_counts || {}
   const sourceOptions = data?.sources || []
   const totalSourceCount = sourceOptions.reduce((sum, s) => sum + s.count, 0)
-  const selectedSourceName = sourceOptions.find(s => s.slug === source)?.name || source
+  const sourceNameBySlug = Object.fromEntries(
+    sourceOptions.map(option => [option.slug, option.name])
+  )
 
   const yearRangeLabel = yearFrom && yearTo
     ? (yearFrom === yearTo ? yearFrom : `${yearFrom}–${yearTo}`)
@@ -437,16 +470,16 @@ export default function DocumentsPage() {
       </div>
 
       <RailHeading>Source</RailHeading>
-      {/* Single-select: counts come from the API's sources facet, which is
-          computed excluding the source filter itself so switching never
+      {/* Multi-select (#76): counts come from the API's sources facet, which
+          is computed excluding the source filter itself so toggling never
           hides other options. */}
-      <div role="radiogroup" aria-label="Filter by source">
+      <div role="group" aria-label="Filter by source">
         {sourceOptions.length > 0 && (
           <SourceOption
             label="All Sources"
             count={totalSourceCount}
-            checked={!source}
-            onSelect={() => setSource('')}
+            checked={selectedSources.length === 0}
+            onToggle={() => setSource('')}
           />
         )}
         {sourceOptions.map(option => (
@@ -454,29 +487,60 @@ export default function DocumentsPage() {
             key={option.slug}
             label={option.name}
             count={option.count}
-            checked={source === option.slug}
-            onSelect={() => setSource(source === option.slug ? '' : option.slug)}
+            checked={selectedSources.includes(option.slug)}
+            onToggle={() => toggleSource(option.slug)}
           />
         ))}
       </div>
 
       <div className="mt-[18px] h-px bg-border" />
       <RailHeading>Category</RailHeading>
-      <div>
-        {(data?.categories || []).map(name => {
-          const facetCount = categoryCounts[name] ?? 0
-          return (
-            <Facet
-              key={name}
-              label={name}
-              count={facetCount}
-              checked={selectedCategories.includes(name)}
-              dimmed={facetCount === 0}
-              onToggle={() => toggleCategory(name)}
-            />
+      {sourceGroups.length > 0 ? (
+        // Grouped under muted source-name headers (#76); with nothing
+        // selected every source's categories are shown, and selecting
+        // sources narrows the groups. Counts are per source-group so they
+        // stay stable while other filters change; the index response's
+        // category_counts still drives the dimmed state.
+        sourceGroups
+          .filter(
+            group =>
+              selectedSources.length === 0 ||
+              selectedSources.includes(group.slug)
           )
-        })}
-      </div>
+          .map(group => (
+            <div key={group.slug}>
+              <SourceGroupHeading>{group.name}</SourceGroupHeading>
+              {group.categories.map(cat => (
+                <Facet
+                  key={`${group.slug}:${cat.name}`}
+                  label={cat.name}
+                  count={cat.count}
+                  checked={selectedCategories.includes(cat.name)}
+                  dimmed={(categoryCounts[cat.name] ?? cat.count) === 0}
+                  onToggle={() => toggleCategory(cat.name)}
+                />
+              ))}
+            </div>
+          ))
+      ) : (
+        // Fallback: flat facets from the index response (grouped request
+        // failed or is still loading).
+        <div>
+          {(data?.categories || []).map(name => {
+            const facetCount = categoryCounts[name] ?? 0
+            return (
+              <Facet
+                key={name}
+                label={name}
+                count={facetCount}
+                checked={selectedCategories.includes(name)}
+                dimmed={facetCount === 0}
+                onToggle={() => toggleCategory(name)}
+              />
+            )
+          })}
+        </div>
+      )}
 
       <div className="mt-[18px] h-px bg-border" />
       <RailHeading>Published</RailHeading>
@@ -597,7 +661,7 @@ export default function DocumentsPage() {
               <div className="mb-4">
                 <h1 className="font-display text-[26px]">Documents</h1>
                 <p className="mt-1 text-[13px] text-muted-foreground">
-                  {allDocuments.length.toLocaleString()} downloadable files from nbe.gov.et · publication dates, official links
+                  {allDocuments.length.toLocaleString()} downloadable files from official sources · publication dates, official links
                 </p>
               </div>
 
@@ -637,9 +701,13 @@ export default function DocumentsPage() {
               <div className="mb-4 flex min-h-[26px] flex-wrap items-center gap-2">
                 {activeFilters > 0 && <span className="text-xs text-muted-foreground">Filtered by</span>}
                 {debouncedQuery && <AppliedChip label={`“${debouncedQuery}”`} onRemove={() => setQuery('')} />}
-                {source && (
-                  <AppliedChip label={selectedSourceName} onRemove={() => setSource('')} />
-                )}
+                {selectedSources.map(slug => (
+                  <AppliedChip
+                    key={slug}
+                    label={sourceNameBySlug[slug] || slug}
+                    onRemove={() => toggleSource(slug)}
+                  />
+                ))}
                 {selectedCategories.map(name => (
                   <AppliedChip key={name} label={name} onRemove={() => toggleCategory(name)} />
                 ))}

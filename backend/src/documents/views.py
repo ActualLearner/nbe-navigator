@@ -50,6 +50,41 @@ class SourceListView(APIView):
         return Response(SourceSerializer(queryset, many=True).data)
 
 
+class SourceCategoryGroupsView(APIView):
+    """Categories grouped by source for the filter UI (#76, D14).
+
+    Returns one group per Source that has indexable documents, each with its
+    category counts over the whole public index (html_page documents are
+    chat-retrieval-only and never appear here, D3/#70). The frontend narrows
+    the groups to the selected sources; the index endpoint's flat category
+    facets keep doing per-filter narrowing.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        rows = (
+            Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE)
+            .exclude(category="")
+            .exclude(category__isnull=True)
+            .values("source__slug", "source__name", "category")
+            .annotate(total=Count("id"))
+            .order_by("source__slug", "category")
+        )
+        groups: dict[tuple[str, str], list[dict]] = {}
+        for row in rows:
+            key = (row["source__slug"], row["source__name"])
+            groups.setdefault(key, []).append(
+                {"name": row["category"], "count": row["total"]}
+            )
+        return Response(
+            [
+                {"slug": slug, "name": name, "categories": categories}
+                for (slug, name), categories in sorted(groups.items())
+            ]
+        )
+
+
 def _parse_bool(value: str, name: str) -> bool | None:
     normalized = (value or "").strip().lower()
     if not normalized:
@@ -202,7 +237,11 @@ class DocumentIndexView(APIView):
             .lower()
         )
         recent = (request.query_params.get("recent") or "").strip().lower()
-        source_slug = (request.query_params.get("source") or "").strip().lower()
+        # One source ("nbe") or several ("nbe,esx") — the UI multi-selects.
+        source_param = (request.query_params.get("source") or "").strip().lower()
+        source_slugs = [
+            part.strip() for part in source_param.split(",") if part.strip()
+        ]
 
         if year_from and year_to and year_from > year_to:
             raise ValidationError({"year_to": "To year must be after from year."})
@@ -219,7 +258,9 @@ class DocumentIndexView(APIView):
         # html_page documents are chat-retrieval-only (D3, #70): never in the
         # index, facets, or stats — and the detail endpoint 404s for them.
         queryset = _with_publication_parts(
-            Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE)
+            Document.objects.exclude(
+                doc_kind=Document.DocKind.HTML_PAGE
+            ).select_related("source")
         )
 
         if query:
@@ -266,8 +307,9 @@ class DocumentIndexView(APIView):
         # narrows the category list (dependent-filter behavior).
         source_facet_queryset = queryset
 
-        if source_slug:
-            queryset = queryset.filter(source__slug=source_slug)
+        if source_slugs:
+            # Fail closed: unknown slugs simply contribute no documents.
+            queryset = queryset.filter(source__slug__in=source_slugs)
 
         category_options_queryset = queryset
         if category:
@@ -417,8 +459,10 @@ class DocumentDetailView(APIView):
 
     def get_object(self, pk: int):
         try:
-            return Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE).get(
-                pk=pk
+            return (
+                Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE)
+                .select_related("source")
+                .get(pk=pk)
             )
         except Document.DoesNotExist as exc:
             raise NotFound("Document not found.") from exc

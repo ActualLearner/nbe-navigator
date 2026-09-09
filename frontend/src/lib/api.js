@@ -248,6 +248,8 @@ export const api = {
       publicRequest(withQuery(`/api/documents/${id}/`, { include_markdown: includeMarkdown ? 'true' : '' })),
     save: (id) => request(`/api/documents/${id}/save/`, { method: 'POST' }),
     unsave: (id) => request(`/api/documents/${id}/save/`, { method: 'DELETE' }),
+    // Categories grouped by source (#76) — powers the grouped filter rail.
+    categoriesGrouped: () => publicRequest('/api/documents/categories/'),
   },
   sources: {
     list: () => publicRequest('/api/sources/'),
