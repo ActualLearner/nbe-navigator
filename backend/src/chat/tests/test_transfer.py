@@ -10,20 +10,7 @@ from documents.models import SavedDocument
 from documents.tests.factories import create_document
 from rest_framework import status
 from rest_framework.test import APIClient
-from users.models import User
-
-
-def make_user(email: str, *, anonymous: bool = False) -> User:
-    import uuid
-
-    user = User.objects.create(
-        supabase_id=uuid.uuid4(), email=email or f"{uuid.uuid4()}@guest.local"
-    )
-    if anonymous:
-        # The authentication layer stashes this per-request; tests set it
-        # directly to simulate an anonymous Supabase session.
-        user.auth_is_anonymous = True
-    return user
+from users.tests import create_test_user as make_user
 
 
 class TransferTokenMintViewTests(TransactionTestCase):

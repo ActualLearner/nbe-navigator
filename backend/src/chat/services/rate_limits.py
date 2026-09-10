@@ -73,6 +73,9 @@ def _limits_for(user, action: str) -> dict[str, int | None]:
 
 def _spend(user, action: str, kind: str, limit: int, now: datetime) -> None:
     """Atomically spend one unit; raise when the window's limit is reached."""
+    # Precondition (DBC): a configured limit of zero or less is a settings
+    # bug — fail loudly at the seam instead of silently rejecting everyone.
+    assert limit >= 1, f"{action}.{kind} limit must be >= 1, got {limit}"
     start = _window_start(now, kind)
     RateLimitCounter.objects.get_or_create(
         user=user, action=action, window_start=start, defaults={"count": 0}

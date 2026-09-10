@@ -153,20 +153,22 @@ class RagChatBot:
     async def create(
         cls,
         model_name: str | None = None,
-        temperature: float = 0.2,
+        temperature: float | None = None,
     ) -> "RagChatBot":
         """Async factory — the only correct way to instantiate RagChatBot."""
+        from django.conf import settings
+
         vector_store = await get_vector_store()
         if model_name is None:
-            from django.conf import settings
-
             model_name = settings.GROQ_MODEL
         # Cap completion tokens (Groq free-tier TPM counts input + output)
         # and keep the reasoning model from burning budget before answering.
         llm = ChatGroq(
             model=model_name,
-            temperature=temperature,
-            max_tokens=2048,
+            temperature=(
+                settings.ANSWER_TEMPERATURE if temperature is None else temperature
+            ),
+            max_tokens=settings.ANSWER_MAX_TOKENS,
             reasoning_effort="low",
         )
         return cls(vector_store, llm)
