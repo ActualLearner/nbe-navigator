@@ -71,6 +71,15 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 GUEST_MESSAGE_LIMIT = int(os.environ.get("GUEST_MESSAGE_LIMIT", "5"))
 # Groq deprecates models periodically — never hardcode the id at call sites.
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+# Per-tier answer models (D35). v2 ships everyone on `free` with admin-only
+# tier assignment; billing is v3. Higher tiers are placeholders — uncomment
+# and point them at real models when tiers go on sale. Embeddings stay
+# uniform across tiers (D35); this mapping never touches the embedder.
+MODEL_TIERS = {
+    "free": GROQ_MODEL,
+    # "pro": GROQ_MODEL,
+    # "team": GROQ_MODEL,
+}
 
 # D21/D22 router mode: "llm" classifies questions via one structured-output
 # Groq call (falling back to the regex planner on any failure); "regex" never
