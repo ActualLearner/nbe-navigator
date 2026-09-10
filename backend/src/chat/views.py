@@ -3,6 +3,7 @@ import logging
 import time
 
 from adrf.views import APIView as AsyncAPIView
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count
@@ -11,7 +12,6 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .models import ChatMessage, ChatSession
@@ -23,6 +23,7 @@ from .serializers import (
     SessionSerializer,
 )
 from .services.rag_chain import RagChatBot
+from .services.rate_limits import RateLimitExceeded, enforce_chat_message_quota
 from .services.tiers import resolve_answer_model
 
 logger = logging.getLogger("chat.views")
@@ -152,11 +153,6 @@ class ChatEndpoint(AsyncAPIView):
     chain, persists both turns, and returns the AI message.
     """
 
-    # Each request here fans out to paid LLM APIs — throttle it much harder
-    # than the global default (rate configured under "chat" in settings).
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "chat"
-
     async def post(self, request, session_id):
         # Wall-clock start for answer latency capture (duration_ms on the AI
         # message): request received → final content persisted.
@@ -223,6 +219,35 @@ class ChatEndpoint(AsyncAPIView):
                     },
                     status=status.HTTP_429_TOO_MANY_REQUESTS,
                 )
+
+        # ── 3b. Per-tier rate limits (D36, #143) — before any LLM work ──────
+        # DB-backed counters, fail fast. Guests sit under the #133 lifetime
+        # quota above; this adds the tier's daily + burst windows. The
+        # counter write is sync ORM — dispatched off the event loop.
+        try:
+            await sync_to_async(enforce_chat_message_quota)(request.user)
+        except RateLimitExceeded as exc:
+            if exc.kind == "per_day":
+                detail = (
+                    f"You've sent {exc.limit} messages today, this workspace's "
+                    "daily limit. Your allowance resets at 00:00 UTC."
+                )
+                code = "rate_limited_daily"
+            else:
+                detail = (
+                    "You're sending messages too quickly. Wait a moment "
+                    "and try again."
+                )
+                code = "rate_limited_burst"
+            return Response(
+                {
+                    "detail": detail,
+                    "user_message": detail,
+                    "code": code,
+                    "reset_at": exc.reset_at.isoformat(),
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         # ── 4. Build history ──────────────────────────────────────────────────
         # Most recent messages only, restored to chronological order.

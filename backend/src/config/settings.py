@@ -102,20 +102,34 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": os.environ.get("THROTTLE_ANON", "60/min"),
         "user": os.environ.get("THROTTLE_USER", "120/min"),
-        # The chat endpoint drives paid LLM calls — keep it much tighter.
-        "chat": os.environ.get("THROTTLE_CHAT", "10/min"),
+        # The chat endpoint's per-tier LLM limits are DB-backed counters
+        # (D36, chat.services.rate_limits) — LocMem throttles are per-process
+        # and reset on dyno restart, so they must not gate paid LLM calls.
     },
     "EXCEPTION_HANDLER": "config.exceptions.readable_exception_handler",
 }
 
-# The throttle cache (LocMem) outlives per-test database resets, so real rates
-# would make the suite order-dependent. Effectively disable them under test.
+# Per-tier LLM rate limits (D36, #143): fixed UTC windows, applied only to
+# LLM-costing endpoints — browsing/index/search stay unlimited. Guests
+# additionally live under the #133 lifetime quota. Unknown tiers fall back
+# to `free` (fail-closed). An action absent from a tier's mapping is unlimited.
+RATE_LIMITS = {
+    "free": {
+        "chat_message": {"per_day": 20, "per_minute": 6},
+    },
+    # "pro": {"chat_message": {"per_day": 100, "per_minute": 20}},
+}
+
+# The throttle cache (LocMem) outlives per-test database resets, and the
+# D36 DB counters would likewise make suites that send many messages per
+# minute order-dependent. Effectively disable both under test — the
+# rate-limit tests override RATE_LIMITS explicitly.
 if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         "anon": "10000/min",
         "user": "10000/min",
-        "chat": "10000/min",
     }
+    RATE_LIMITS = {}
 
 INSTALLED_APPS = [
     "django.contrib.admin",
