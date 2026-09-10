@@ -23,6 +23,7 @@ from .serializers import (
     SessionSerializer,
 )
 from .services.rag_chain import RagChatBot
+from .services.tiers import resolve_answer_model
 
 logger = logging.getLogger("chat.views")
 
@@ -260,7 +261,7 @@ class ChatEndpoint(AsyncAPIView):
 
         # ── 6. Run RAG chain ──────────────────────────────────────────────────
         try:
-            bot = await RagChatBot.create()
+            bot = await RagChatBot.create(model_name=resolve_answer_model(request.user))
         except Exception:
             await human_msg.adelete()
             logger.exception(

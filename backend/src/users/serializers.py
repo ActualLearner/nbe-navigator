@@ -13,11 +13,19 @@ class AccountSerializer(serializers.ModelSerializer):
             "full_name",
             "organization",
             "role",
+            "tier",
             "preferred_home",
             "created_at",
             "last_seen_at",
         ]
-        read_only_fields = ["id", "supabase_id", "email", "created_at", "last_seen_at"]
+        read_only_fields = [
+            "id",
+            "supabase_id",
+            "email",
+            "tier",
+            "created_at",
+            "last_seen_at",
+        ]
 
     def validate_full_name(self, value):
         return value.strip()
