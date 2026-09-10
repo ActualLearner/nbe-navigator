@@ -43,7 +43,9 @@ class DurationCaptureTests(TransactionTestCase):
             async_to_sync(_collect)(response)
 
     def test_duration_ms_saved_on_assistant_message(self):
-        async def stream(content, history, explicit_document_ids=()):
+        async def stream(
+            content, history, explicit_document_ids=(), fallback_document_ids=()
+        ):
             yield {
                 "done": True,
                 "result": AnswerResult(
@@ -66,7 +68,9 @@ class DurationCaptureTests(TransactionTestCase):
     def test_human_message_has_no_duration(self):
         """duration_ms measures answer generation only; the human turn has none."""
 
-        async def stream(content, history, explicit_document_ids=()):
+        async def stream(
+            content, history, explicit_document_ids=(), fallback_document_ids=()
+        ):
             yield {
                 "done": True,
                 "result": AnswerResult(

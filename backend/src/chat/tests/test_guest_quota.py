@@ -38,7 +38,9 @@ class GuestQuotaTests(TransactionTestCase):
         with patch("chat.views.RagChatBot.create") as mock_create:
             mock_bot = AsyncMock()
 
-            async def mock_stream(content, history, explicit_document_ids=()):
+            async def mock_stream(
+                content, history, explicit_document_ids=(), fallback_document_ids=()
+            ):
                 yield {
                     "done": True,
                     "result": AnswerResult(

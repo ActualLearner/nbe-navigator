@@ -19,7 +19,13 @@ from datetime import date
 
 from django.conf import settings
 
-from .question_signals import _SCOPE_RE, DateWindow, QueryPlan, active_category_vocab
+from .question_signals import (
+    _CONVERSATIONAL_REFERENT_RE,
+    _SCOPE_RE,
+    DateWindow,
+    QueryPlan,
+    active_category_vocab,
+)
 
 logger = logging.getLogger("chat.router")
 
@@ -271,8 +277,11 @@ def _plan_from_payload(
         date_windows=windows,
         topic_text=question if is_content else None,
         explicit_document_ids=tuple(explicit_document_ids),
-        conversation_scope=bool(explicit_document_ids)
-        or bool(_SCOPE_RE.search(question)),
+        conversation_scope=(
+            bool(explicit_document_ids)
+            or bool(_SCOPE_RE.search(question))
+            or bool(_CONVERSATIONAL_REFERENT_RE.search(question))
+        ),
         wants_count=wants_count,
         wants_availability=wants_availability,
         wants_list=wants_list,

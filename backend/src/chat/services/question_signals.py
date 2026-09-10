@@ -61,6 +61,19 @@ _SCOPE_RE = re.compile(
     re.I,
 )
 
+# Conversational referents (#53): pronoun-style follow-ups to a document the
+# conversation already pinned ("what does it say about X"). Conservative on
+# purpose — over-matching would bind later questions to a stale document.
+_CONVERSATIONAL_REFERENT_RE = re.compile(
+    r"\bwhat does it (say|cover|require|apply|mention)\b"
+    r"|\bdoes it (say|cover|require|apply|mention)\b"
+    r"|\btell me more\b"
+    r"|\bmore (?:detail|details)\b"
+    r"|\belaborate\b"
+    r"|\bsummarize it\b",
+    re.I,
+)
+
 
 def _term_pattern(term: str) -> re.Pattern[str]:
     """Word-boundary pattern for a category name or alias string.
@@ -275,7 +288,11 @@ def build_regex_plan(
         date_windows=(date_window,) if date_window else (),
         topic_text=text if is_content else None,
         explicit_document_ids=tuple(explicit_document_ids),
-        conversation_scope=bool(explicit_document_ids) or bool(_SCOPE_RE.search(text)),
+        conversation_scope=(
+            bool(explicit_document_ids)
+            or bool(_SCOPE_RE.search(text))
+            or bool(_CONVERSATIONAL_REFERENT_RE.search(text))
+        ),
         wants_count=wants_count,
         wants_availability=wants_availability,
         wants_list=wants_list,

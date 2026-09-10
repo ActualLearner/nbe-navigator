@@ -47,7 +47,9 @@ class ChatEndpointTests(TransactionTestCase):
         with patch("chat.views.RagChatBot.create") as mock_create:
             mock_bot = AsyncMock()
 
-            async def mock_stream(content, history, explicit_document_ids=()):
+            async def mock_stream(
+                content, history, explicit_document_ids=(), fallback_document_ids=()
+            ):
                 yield {
                     "done": True,
                     "result": AnswerResult(
@@ -88,7 +90,9 @@ class ChatEndpointTests(TransactionTestCase):
         with patch("chat.views.RagChatBot.create") as mock_create:
             mock_bot = AsyncMock()
 
-            async def mock_stream(content, history, explicit_document_ids=()):
+            async def mock_stream(
+                content, history, explicit_document_ids=(), fallback_document_ids=()
+            ):
                 captured["explicit_document_ids"] = explicit_document_ids
                 yield {
                     "done": True,
@@ -172,3 +176,119 @@ class ChatEndpointTests(TransactionTestCase):
             1,
             "human message must be retained after a streaming failure",
         )
+
+
+class ConversationalReferentEndpointTests(TransactionTestCase):
+    """The endpoint derives fallback_document_ids from the prior turn's
+    pinned documents when the request carries no document_ids (#53)."""
+
+    def setUp(self):
+        import uuid
+
+        self.user = User.objects.create(
+            email="referent@example.com", supabase_id=uuid.uuid4()
+        )
+        self.session = ChatSession.objects.create(user=self.user, name="Referents")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def _mock_bot(self, captured: dict):
+        from contextlib import contextmanager
+        from unittest.mock import AsyncMock, patch
+
+        @contextmanager
+        def _patched():
+            with patch("chat.views.RagChatBot.create") as mock_create:
+                mock_bot = AsyncMock()
+
+                async def mock_stream(
+                    content,
+                    history,
+                    explicit_document_ids=(),
+                    fallback_document_ids=(),
+                ):
+                    captured["explicit_document_ids"] = explicit_document_ids
+                    captured["fallback_document_ids"] = fallback_document_ids
+                    yield {
+                        "done": True,
+                        "result": AnswerResult(
+                            answer="A scoped answer.",
+                            source_urls=[],
+                            came_from_structured_facts=False,
+                        ),
+                        "session_name": None,
+                        "documents": [],
+                    }
+
+                mock_bot.stream_answer = mock_stream
+                mock_create.return_value = mock_bot
+                yield
+
+        return _patched()
+
+    def _ask(self, content: str):
+        response = self.client.post(
+            f"/api/sessions/{self.session.id}/messages/ask/",
+            {"content": content},
+            content_type="application/json",
+        )
+        self.assertIn(response.status_code, (200, 201))
+
+        async def _collect(resp):
+            return b"".join([chunk async for chunk in resp.streaming_content])
+
+        async_to_sync(_collect)(response)
+
+    def test_prior_answer_document_ids_become_the_fallback(self):
+        doc = create_document(
+            filename="pinned.pdf",
+            title="Pinned Doc",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/pinned-referent.pdf",
+        )
+        ChatMessage.objects.create(
+            session=self.session,
+            role=ChatMessage.Role.HUMAN,
+            content="Summarize this document",
+            documents_context=[doc.id],
+        )
+        ChatMessage.objects.create(
+            session=self.session,
+            role=ChatMessage.Role.AI,
+            content="The directive says …",
+            answer_document_ids=[doc.id],
+        )
+        captured: dict = {}
+        with self._mock_bot(captured):
+            self._ask("What does it say about minimum capital?")
+
+        self.assertEqual(captured.get("explicit_document_ids"), ())
+        self.assertEqual(captured.get("fallback_document_ids"), (doc.id,))
+
+    def test_no_prior_pinned_documents_yields_empty_fallback(self):
+        captured: dict = {}
+        with self._mock_bot(captured):
+            self._ask("What does this document say about licensing?")
+
+        self.assertEqual(captured.get("fallback_document_ids"), ())
+
+    def test_unscoped_question_still_receives_fallback_ids(self):
+        """The fallback is passed unconditionally; the orchestrator decides —
+        from the plan's conversation_scope — whether to bind it."""
+        doc = create_document(
+            filename="pinned.pdf",
+            title="Pinned Doc",
+            category="Directives",
+            source_url="https://nbe.gov.et/files/pinned-referent-2.pdf",
+        )
+        ChatMessage.objects.create(
+            session=self.session,
+            role=ChatMessage.Role.AI,
+            content="An earlier answer.",
+            answer_document_ids=[doc.id],
+        )
+        captured: dict = {}
+        with self._mock_bot(captured):
+            self._ask("How many directives did NBE issue last year?")
+
+        self.assertEqual(captured.get("fallback_document_ids"), (doc.id,))
