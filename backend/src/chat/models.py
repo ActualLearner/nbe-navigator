@@ -59,3 +59,43 @@ class ChatMessage(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.role}] {self.content[:60]}"
+
+
+class RateLimitCounter(models.Model):
+    """Per-user, per-action spend in fixed UTC windows (D36, #143).
+
+    One row per (user, action, window_start); the count is spent with an
+    atomic conditional ``UPDATE ... WHERE count < limit`` so concurrent
+    requests can never overshoot the limit. Fixed windows (day/minute) keep
+    the 429 reset time trivially stateable. Browsing/index/search are never
+    counted — only LLM-costing actions appear here.
+    """
+
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="rate_limit_counters",
+    )
+    action = models.CharField(max_length=32)
+    window_start = models.DateTimeField()
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "action", "window_start"],
+                name="chat_ratelimit_unique_user_action_window",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["user", "action", "window_start"],
+                name="chat_ratelimit_user_action_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.user_id} {self.action} "
+            f"@{self.window_start:%Y-%m-%d %H:%M} ×{self.count}"
+        )
