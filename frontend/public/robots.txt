@@ -1,4 +1,4 @@
-# robots.txt for NBE Navigator
+# robots.txt for Birr AI
 # Public, indexable routes: /, /documents, /documents/:id
 # Auth-gated routes are disallowed below.
 
