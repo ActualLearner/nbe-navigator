@@ -122,5 +122,6 @@ urlpatterns = [
     path("api/", include("users.urls")),
     path("api/documents/", include("documents.urls")),
     path("api/alerts/", include("alerts.urls")),
+    path("api/organizations/", include("organizations.urls")),
     path("api/", include("chat.urls")),
 ]
