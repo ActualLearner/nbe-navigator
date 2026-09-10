@@ -145,6 +145,7 @@ INSTALLED_APPS = [
     "documents",
     "chat",
     "alerts",
+    "organizations",
 ]
 
 MIDDLEWARE = [
