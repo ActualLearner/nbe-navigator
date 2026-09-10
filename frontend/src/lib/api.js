@@ -209,6 +209,13 @@ export const api = {
       body: JSON.stringify(data),
     }),
     delete: (id) => request(`/api/sessions/${id}/`, { method: 'DELETE' }),
+    // Guest → account chat transfer (#144): mint while still a guest, claim
+    // after signing in to a real account.
+    mintTransferToken: () => request('/api/sessions/transfer-token/', { method: 'POST' }),
+    claimTransferToken: (token) => request('/api/sessions/claim/', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
   },
   messages: {
     list: (sessionId) => request(`/api/sessions/${sessionId}/messages/`),

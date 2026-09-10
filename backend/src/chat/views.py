@@ -25,6 +25,12 @@ from .serializers import (
 from .services.rag_chain import RagChatBot
 from .services.rate_limits import RateLimitExceeded, enforce_chat_message_quota
 from .services.tiers import resolve_answer_model
+from .services.transfer import (
+    GENERIC_INVALID_MESSAGE,
+    TRANSFER_TOKEN_TTL_MINUTES,
+    claim_transfer_token,
+    mint_transfer_token,
+)
 
 logger = logging.getLogger("chat.views")
 
@@ -49,6 +55,47 @@ def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
 
 
 # ── Session ViewSet ───────────────────────────────────────────────────────────
+
+
+class TransferTokenMintView(APIView):
+    """Mint a one-time chat-transfer token (guests only, #144)."""
+
+    def post(self, request):
+        if not getattr(request.user, "auth_is_anonymous", False):
+            return Response(
+                {"detail": "Only guest sessions can mint a transfer token."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        token = mint_transfer_token(request.user)
+        return Response(
+            {
+                "token": token,
+                "expires_in_minutes": TRANSFER_TOKEN_TTL_MINUTES,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TransferClaimView(APIView):
+    """Redeem a transfer token: move guest chats to the signed-in account."""
+
+    def post(self, request):
+        if getattr(request.user, "auth_is_anonymous", False):
+            return Response(
+                {"detail": "Sign in to a real account to claim guest chats."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        raw_token = request.data.get("token")
+        if not isinstance(raw_token, str) or not raw_token.strip():
+            return Response(
+                {"detail": GENERIC_INVALID_MESSAGE},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            moved = claim_transfer_token(raw_token.strip(), request.user)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": "Guest chats transferred.", "sessions": moved})
 
 
 class SessionViewSet(

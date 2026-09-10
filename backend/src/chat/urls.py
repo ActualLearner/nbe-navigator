@@ -8,6 +8,16 @@ router.register(r"sessions", views.SessionViewSet, basename="session")
 
 urlpatterns = [
     path(
+        "sessions/transfer-token/",
+        views.TransferTokenMintView.as_view(),
+        name="session-transfer-token",
+    ),
+    path(
+        "sessions/claim/",
+        views.TransferClaimView.as_view(),
+        name="session-transfer-claim",
+    ),
+    path(
         "sessions/<uuid:session_id>/messages/ask/",
         views.ChatEndpoint.as_view(),
         name="ask",
