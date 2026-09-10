@@ -141,6 +141,20 @@ Lists chat sessions for the authenticated user.
 
 Creates a chat session for the authenticated user.
 
+### `POST /api/sessions/transfer-token/`
+
+Mints a one-time token that lets a guest carry their chats into a real
+account (#144). Callable only by an authenticated **anonymous** session
+(guests); permanent accounts get `403`. The raw token is returned once —
+only its SHA-256 hash is stored — and it expires after 15 minutes.
+
+### `POST /api/sessions/claim/`
+
+Redeems a transfer token: reassigns the anonymous user's chat sessions and
+saved documents to the authenticated (permanent) user. Callable only by a
+non-anonymous authenticated user. Tokens are single-use; an unknown,
+expired, or already-used token returns `400` with a generic error.
+
 ### `GET /api/sessions/<uuid:pk>/`
 
 Retrieves a session and its messages. Sessions are scoped to `request.user`.

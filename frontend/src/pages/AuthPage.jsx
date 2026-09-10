@@ -6,6 +6,7 @@ import Guilloche from '../components/brand/Guilloche'
 import ThemeToggle from '../components/ThemeToggle'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
+import { api } from '../lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -124,12 +125,30 @@ export default function AuthPage() {
     setLoading(true)
     try {
       if (mode === MODES.signin) {
-        // A guest signing in with existing credentials replaces the anonymous
-        // session outright (Supabase forbids re-signing-in over one), so the
-        // guest chat history is left behind — acceptable trade-off.
-        if (isGuest) await supabase.auth.signOut()
+        // A guest signing in with existing credentials must replace the
+        // anonymous session outright (Supabase forbids re-signing-in over
+        // one). Before dropping it, mint a one-time transfer token so the
+        // guest's chats can be claimed by the account they sign into (#144).
+        let transferToken = null
+        if (isGuest) {
+          try {
+            const minted = await api.sessions.mintTransferToken()
+            transferToken = minted.token
+          } catch {
+            // Minting is best-effort — without it we simply fall back to the
+            // old behaviour (guest chats are left behind).
+          }
+          await supabase.auth.signOut()
+        }
         const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
         if (authError) throw authError
+        if (transferToken) {
+          try {
+            await api.sessions.claimTransferToken(transferToken)
+          } catch {
+            // Never block the sign-in on a failed claim.
+          }
+        }
         navigate('/chat', { replace: true })
         return
       }
