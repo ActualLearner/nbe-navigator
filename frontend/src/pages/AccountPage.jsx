@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Bell, Heart, Loader2, LogOut, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import AppTopbar from '../components/AppTopbar'
+import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { supabase } from '../lib/supabase'
@@ -254,6 +255,7 @@ export default function AccountPage() {
 
   return (
     <div className="grain relative min-h-dvh bg-background">
+      <Seo title="Account · Birr AI" description="Manage your Birr AI profile, saved documents, and document alerts." path="/account" />
       <AppTopbar user={user} />
       <main className="container max-w-4xl py-10 pb-20">
         <h1 className="font-display text-3xl">Account</h1>

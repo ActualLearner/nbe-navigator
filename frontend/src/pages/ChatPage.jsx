@@ -7,6 +7,7 @@ import Sidebar from '../components/Sidebar'
 import WelcomeScreen from '../components/WelcomeScreen'
 import AppTopbar from '../components/AppTopbar'
 import GuestQuotaModal from '../components/GuestQuotaModal'
+import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import { trackQuestionSent } from '../lib/posthog'
@@ -349,7 +350,7 @@ export default function ChatPage() {
 
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
-      <AppTopbar user={user} />
+      <Seo title="Chat · Birr AI" description="Ask about the public documents of Ethiopia's financial institutions — every answer linked to its official source." path="/chat" />
 
       <div className="flex min-h-0 flex-1">
         {/* Desktop sessions panel — always mounted; width animates open/closed

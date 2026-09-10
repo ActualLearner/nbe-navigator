@@ -749,7 +749,7 @@ export default function DocumentsPage() {
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
       <Seo
-        title="NBE Document Index · Birr AI"
+        title="Documents · Birr AI"
         description="Browse and search the public National Bank of Ethiopia document corpus — directives, proclamations, regulations and notices — with direct links to the official source files."
         path="/documents"
       />

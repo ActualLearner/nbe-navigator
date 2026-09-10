@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Loader2 } from 'lucide-react
 import BrandLockup from '../components/brand/BrandLockup'
 import Guilloche from '../components/brand/Guilloche'
 import ThemeToggle from '../components/ThemeToggle'
+import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
@@ -211,6 +212,7 @@ export default function AuthPage() {
 
   return (
     <div className="grain relative flex min-h-dvh flex-col overflow-hidden bg-background">
+      <Seo title="Sign in · Birr AI" description="Sign in or continue as a guest to ask Ethiopia's financial institutions' public documents." path="/auth" />
       {/* Ambient brand texture behind the centered card */}
       <div className="hero-glow" />
       <div className="bg-dots" />
