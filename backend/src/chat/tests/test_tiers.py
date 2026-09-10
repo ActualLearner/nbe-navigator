@@ -4,13 +4,7 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from users.models import User
-
-
-def make_user(**kwargs) -> User:
-    import uuid
-
-    kwargs.setdefault("email", "tier@example.com")
-    return User.objects.create(supabase_id=uuid.uuid4(), **kwargs)
+from users.tests import create_test_user as make_user
 
 
 class ResolveAnswerModelTests(TestCase):

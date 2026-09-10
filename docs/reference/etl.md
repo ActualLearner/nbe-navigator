@@ -99,9 +99,9 @@ It does not download PDFs. Downloading belongs to
 `documents.services.etl.harvest_and_extract_seed`, which processes one pending
 document at a time:
 
-1. Download the PDF to `/tmp/nbe_pdf.pdf`.
+1. Download the PDF to a unique temp file (`/tmp/nbe_pdf_<random>.pdf`) so concurrent harvests never clobber each other.
 2. Extract Markdown with `pymupdf4llm`.
-3. Delete `/tmp/nbe_pdf.pdf` in a `finally` block.
+3. Delete the temp file in a `finally` block.
 4. Save Markdown to `Document.extracted_markdown`.
 5. Move to the next PDF only after deletion has completed.
 
@@ -194,7 +194,7 @@ Important invariants:
 - `source_url` is unique and is the dedupe key.
 - Original PDFs are not stored permanently.
 - Extracted Markdown is stored permanently for retry, summary, and debugging.
-- The fixed temp path is deleted after every extraction attempt.
+- The per-download temp file is deleted after every extraction attempt.
 - Re-running the command is safe: already-extracted and already-embedded
   documents are skipped by the appropriate stages.
 
@@ -217,7 +217,7 @@ Summarization behavior:
 
 ## Operational Notes
 
-- `backend/scripts/entrypoint.sh` removes any stale `/tmp/nbe_pdf.pdf` on
+- `backend/scripts/entrypoint.sh` removes any stale `/tmp/nbe_pdf_*.pdf` on
   container startup.
 - The GitHub Actions runner starts from a clean machine each run, but the ETL
   code still deletes the temp file defensively.

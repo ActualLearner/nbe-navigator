@@ -48,6 +48,10 @@ RETRY_BACKOFF_BASE = 1.0  # seconds
 # and it stays a single LLM call.
 MAX_INPUT_TOKENS = 4000
 MIN_INPUT_TOKENS = 1000
+# Summary-generation knobs: shaped for Groq free-tier TPM (input + completion
+# must stay under 8,000 together) — see the input-shrinking constants above.
+SUMMARY_TEMPERATURE = 0.3
+SUMMARY_MAX_TOKENS = 1024
 HEAD_RATIO = 0.75
 ELISION_MARKER = "\n\n[... middle of document omitted for length ...]\n\n"
 
@@ -102,8 +106,8 @@ async def generate_summary(markdown: str) -> str | None:
     # request (input + completion) — must stay under 8,000 together.
     llm = ChatGroq(
         model=settings.GROQ_MODEL,
-        temperature=0.3,
-        max_tokens=1024,
+        temperature=SUMMARY_TEMPERATURE,
+        max_tokens=SUMMARY_MAX_TOKENS,
         # gpt-oss reasons before answering; unbounded reasoning burns the
         # completion budget on nothing.
         reasoning_effort="low",

@@ -71,6 +71,11 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 GUEST_MESSAGE_LIMIT = int(os.environ.get("GUEST_MESSAGE_LIMIT", "5"))
 # Groq deprecates models periodically — never hardcode the id at call sites.
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+# Answer-generation knobs (D35): cost-relevant, ops-tunable. The router and
+# summarizer keep their own module constants — those are classification and
+# summary-shaping details, not deployment policy.
+ANSWER_TEMPERATURE = float(os.environ.get("ANSWER_TEMPERATURE", "0.2"))
+ANSWER_MAX_TOKENS = int(os.environ.get("ANSWER_MAX_TOKENS", "2048"))
 # Per-tier answer models (D35). v2 ships everyone on `free` with admin-only
 # tier assignment; billing is v3. Higher tiers are placeholders — uncomment
 # and point them at real models when tiers go on sale. Embeddings stay

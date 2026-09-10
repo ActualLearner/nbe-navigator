@@ -161,4 +161,5 @@ docker-data/
 # ------------------------------
 .cache/
 backend/data/extracted/
+backend/test.db
 .vercel

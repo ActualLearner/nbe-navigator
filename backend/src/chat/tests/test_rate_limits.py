@@ -10,17 +10,10 @@ from chat.services.rate_limits import (
     enforce_chat_message_quota,
 )
 from django.test import TransactionTestCase, override_settings
-from users.models import User
+from users.tests import create_test_user as make_user
 
 # Fixed "now" inside a day, for deterministic window assertions.
 NOW = datetime(2026, 9, 10, 15, 30, 17, tzinfo=dt_timezone.utc)
-
-
-def make_user(**kwargs) -> User:
-    import uuid
-
-    kwargs.setdefault("email", "rate@example.com")
-    return User.objects.create(supabase_id=uuid.uuid4(), **kwargs)
 
 
 @override_settings(

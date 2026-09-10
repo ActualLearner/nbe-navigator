@@ -5,13 +5,7 @@ from django.test import TransactionTestCase
 from organizations.models import Membership, Organization
 from rest_framework import status
 from rest_framework.test import APIClient
-from users.models import User
-
-
-def make_user(email: str) -> User:
-    import uuid
-
-    return User.objects.create(supabase_id=uuid.uuid4(), email=email)
+from users.tests import create_test_user as make_user
 
 
 class OrganizationFlowTests(TransactionTestCase):

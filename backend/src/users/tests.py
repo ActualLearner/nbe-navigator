@@ -7,6 +7,25 @@ from users.authentication import _REJECTED, SupabaseJWTAuthentication
 from users.models import User
 
 
+def create_test_user(
+    email: str | None = None, *, anonymous: bool = False, **kwargs
+) -> User:
+    """Shared test factory for the app that owns :class:`User`.
+
+    Other apps' test suites import this instead of re-implementing user
+    creation (DRY) — ``anonymous=True`` simulates an anonymous Supabase
+    session the way the authentication layer marks one.
+    """
+    user = User.objects.create(
+        supabase_id=uuid.uuid4(),
+        email=email or f"{uuid.uuid4()}@example.test",
+        **kwargs,
+    )
+    if anonymous:
+        user.auth_is_anonymous = True
+    return user
+
+
 class SupabaseJWTAuthenticationTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()

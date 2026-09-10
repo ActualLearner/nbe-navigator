@@ -57,6 +57,10 @@ def claim_transfer_token(raw_token: str, permanent_user) -> int:
         raise ValueError(GENERIC_INVALID_MESSAGE)
 
     token = ChatTransferToken.objects.get(token_hash=_hash_token(raw_token))
+    # Postcondition (DBC): the conditional update above marked the token used
+    # and it has not expired — anything else is an impossible state.
+    assert token.used_at is not None, "claimed token must be marked used"
+    assert token.expires_at > now, "claimed token cannot be expired"
     guest = token.anonymous_user
     moved_sessions = ChatSession.objects.filter(user=guest).update(user=permanent_user)
     # Saved documents ride along — same owner, same rationale.

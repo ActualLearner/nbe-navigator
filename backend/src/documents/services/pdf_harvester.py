@@ -26,12 +26,6 @@ from documents.models import Document, Source
 
 logger = logging.getLogger(__name__)
 
-# Kept for backward compatibility; downloads now use a unique temp file per
-# call (see download_pdf_to_file) so concurrent harvest runs — e.g. the manual
-# ETL trigger firing while the nightly job is mid-run — can't clobber each
-# other's in-flight PDF.
-PDF_TEMP_PATH = Path("/tmp/nbe_pdf.pdf")
-
 
 @dataclass(slots=True)
 class HarvestSummary:
