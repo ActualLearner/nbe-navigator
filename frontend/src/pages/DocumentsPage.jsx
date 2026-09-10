@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Check, ChevronLeft, ChevronRight, FileText, Heart, RotateCcw, Search,
+  Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Heart, RotateCcw, Search,
   SlidersHorizontal, X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -150,12 +150,34 @@ function SourceOption({ label, count, checked, onToggle }) {
   )
 }
 
-// Muted source-name header above each grouped category block (#76).
-function SourceGroupHeading({ children }) {
+// Collapsible source-group header for grouped categories (#151). Full-strength
+// muted token (no opacity) keeps the label above WCAG text contrast.
+function SourceGroupHeading({ name, docCount, expanded, onToggle, controlsId }) {
   return (
-    <p className="mb-1 mt-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground/80">
-      {children}
-    </p>
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      aria-controls={controlsId}
+      className="mt-3 flex w-full items-center gap-1.5 text-left"
+    >
+      <ChevronDown
+        aria-hidden="true"
+        className={cn(
+          'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
+          !expanded && '-rotate-90'
+        )}
+      />
+      <span className="min-w-0 truncate font-mono text-[11.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+        {name}
+      </span>
+      <span
+        className="ml-auto shrink-0 pl-2 font-mono text-[11px] tabular-nums text-muted-foreground"
+        title={`${docCount.toLocaleString()} categorised documents`}
+      >
+        {docCount.toLocaleString()}
+      </span>
+    </button>
   )
 }
 
@@ -334,6 +356,72 @@ export default function DocumentsPage() {
     return () => { alive = false }
   }, [])
 
+  // Category groups collapse by default so the rail stays scannable when
+  // nothing narrows them (~35 categories across 4 sources, #151): only the
+  // largest group starts expanded, selected sources always auto-expand.
+  const [collapsedGroups, setCollapsedGroups] = useState(null)
+  const [categoryQuery, setCategoryQuery] = useState('')
+  const totalCategoryCount = useMemo(
+    () => sourceGroups.reduce((n, g) => n + g.categories.length, 0),
+    [sourceGroups]
+  )
+  const orderedGroups = useMemo(() => {
+    const totalDocs = g => g.categories.reduce((s, c) => s + c.count, 0)
+    return [...sourceGroups].sort((a, b) => totalDocs(b) - totalDocs(a))
+  }, [sourceGroups])
+  const searchingCategories = categoryQuery.trim().length > 0
+  const visibleGroups = useMemo(() => {
+    const narrowed = orderedGroups.filter(
+      group => selectedSources.length === 0 || selectedSources.includes(group.slug)
+    )
+    const q = categoryQuery.trim().toLowerCase()
+    if (!q) return narrowed
+    return narrowed
+      .map(group => ({
+        ...group,
+        categories: group.categories.filter(c => c.name.toLowerCase().includes(q)),
+      }))
+      .filter(group => group.categories.length > 0)
+  }, [orderedGroups, selectedSources, categoryQuery])
+  useEffect(() => {
+    if (orderedGroups.length === 0) return
+    setCollapsedGroups(prev => {
+      // Initial layout: everything collapsed except the biggest group (and
+      // any selected sources). Group reloads preserve manual state.
+      const keepOpen = new Set(selectedSources)
+      if (prev === null && selectedSources.length === 0) {
+        // orderedGroups is sorted by document count desc.
+        keepOpen.add(orderedGroups[0].slug)
+      }
+      const collapsed = orderedGroups
+        .map(g => g.slug)
+        .filter(slug => {
+          if (keepOpen.has(slug)) return false
+          if (prev === null) return true
+          return prev.has(slug)
+        })
+      return new Set(collapsed)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderedGroups])
+  useEffect(() => {
+    // Selecting a source auto-expands its group (recognition over recall).
+    setCollapsedGroups(prev => {
+      if (prev === null || selectedSources.length === 0) return prev
+      const next = new Set(prev)
+      selectedSources.forEach(slug => next.delete(slug))
+      return next
+    })
+  }, [selectedSources])
+  function toggleCategoryGroup(slug) {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev || [])
+      if (next.has(slug)) next.delete(slug)
+      else next.add(slug)
+      return next
+    })
+  }
+
   const fetchDocuments = useCallback(() => {
     let alive = true
     setLoading(true)
@@ -496,32 +584,68 @@ export default function DocumentsPage() {
       <div className="mt-[18px] h-px bg-border" />
       <RailHeading>Category</RailHeading>
       {sourceGroups.length > 0 ? (
-        // Grouped under muted source-name headers (#76); with nothing
-        // selected every source's categories are shown, and selecting
-        // sources narrows the groups. Counts are per source-group so they
-        // stay stable while other filters change; the index response's
-        // category_counts still drives the dimmed state.
-        sourceGroups
-          .filter(
-            group =>
-              selectedSources.length === 0 ||
-              selectedSources.includes(group.slug)
-          )
-          .map(group => (
-            <div key={group.slug}>
-              <SourceGroupHeading>{group.name}</SourceGroupHeading>
-              {group.categories.map(cat => (
-                <Facet
-                  key={`${group.slug}:${cat.name}`}
-                  label={cat.name}
-                  count={cat.count}
-                  checked={selectedCategories.includes(cat.name)}
-                  dimmed={(categoryCounts[cat.name] ?? cat.count) === 0}
-                  onToggle={() => toggleCategory(cat.name)}
-                />
-              ))}
+        // Grouped under collapsible source headers (#151): with nothing
+        // selected only the largest group starts expanded, so ~35 categories
+        // across 4 sources don't overwhelm the rail (Hick's Law). Selecting
+        // a source auto-expands its group; headers stay toggleable. A filter
+        // input appears only when the unselected rail is genuinely long.
+        <>
+          {totalCategoryCount > 12 && (
+            <div className="relative mt-1">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                value={categoryQuery}
+                onChange={e => setCategoryQuery(e.target.value)}
+                placeholder="Filter categories…"
+                aria-label="Filter categories"
+                className="h-8 pl-8 text-[13px]"
+              />
             </div>
-          ))
+          )}
+          {visibleGroups.map(group => {
+            // Force-expand when searching (all matches visible) or when the
+            // group holds a checked category — a checked facet must never
+            // be hidden by a collapse (recognition over recall).
+            const holdsCheckedCategory = group.categories.some(c =>
+              selectedCategories.includes(c.name)
+            )
+            const expanded =
+              searchingCategories ||
+              holdsCheckedCategory ||
+              !collapsedGroups?.has(group.slug)
+            const bodyId = `category-group-${group.slug}`
+            const groupDocTotal = group.categories.reduce((s, c) => s + c.count, 0)
+            return (
+              <div key={group.slug}>
+                <SourceGroupHeading
+                  name={group.name}
+                  docCount={groupDocTotal}
+                  expanded={expanded}
+                  onToggle={() => toggleCategoryGroup(group.slug)}
+                  controlsId={bodyId}
+                />
+                {expanded && (
+                  <div id={bodyId} role="region" aria-label={`${group.name} categories`}>
+                    {group.categories.map(cat => (
+                      <Facet
+                        key={`${group.slug}:${cat.name}`}
+                        label={cat.name}
+                        count={cat.count}
+                        checked={selectedCategories.includes(cat.name)}
+                        dimmed={(categoryCounts[cat.name] ?? cat.count) === 0}
+                        onToggle={() => toggleCategory(cat.name)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </>
       ) : (
         // Fallback: flat facets from the index response (grouped request
         // failed or is still loading).
