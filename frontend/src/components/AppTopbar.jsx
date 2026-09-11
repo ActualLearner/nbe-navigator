@@ -135,7 +135,11 @@ function AccountMenu({ user }) {
 }
 
 export function AppNav({ user, className }) {
-  const { loading } = useAuth()
+  const { loading, signOut, isGuest } = useAuth()
+  const navigate = useNavigate()
+  // Invisible guests (#151): authenticated but rendered signed-out — the
+  // hamburger (and desktop dropdown) therefore offer Sign in, not Settings.
+  const visiblySignedIn = Boolean(user) && !isGuest
 
   return (
     <div className={cn('flex shrink-0 items-center gap-3', className)}>
@@ -149,20 +153,23 @@ export function AppNav({ user, className }) {
         ))}
       </nav>
 
-      {/* Session still resolving — placeholder keeps the bar from flashing. */}
-      {loading ? (
-        <span className="inline-block size-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
-      ) : (
-        <div className="flex items-center gap-1 sm:gap-2">
-          {/* CTA is desktop-only on small screens the hamburger carries it */}
-          {!user && (
-            <Button size="sm" className="hidden sm:inline-flex" asChild>
-              <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
-            </Button>
-          )}
-          <AccountMenu user={user} />
-        </div>
-      )}
+      {/* Desktop-only zone: CTA + account avatar. On mobile everything —
+          nav, CTA, account, theme — folds into the single hamburger below. */}
+      <div className="hidden sm:flex items-center gap-1 sm:gap-2">
+        {/* Session still resolving — placeholder keeps the bar from flashing. */}
+        {loading ? (
+          <span className="inline-block size-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
+        ) : (
+          <>
+            {!user && (
+              <Button size="sm" asChild>
+                <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
+              </Button>
+            )}
+            <AccountMenu user={user} />
+          </>
+        )}
+      </div>
 
       <div className="sm:hidden">
         <DropdownMenu modal={false}>
@@ -184,6 +191,36 @@ export function AppNav({ user, className }) {
                 </Link>
               </DropdownMenuItem>
             )}
+            <DropdownMenuSeparator />
+            {/* Account + theme live here on mobile — no separate avatar button. */}
+            <ThemeMenuItem />
+            {visiblySignedIn ? (
+              <>
+                <DropdownMenuItem asChild>
+                  <Link to="/account" className="cursor-pointer">
+                    <UserCircle className="h-4 w-4" />
+                    Account settings
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                  onSelect={async () => {
+                    await signOut()
+                    navigate('/')
+                  }}
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </DropdownMenuItem>
+              </>
+            ) : (
+              <DropdownMenuItem asChild>
+                <Link to="/auth" className="cursor-pointer">
+                  <UserCircle className="h-4 w-4" />
+                  Sign in
+                </Link>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -195,7 +232,7 @@ export default function AppTopbar({ user }) {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
       <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
-        <BrandLockup size="sm" to="/" showSubtitle={false} className="min-w-0" />
+        <BrandLockup size="sm" to="/" className="min-w-0" />
         <AppNav user={user} />
       </div>
     </header>
