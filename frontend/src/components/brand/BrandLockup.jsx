@@ -8,19 +8,12 @@ const SIZES = {
   lg: { mark: 'lg', name: 'text-xl' },
 }
 
-export default function BrandLockup({ size = 'md', to = '/', showSubtitle = true, className }) {
+export default function BrandLockup({ size = 'md', to = '/', className }) {
   const tokens = SIZES[size] || SIZES.md
   const content = (
     <>
       <BrandMark size={tokens.mark} />
-      <span className="grid min-w-0 leading-none">
-        <span className={cn('font-display text-foreground', tokens.name)}>Birr AI</span>
-        {showSubtitle && (
-          <span className="mt-0 truncate font-mono text-[11px] text-muted-foreground">
-            NBE document navigator
-          </span>
-        )}
-      </span>
+      <span className={cn('font-display text-foreground', tokens.name)}>Birr AI</span>
     </>
   )
 
