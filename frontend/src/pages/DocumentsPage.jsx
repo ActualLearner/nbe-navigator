@@ -352,7 +352,12 @@ export default function DocumentsPage() {
     let alive = true
     api.documents.categoriesGrouped()
       .then(groups => { if (alive) setSourceGroups(Array.isArray(groups) ? groups : []) })
-      .catch(() => { if (alive) setSourceGroups([]) })
+      .catch(error => {
+        // Silent fallback here makes the grouped rail look exactly like the
+        // pre-#151 flat list — surface the failure so it is diagnosable.
+        console.error('Grouped categories fetch failed; using flat facets.', error)
+        if (alive) setSourceGroups([])
+      })
     return () => { alive = false }
   }, [])
 

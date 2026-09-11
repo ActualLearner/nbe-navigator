@@ -1,5 +1,5 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
+import { LogIn, LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -97,31 +97,41 @@ function AccountMenu({ user }) {
         {user ? (
           <>
             {isGuest ? (
-              <DropdownMenuItem asChild>
-                <Link to="/auth" className="cursor-pointer gap-2">
-                  <UserCircle className="h-4 w-4" />
-                  Create account
-                </Link>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuItem asChild>
+                  <Link to="/auth" className="cursor-pointer gap-2">
+                    <UserCircle className="h-4 w-4" />
+                    Create account
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/auth" className="cursor-pointer gap-2">
+                    <LogIn className="h-4 w-4" />
+                    Sign in
+                  </Link>
+                </DropdownMenuItem>
+              </>
             ) : (
-              <DropdownMenuItem asChild>
-                <Link to="/account" className="cursor-pointer gap-2">
-                  <UserCircle className="h-4 w-4" />
-                  Account settings
-                </Link>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuItem asChild>
+                  <Link to="/account" className="cursor-pointer gap-2">
+                    <UserCircle className="h-4 w-4" />
+                    Account settings
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                  onSelect={async () => {
+                    await signOut()
+                    navigate('/')
+                  }}
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </DropdownMenuItem>
+              </>
             )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-              onSelect={async () => {
-                await signOut()
-                navigate('/')
-              }}
-            >
-              <LogOut className="h-4 w-4" />
-              Sign out
-            </DropdownMenuItem>
           </>
         ) : (
           <>
