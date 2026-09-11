@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { ArrowLeft, Check, Eye, EyeOff, Loader2 } from 'lucide-react'
 import BrandLockup from '../components/brand/BrandLockup'
 import Guilloche from '../components/brand/Guilloche'
 import ThemeToggle from '../components/ThemeToggle'
@@ -73,14 +73,13 @@ function StatusMessage({ error, success }) {
 
 export default function AuthPage() {
   const navigate = useNavigate()
-  const { user, isGuest, signInAsGuest } = useAuth()
+  const { user, isGuest } = useAuth()
   const [mode, setMode] = useState(MODES.signin)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [guestLoading, setGuestLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -103,20 +102,6 @@ export default function AuthPage() {
     setConfirmPassword('')
     setError('')
     setSuccess('')
-  }
-
-  async function handleContinueAsGuest() {
-    setError('')
-    setSuccess('')
-    setGuestLoading(true)
-    try {
-      const { error: authError } = await signInAsGuest()
-      if (authError) throw authError
-      navigate('/chat', { replace: true })
-    } catch (err) {
-      setError(err.message || 'We could not start a guest session. Please try again.')
-      setGuestLoading(false)
-    }
   }
 
   async function handleSubmit(event) {
@@ -208,11 +193,10 @@ export default function AuthPage() {
   const needsPassword = mode === MODES.signin || mode === MODES.signup || mode === MODES.update
   const needsEmail = mode !== MODES.update
   const isSignup = mode === MODES.signup
-  const showsGuestButton = mode === MODES.signin || mode === MODES.signup
 
   return (
     <div className="grain relative flex min-h-dvh flex-col overflow-hidden bg-background">
-      <Seo title="Sign in · Birr AI" description="Sign in or continue as a guest to ask Ethiopia's financial institutions' public documents." path="/auth" />
+      <Seo title="Sign in · Birr AI" description="Sign in to Birr AI to ask the public documents of Ethiopia's financial institutions." path="/auth" />
       {/* Ambient brand texture behind the centered card */}
       <div className="hero-glow" />
       <div className="bg-dots" />
@@ -321,35 +305,12 @@ export default function AuthPage() {
                 <Button
                   type="submit"
                   className="w-full transition-transform hover:scale-[1.01] active:scale-[0.99]"
-                  disabled={loading || guestLoading}
+                  disabled={loading}
                 >
                   {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                   {loading ? 'Working…' : copy.submit}
                 </Button>
 
-                {/* Guests skip the form entirely: an anonymous session opens the
-                    full workspace, and signing up later converts it in place. */}
-                {showsGuestButton && (
-                  <>
-                    <div className="flex items-center gap-3" aria-hidden="true">
-                      <span className="h-px flex-1 bg-border" />
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                        or
-                      </span>
-                      <span className="h-px flex-1 bg-border" />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full"
-                      disabled={loading || guestLoading}
-                      onClick={handleContinueAsGuest}
-                    >
-                      {guestLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                      Continue as guest <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </>
-                )}
               </form>
 
               {/* Mode switching lives below the form as prose links, so sign-in

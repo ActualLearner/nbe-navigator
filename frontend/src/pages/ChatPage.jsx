@@ -55,7 +55,11 @@ function saveSidebarPrefs(prefs) {
 }
 
 function useIsNarrow() {
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 768)
+  // SSR-safe: /chat is prerendered by vite-react-ssg (ungated default identity),
+  // so the initial read must not touch window during the Node render pass.
+  const [narrow, setNarrow] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth < 768
+  )
   useEffect(() => {
     const update = () => setNarrow(window.innerWidth < 768)
     window.addEventListener('resize', update)
@@ -65,7 +69,7 @@ function useIsNarrow() {
 }
 
 export default function ChatPage() {
-  const { user, isGuest } = useAuth()
+  const { user, isGuest, ensureSession, loading: authLoading } = useAuth()
   const { sessionId } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -105,6 +109,14 @@ export default function ChatPage() {
   const sendingRef = useRef(false)
   const dragStateRef = useRef(null)
   const activeId = sessionId || null
+
+  // Default identity: anyone opening /chat gets an anonymous session
+  // provisioned silently — no guest concept, no auth step.
+  useEffect(() => {
+    if (!authLoading && !user) {
+      ensureSession().catch(() => {})
+    }
+  }, [authLoading, user, ensureSession])
 
   useEffect(() => {
     api.sessions.list()
@@ -288,6 +300,9 @@ export default function ChatPage() {
     let humanId = ''
 
     try {
+      // Identity may still be provisioning on a first visit — wait for it so
+      // the first ask never fires unauthenticated.
+      if (!user) await ensureSession()
       if (!currentSessionId) {
         const session = await api.sessions.create()
         setSessions(prev => [session, ...prev])

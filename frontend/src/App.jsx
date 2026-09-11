@@ -28,8 +28,10 @@ function PrivateRoute({ children }) {
 }
 
 // Account settings manage the real (email/password) identity, so anonymous
-// "continue as guest" sessions are bounced to /auth — where signing up
-// converts their guest session in place and preserves their chat history.
+// sessions are bounced to /auth — where signing up converts their session
+// in place and preserves their chat history. Chat itself is NOT gated: the
+// default identity is anonymous, provisioned silently on /chat (see useAuth
+// ensureSession), so visitors get the workspace without any auth step.
 function AccountRoute({ children }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingScreen />
@@ -74,8 +76,8 @@ export const routes = [
     children: [
       { index: true, element: <LandingPage />, entry: 'src/pages/LandingPage.jsx' },
       { path: '/auth', element: <AuthPage />, entry: 'src/pages/AuthPage.jsx' },
-      { path: '/chat', element: <PrivateRoute><ChatPage /></PrivateRoute> },
-      { path: '/chat/:sessionId', element: <PrivateRoute><ChatPage /></PrivateRoute> },
+      { path: '/chat', element: <ChatPage /> },
+      { path: '/chat/:sessionId', element: <ChatPage /> },
       { path: '/documents', element: <DocumentsPage />, entry: 'src/pages/DocumentsPage.jsx' },
       {
         path: '/documents/:documentId',
