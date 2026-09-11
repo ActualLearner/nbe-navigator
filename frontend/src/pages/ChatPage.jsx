@@ -351,6 +351,7 @@ export default function ChatPage() {
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
       <Seo title="Chat · Birr AI" description="Ask about the public documents of Ethiopia's financial institutions — every answer linked to its official source." path="/chat" />
+      <AppTopbar user={user} />
 
       <div className="flex min-h-0 flex-1">
         {/* Desktop sessions panel — always mounted; width animates open/closed
