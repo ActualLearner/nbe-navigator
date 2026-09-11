@@ -41,7 +41,7 @@ markdownify>=0.11
 trafilatura>=2.0
 
 # Auth
-PyJWT>=2.8
+PyJWT>=2.13.0
 
 # Server
 gunicorn>=21.0
