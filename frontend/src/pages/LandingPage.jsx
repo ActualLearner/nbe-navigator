@@ -802,7 +802,7 @@ export default function LandingPage() {
               </span>
             </h2>
             <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted-foreground/80 md:text-base">
-              Free during beta. Start as a guest — no account needed to ask your first question.
+              Free during beta. No account needed to ask your first question.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button

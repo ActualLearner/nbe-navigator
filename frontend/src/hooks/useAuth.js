@@ -56,6 +56,21 @@ export function useAuth() {
   const signOut = () => supabase.auth.signOut()
   const signInAsGuest = () => supabase.auth.signInAnonymously()
 
+  // The default identity is an anonymous session: anyone can chat without an
+  // account, and nothing in the UI reveals guest-ness. ensureSession() is the
+  // lazy provisioning point — called by /chat on mount or before the first ask.
+  const ensureSession = async () => {
+    if (store.user) return true
+    const { data, error } = await supabase.auth.signInAnonymously()
+    if (error) {
+      console.error('Anonymous session provisioning failed:', error)
+      return false
+    }
+    store.user = data?.user ?? null
+    publish()
+    return Boolean(store.user)
+  }
+
   // Supabase marks anonymous sessions on the user object; guests are
   // authenticated (they pass PrivateRoute) but have no email/account yet.
   return {
@@ -64,5 +79,6 @@ export function useAuth() {
     isGuest: Boolean(store.user?.is_anonymous),
     signOut,
     signInAsGuest,
+    ensureSession,
   }
 }

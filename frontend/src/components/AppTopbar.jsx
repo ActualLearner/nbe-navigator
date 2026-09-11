@@ -1,5 +1,5 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
+import { LogIn, LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -59,7 +59,11 @@ function ThemeMenuItem() {
 function AccountMenu({ user }) {
   const { signOut, isGuest } = useAuth()
   const navigate = useNavigate()
-  const displayName = user?.user_metadata?.full_name || (isGuest ? 'Guest' : '') || user?.email
+  // Invisible guests (#151 default-identity change): anonymous sessions are
+  // authenticated (they can chat) but render exactly like signed-out —
+  // generic avatar, Sign in menu. Nothing reveals guest-ness.
+  const visiblySignedIn = Boolean(user) && !isGuest
+  const displayName = user?.user_metadata?.full_name || user?.email
   const initials = (displayName || '?')
     .split(/[\s@.]+/)
     .filter(Boolean)
@@ -74,7 +78,7 @@ function AccountMenu({ user }) {
           className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent text-accent-foreground transition-transform hover:scale-105"
           aria-label="Account menu"
         >
-          {user ? (
+          {visiblySignedIn ? (
             <span className="font-sans text-[11px] font-semibold">{initials}</span>
           ) : (
             <UserCircle className="size-5" aria-hidden="true" />
@@ -82,35 +86,26 @@ function AccountMenu({ user }) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
-        {user && (
+        {visiblySignedIn && (
           <>
             <div className="px-2 py-1.5">
               <p className="truncate text-sm font-medium">{displayName || 'Account'}</p>
               <p className="truncate text-xs text-muted-foreground">
-                {isGuest ? 'Guest session — chats kept when you sign up' : user.email}
+                {user.email}
               </p>
             </div>
             <DropdownMenuSeparator />
           </>
         )}
         <ThemeMenuItem />
-        {user ? (
+        {visiblySignedIn ? (
           <>
-            {isGuest ? (
-              <DropdownMenuItem asChild>
-                <Link to="/auth" className="cursor-pointer gap-2">
-                  <UserCircle className="h-4 w-4" />
-                  Create account
-                </Link>
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem asChild>
-                <Link to="/account" className="cursor-pointer gap-2">
-                  <UserCircle className="h-4 w-4" />
-                  Account settings
-                </Link>
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem asChild>
+              <Link to="/account" className="cursor-pointer gap-2">
+                <UserCircle className="h-4 w-4" />
+                Account settings
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="cursor-pointer gap-2 text-destructive focus:text-destructive"
