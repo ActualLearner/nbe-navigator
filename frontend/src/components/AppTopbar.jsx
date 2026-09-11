@@ -20,7 +20,7 @@ const SIGNED_IN_NAV = [
   { to: '/documents', label: 'Documents' },
 ]
 
-const PRIMARY_CTA = { to: '/auth', label: 'Get started' }
+const PRIMARY_CTA = { to: '/chat', label: 'Get started' }
 
 // DM Mono uppercase destinations with an accent underline on the active route —
 // the one navbar used on every page so the chrome never shifts between surfaces.
@@ -45,7 +45,7 @@ function ThemeMenuItem() {
       ) : (
         <Moon className="h-4 w-4" />
       )}
-      Switch to {next} mode
+      {theme === 'dark' ? 'Light mode' : 'Dark mode'}
     </DropdownMenuItem>
   )
 }
