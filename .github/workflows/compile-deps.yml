@@ -12,7 +12,7 @@ jobs:
           python-version: "3.12"
       - run: pip install pip-tools
       - run: pip-compile backend/requirements.txt -o backend/requirements.lock
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: requirements-lock
           path: backend/requirements.lock
