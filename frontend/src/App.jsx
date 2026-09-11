@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { useAuth } from './hooks/useAuth'
 import { trackPageview } from './lib/posthog'
 import { Toaster } from '@/components/ui/sonner'
+import ConsentBanner from './components/ConsentBanner'
 import { documentPaths } from './data/documents'
 import AccountPage from './pages/AccountPage'
 import AuthPage from './pages/AuthPage'
@@ -12,6 +13,8 @@ import ChatPage from './pages/ChatPage'
 import DocumentDetailPage from './pages/DocumentDetailPage'
 import DocumentsPage from './pages/DocumentsPage'
 import LandingPage from './pages/LandingPage'
+import PrivacyPage from './pages/PrivacyPage'
+import TermsPage from './pages/TermsPage'
 
 function LoadingScreen() {
   return (
@@ -62,6 +65,7 @@ function RootLayout() {
       <AnalyticsPageviews />
       <Outlet />
       <Toaster position="bottom-right" />
+      <ConsentBanner />
     </>
   )
 }
@@ -85,6 +89,8 @@ export const routes = [
         entry: 'src/pages/DocumentDetailPage.jsx',
         getStaticPaths: () => documentPaths,
       },
+      { path: '/privacy', element: <PrivacyPage />, entry: 'src/pages/PrivacyPage.jsx' },
+      { path: '/terms', element: <TermsPage />, entry: 'src/pages/TermsPage.jsx' },
       { path: '/account', element: <AccountRoute><AccountPage /></AccountRoute> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

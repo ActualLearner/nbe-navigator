@@ -18,9 +18,9 @@ import {
   Scale,
 } from 'lucide-react'
 import AppTopbar from '../components/AppTopbar'
-import BrandLockup from '../components/brand/BrandLockup'
 import Guilloche from '../components/brand/Guilloche'
 import Seo from '../components/Seo'
+import Footer from '../components/Footer'
 import { useAuth } from '../hooks/useAuth'
 import { useCountUp, useScramble } from '../hooks/useAnimatedNumber'
 import { corpusStats, formatPublicationDate, recentDocuments } from '../data/documents'
@@ -822,16 +822,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="border-t">
-        <div className="container flex flex-col items-center justify-between gap-3 py-8 text-center text-xs leading-relaxed text-muted-foreground sm:flex-row sm:text-left">
-          <BrandLockup size="sm" to="/" showSubtitle={false} />
-          <p className="max-w-xl">
-            Birr AI is an independent tool and not an official product of any of the listed
-            institutions. It does not provide legal or compliance advice — always verify
-            against the official source documents.
-          </p>
-        </div>
-      </footer>
+      <Footer />
       </div>
     </div>
   )
