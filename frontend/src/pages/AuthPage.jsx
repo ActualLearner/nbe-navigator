@@ -47,9 +47,6 @@ const MODE_COPY = {
   },
 }
 
-const SIGNUP_BENEFITS = [
-]
-
 /*
   Message area with reserved height: mounting an error or success message must
   never push the form controls down.
@@ -148,9 +145,16 @@ export default function AuthPage() {
           navigate('/chat', { replace: true })
           return
         }
-        const { error: authError } = await supabase.auth.signUp({ email, password })
+        const { error: authError, data } = await supabase.auth.signUp({ email, password })
         if (authError) throw authError
-        setSuccess('Account created. Check your email if confirmation is required, then sign in.')
+        // With email confirmation enabled the session is null until the user
+        // verifies; with it disabled a live session comes back immediately —
+        // go straight to the workspace instead of a misleading check-your-email.
+        if (data?.session) {
+          navigate('/chat', { replace: true })
+          return
+        }
+        setSuccess('Account created. Check your email to confirm your address, then sign in.')
         setMode(MODES.signin)
         setPassword('')
         return
@@ -177,9 +181,8 @@ export default function AuthPage() {
         if (password !== confirmPassword) throw new Error('Passwords do not match.')
         const { error: authError } = await supabase.auth.updateUser({ password })
         if (authError) throw authError
-        setSuccess('Password updated. You can continue to the workspace.')
-        setPassword('')
-        setConfirmPassword('')
+        // A recovery-link session is already authenticated — continue in.
+        navigate('/chat', { replace: true })
         return
       }
     } catch (err) {
