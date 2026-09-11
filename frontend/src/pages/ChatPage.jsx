@@ -7,6 +7,7 @@ import Sidebar from '../components/Sidebar'
 import WelcomeScreen from '../components/WelcomeScreen'
 import AppTopbar from '../components/AppTopbar'
 import GuestQuotaModal from '../components/GuestQuotaModal'
+import SignInNudgeModal from '../components/SignInNudgeModal'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
@@ -76,19 +77,13 @@ export default function ChatPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const narrow = useIsNarrow()
 
-  // Chat never scrolls vertically; keep the reserved scrollbar lane (set on
-  // <html> to prevent route-change layout shift) from showing as a phantom
-  // empty strip on the right edge while this page is open.
-  useEffect(() => {
-    document.documentElement.classList.add('no-scroll-gutter')
-    return () => document.documentElement.classList.remove('no-scroll-gutter')
-  }, [])
   const [sessions, setSessions] = useState([])
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
   const [sessionsLoading, setSessionsLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [quotaModalOpen, setQuotaModalOpen] = useState(false)
+  const [nudgeOpen, setNudgeOpen] = useState(false)
   // Remaining free replies for guests, as reported by the backend on each
   // successful ask (null = unknown / not a guest — hint stays hidden).
   const [guestRemaining, setGuestRemaining] = useState(null)
@@ -326,6 +321,12 @@ export default function ChatPage() {
       if (isGuest && aiMessage.guest_messages_remaining !== undefined) {
         setGuestRemaining(aiMessage.guest_messages_remaining)
       }
+      // Proactive upgrade nudge: once per browser session, after a guest's
+      // first successful reply — the sign-in path, not a block (see 429).
+      if (isGuest && !sessionStorage.getItem('signin-nudge-shown')) {
+        sessionStorage.setItem('signin-nudge-shown', '1')
+        setNudgeOpen(true)
+      }
     } catch (error) {
       // Guest over their lifetime quota — the backend blocked the turn before
       // any LLM work; nothing was persisted, so drop the optimistic messages
@@ -455,6 +456,7 @@ export default function ChatPage() {
       </div>
 
       <GuestQuotaModal open={quotaModalOpen} onOpenChange={setQuotaModalOpen} />
+      <SignInNudgeModal open={nudgeOpen} onOpenChange={setNudgeOpen} />
     </div>
   )
 }

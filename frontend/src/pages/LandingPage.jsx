@@ -597,14 +597,14 @@ export default function LandingPage() {
               Built on public documents of Ethiopia&apos;s financial institutions
             </span>
             <h1 className="mt-5 max-w-3xl text-balance font-display text-4xl leading-[1.05] sm:text-5xl md:text-6xl">
-              Every regulator&apos;s document.
+              Financial Knowledge,
               <br />
-              One <em className="not-italic text-primary">conversation</em> away.
+              One <em className="not-italic text-primary">Conversation</em> Away.
             </h1>
-            <p className="mt-6 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Ask the public documents of the National Bank of Ethiopia, the Ethiopian
-              Securities Exchange, the Capital Market Authority, and the Ministry of Revenue —
-              every answer linked back to the official source.
+            <p className="mt-6 max-w-2xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+              Whether you run a business or work in finance, Birr AI keeps an up-to-date
+              corpus of Ethiopian laws, alerts you when regulators publish, and answers
+              quick questions in plain language, with every answer cited to its source.
             </p>
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
               <Button
