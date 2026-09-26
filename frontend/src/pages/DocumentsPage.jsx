@@ -14,7 +14,6 @@ import { allDocuments } from '../data/documents'
 import { escapeRegExp, formatPublicationLabel, urlHost } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -226,42 +225,76 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
       aria-label={`Open ${title}`}
       onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') open() }}
-      className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid-cols-[minmax(0,1fr)_150px_96px_110px] md:items-center md:gap-x-3.5"
+      className="cursor-pointer border-t px-4 py-3.5 transition-colors first:border-t-0 hover:bg-muted/50 md:grid md:grid-cols-[minmax(0,1fr)_150px_96px_110px] md:items-center md:gap-x-3.5"
     >
-      <div className="min-w-0 md:col-start-1 md:row-start-1">
+      {/* Mobile layout */}
+      <div className="md:hidden">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="min-w-0 flex-1 text-sm font-medium leading-[1.4]">
+            <Highlight text={title} query={query} />
+          </h2>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={(e) => { e.stopPropagation(); onSaveToggle(doc) }}
+            aria-label={saved ? `Remove ${title} from saved documents` : `Save ${title}`}
+            aria-pressed={Boolean(saved)}
+            className={cn(
+              'mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-50',
+              saved ? 'text-verdigris' : 'text-muted-foreground hover:text-verdigris'
+            )}
+          >
+            <Heart className={cn('h-3.5 w-3.5', saved && 'fill-current')} />
+          </button>
+        </div>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-[11px] text-muted-foreground">
+            {isNew && (
+              <span className="rounded-[5px] bg-accent px-1.5 py-[2px] text-[9px] font-medium uppercase tracking-[0.08em] text-primary">
+                New
+              </span>
+            )}
+            {doc.category && (
+              <span
+                className={cn(
+                  'rounded-[5px] border px-1.5 py-[2px] text-[10px] font-medium',
+                  categoryActive
+                    ? 'border-transparent bg-accent text-primary'
+                    : 'border-border bg-muted/60 text-foreground'
+                )}
+              >
+                {doc.category}
+              </span>
+            )}
+            <span>{formatPublicationLabel(doc.publication_date, { fallbackYear: doc.upload_year })}</span>
+          </div>
+          <a
+            href={doc.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="shrink-0 font-mono text-[11px] font-medium text-primary hover:underline"
+          >
+            PDF ↓
+          </a>
+        </div>
+      </div>
+
+      {/* Desktop layout — hidden on mobile */}
+      <div className="hidden min-w-0 md:block">
         <h2 className="text-sm font-medium leading-[1.4]">
           <Highlight text={title} query={query} />
         </h2>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11.5px] text-muted-foreground">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11.5px] text-muted-foreground">
           {isNew && (
             <span className="rounded-[5px] bg-accent px-1.5 py-[3px] text-[9.5px] font-medium uppercase tracking-[0.08em] text-primary">
               New
             </span>
           )}
-          <span>PDF</span>
-          <span aria-hidden="true">·</span>
           <span>{doc.source_name || doc.source_host || urlHost(doc.source_url)}</span>
-          {/* Mobile: category + date fold into the meta line */}
-          {doc.category && (
-            <span className="md:hidden" aria-hidden="true">·</span>
-          )}
-          {doc.category && (
-            <span
-              className={cn(
-                'md:hidden',
-                categoryActive ? 'text-primary' : 'text-foreground'
-              )}
-            >
-              {doc.category}
-            </span>
-          )}
-          <span className="md:hidden" aria-hidden="true">·</span>
-          <span className="md:hidden">
-            {formatPublicationLabel(doc.publication_date, { fallbackYear: doc.upload_year })}
-          </span>
         </div>
       </div>
-      <div className="hidden min-w-0 md:col-start-2 md:row-start-1 md:block">
+      <div className="hidden min-w-0 md:block">
         {doc.category && (
           <span
             title={doc.category}
@@ -276,10 +309,10 @@ function DocumentRow({ doc, query, selectedCategories, saving, onSaveToggle }) {
           </span>
         )}
       </div>
-      <div className="hidden font-mono text-xs text-muted-foreground md:col-start-3 md:row-start-1 md:block">
+      <div className="hidden font-mono text-xs text-muted-foreground md:block">
         {formatPublicationLabel(doc.publication_date, { fallbackYear: doc.upload_year })}
       </div>
-      <div className="row-span-2 flex flex-col items-end justify-center gap-1.5 md:col-span-1 md:col-start-4 md:row-start-1 md:flex-row md:items-center md:justify-end">
+      <div className="hidden items-center justify-end gap-1.5 md:flex">
         <button
           type="button"
           disabled={saving}
@@ -634,7 +667,12 @@ export default function DocumentsPage() {
                   controlsId={bodyId}
                 />
                 {expanded && (
-                  <div id={bodyId} role="region" aria-label={`${group.name} categories`}>
+                  <div
+                    id={bodyId}
+                    role="region"
+                    aria-label={`${group.name} categories`}
+                    className="max-h-[220px] overflow-y-auto"
+                  >
                     {group.categories.map(cat => (
                       <Facet
                         key={`${group.slug}:${cat.name}`}
@@ -654,7 +692,7 @@ export default function DocumentsPage() {
       ) : (
         // Fallback: flat facets from the index response (grouped request
         // failed or is still loading).
-        <div>
+        <div className="max-h-[300px] overflow-y-auto">
           {(data?.categories || []).map(name => {
             const facetCount = categoryCounts[name] ?? 0
             return (
@@ -770,28 +808,32 @@ export default function DocumentsPage() {
 
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1180px] px-4 pb-20 pt-8 sm:px-6">
-            {/* Mobile filter trigger */}
-            <div className="mb-4 md:hidden">
-              <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-                <SheetTrigger asChild>
-                  <Button variant="outline" className="w-full">
-                    <SlidersHorizontal className="h-4 w-4" /> Filters
-                    {activeFilters > 0 && <Badge variant="secondary">{activeFilters}</Badge>}
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="left" className="w-[300px] overflow-y-auto">
-                  <SheetHeader className="mb-2"><SheetTitle>Filters</SheetTitle></SheetHeader>
-                  {railBody}
-                </SheetContent>
-              </Sheet>
-            </div>
-
             <section className="min-w-0">
-              <div className="mb-4">
-                <h1 className="font-display text-[26px]">Documents</h1>
-                <p className="mt-1 text-[13px] text-muted-foreground">
-                  {allDocuments.length.toLocaleString()} downloadable files from official sources · publication dates, official links
-                </p>
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h1 className="font-display text-[26px]">Documents</h1>
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    {allDocuments.length.toLocaleString()} files from official NBE sources
+                  </p>
+                </div>
+                {/* Mobile filter trigger — compact, inline with heading */}
+                <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+                  <SheetTrigger asChild>
+                    <Button variant="outline" size="sm" className="mt-1 shrink-0 md:hidden">
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span className="ml-1.5">Filters</span>
+                      {activeFilters > 0 && (
+                        <span className="ml-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+                          {activeFilters}
+                        </span>
+                      )}
+                    </Button>
+                  </SheetTrigger>
+                  <SheetContent side="left" className="w-[300px] overflow-y-auto">
+                    <SheetHeader className="mb-2"><SheetTitle>Filters</SheetTitle></SheetHeader>
+                    {railBody}
+                  </SheetContent>
+                </Sheet>
               </div>
 
               <div className="mb-3 flex gap-2.5">
