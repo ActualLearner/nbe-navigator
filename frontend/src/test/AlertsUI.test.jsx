@@ -259,4 +259,55 @@ describe('AlertDrawer component', () => {
       expect(screen.queryByRole('button', { name: /Load older notifications/i })).not.toBeInTheDocument()
     })
   })
+
+  it('removes item from list when marked read in unread-only mode', async () => {
+    // When unread-only is active, marking an item read should remove it immediately.
+    api.alerts.inbox.mockResolvedValue({
+      unread_count: 1,
+      has_more: false,
+      results: [
+        {
+          id: 501,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          document_id: 90,
+          document_title: 'Unread Directive',
+          document_filename: 'unread.pdf',
+          source_name: 'NBE',
+          source_slug: 'nbe',
+          event_type: 'new_in_source',
+          category: 'Directives',
+        },
+      ],
+    })
+    api.alerts.markRead.mockResolvedValueOnce({ id: 501, is_read: true })
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    // Switch to unread-only mode
+    await waitFor(() => {
+      expect(screen.getByText('Unread Directive')).toBeInTheDocument()
+    })
+    const unreadOnlyBtn = screen.getByRole('button', { name: /Unread only/i })
+    fireEvent.click(unreadOnlyBtn)
+
+    await waitFor(() => {
+      expect(screen.getByText('Unread Directive')).toBeInTheDocument()
+    })
+
+    // Mark the item as read
+    const markReadBtn = screen.getByTitle('Mark as read')
+    fireEvent.click(markReadBtn)
+
+    await waitFor(() => {
+      // Item must be removed from the unread-only list
+      expect(screen.queryByText('Unread Directive')).not.toBeInTheDocument()
+    })
+  })
 })

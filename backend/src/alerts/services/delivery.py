@@ -35,10 +35,33 @@ def _matching_subscriptions(event: AlertEvent):
 
 
 def _create_pending_deliveries() -> int:
+    """Create missing AlertDelivery rows for every event that still has gaps.
+
+    Scale bound: we only visit events that are either recent (within
+    DELIVERY_LOOKBACK_DAYS) or still have pending/failed delivery rows.
+    Events older than the lookback window that have only SENT deliveries are
+    considered settled and excluded, so per-run work scales with recent
+    activity rather than the full alert history.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    DELIVERY_LOOKBACK_DAYS = 30
+    cutoff = timezone.now() - timedelta(days=DELIVERY_LOOKBACK_DAYS)
+
     created = 0
-    # Query all events to ensure missing deliveries are created for newly added
-    # watchers or subscribers without skipping partial-delivery events.
-    events = AlertEvent.objects.select_related("source", "document", "amended_document")
+    # Include events that are recent OR still have a pending/failed delivery.
+    events = AlertEvent.objects.select_related(
+        "source", "document", "amended_document"
+    ).filter(
+        Q(created_at__gte=cutoff)
+        | Exists(
+            AlertDelivery.objects.filter(
+                event=OuterRef("pk"), status__in=["pending", "failed"]
+            )
+        )
+    )
     for event in events.iterator():
         # 1. Eligible subscribers (new documents only)
         eligible_subscribers = _matching_subscriptions(event).values_list(

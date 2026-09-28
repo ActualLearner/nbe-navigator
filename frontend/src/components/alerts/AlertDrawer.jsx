@@ -72,11 +72,17 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
     e.stopPropagation()
     try {
       await api.alerts.markRead(alertId, currentRead) // if currentRead true, mark unread; else mark read
-      setAlerts((prev) =>
-        prev.map((a) =>
-          a.id === alertId ? { ...a, is_read: !currentRead, read_at: !currentRead ? new Date().toISOString() : null } : a
+      if (unreadOnly && !currentRead) {
+        // In "Unread only" mode, marking an item read removes it from the feed
+        // immediately — showing a read item in an unread-only list is confusing.
+        setAlerts((prev) => prev.filter((a) => a.id !== alertId))
+      } else {
+        setAlerts((prev) =>
+          prev.map((a) =>
+            a.id === alertId ? { ...a, is_read: !currentRead, read_at: !currentRead ? new Date().toISOString() : null } : a
+          )
         )
-      )
+      }
       const nextCount = currentRead ? unreadCount + 1 : Math.max(0, unreadCount - 1)
       setUnreadCount(nextCount)
       onUnreadCountChange?.(nextCount)

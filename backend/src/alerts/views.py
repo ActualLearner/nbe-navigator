@@ -122,11 +122,14 @@ class InboxListView(APIView):
         # client. This is stable even when mark-read mutates the queryset mid-session
         # (unlike page-number pagination which would skip rows after a deletion/update).
         before_id = request.query_params.get("before")
-        if before_id:
+        if before_id is not None:
             try:
                 qs = qs.filter(id__lt=int(before_id))
             except (ValueError, TypeError):
-                pass
+                return Response(
+                    {"detail": "Invalid cursor: 'before' must be a positive integer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         unread_count = AlertDelivery.objects.filter(
             user=request.user, read_at__isnull=True

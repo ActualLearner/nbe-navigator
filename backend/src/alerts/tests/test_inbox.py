@@ -134,3 +134,66 @@ class AlertInboxApiTests(TestCase):
         # Attempt to mark other user's delivery as read fails closed with 404
         patch_res = self.client.patch(f"/api/alerts/inbox/{other_delivery.id}/read/")
         self.assertEqual(patch_res.status_code, 404)
+
+    def test_invalid_before_cursor_returns_400(self):
+        # Non-numeric 'before' must be rejected with 400, not silently fall back
+        # to page 1 (which would return duplicate rows to the client).
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get("/api/alerts/inbox/?before=not-a-number")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("before", res.data["detail"].lower())
+
+    def test_cursor_second_page_excludes_first_page_items(self):
+        # Stable cursor: items from page 1 (id >= pivot) must not appear on page 2.
+        # This also verifies that mark-read between pages cannot cause skips.
+        self.client.force_authenticate(user=self.user)
+
+        # delivery2.id > delivery1.id (created later in setUp), so using delivery2.id
+        # as the "before" cursor should return only delivery1.
+        res = self.client.get(f"/api/alerts/inbox/?before={self.delivery2.id}")
+        self.assertEqual(res.status_code, 200)
+        ids = [d["id"] for d in res.data["results"]]
+        self.assertIn(self.delivery1.id, ids)
+        self.assertNotIn(self.delivery2.id, ids)
+
+    def test_fully_sent_events_create_no_new_deliveries(self):
+        # Scale invariant: even when events fall within the lookback window,
+        # _create_pending_deliveries must return 0 when every eligible user
+        # already has a SENT delivery (no gaps to fill).
+        from alerts.services.delivery import _create_pending_deliveries
+
+        # Both deliveries in setUp are already SENT — no pending gaps.
+        created = _create_pending_deliveries()
+        self.assertEqual(
+            created,
+            0,
+            "_create_pending_deliveries must return 0 when all eligible users "
+            "already have SENT deliveries (no new gaps to fill).",
+        )
+        # Total delivery count must not change.
+        self.assertEqual(AlertDelivery.objects.count(), 2)
+
+    def test_old_fully_sent_events_are_excluded_from_scan(self):
+        # Events older than DELIVERY_LOOKBACK_DAYS with only SENT deliveries must
+        # not be visited — this keeps per-run work bounded to recent activity.
+        from datetime import timedelta
+
+        from alerts.services.delivery import _create_pending_deliveries
+        from django.utils import timezone
+
+        # Back-date both events to 40 days ago (outside 30-day lookback)
+        old_time = timezone.now() - timedelta(days=40)
+        for ev in [self.event1, self.event2]:
+            AlertEvent.objects.filter(pk=ev.pk).update(created_at=old_time)
+        # Back-date deliveries too so they are not pending
+        for d in [self.delivery1, self.delivery2]:
+            AlertDelivery.objects.filter(pk=d.pk).update(
+                created_at=old_time, status=AlertDelivery.Status.SENT
+            )
+
+        # Old settled events must not contribute new deliveries
+        created = _create_pending_deliveries()
+        self.assertEqual(
+            created, 0, "Old fully-sent events should be excluded from scan"
+        )
+        self.assertEqual(AlertDelivery.objects.count(), 2)

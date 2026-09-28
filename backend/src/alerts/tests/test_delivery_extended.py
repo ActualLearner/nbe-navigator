@@ -410,3 +410,112 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
         self.assertFalse(
             AlertDelivery.objects.filter(event=event, user=watcher).exists()
         )
+
+    def test_amendment_detection_does_not_match_generic_directive_phrase(self):
+        # Regression: "Amendment to Directive No. SBB/78/2021" must NOT create
+        # amendment events for every document that contains "Directive No" in its
+        # title.  Before the fix, the phrase extracted by the title regex stopped
+        # at the period ("Directive No") — a generic phrase matching everything.
+        from alerts.services.events import detect_and_record_amendments
+        from documents.services.pdf_harvester import register_document
+
+        # Create an unrelated directive in the same source
+        unrelated = create_document(
+            source=self.nbe,
+            title="Directives No. FXD/01/2024 on Foreign Exchange",
+            filename="fxd01.pdf",
+            source_url="https://example.com/fxd01.pdf",
+            category="Directives",
+        )
+        watcher = _user("unrelated_watcher@example.com")
+        WatchlistEntry.objects.create(user=watcher, document=unrelated)
+
+        item = DiscoveredItem(
+            source_url="https://example.com/sbb85.pdf",
+            title="Directives No. SBB/85/2023 (Amendment to Directive No. SBB/78/2021)",
+            category="Directives",
+            source_page="https://nbe.gov.et/mandates/directives/",
+            upload_year=2023,
+            upload_month=4,
+            doc_kind="file",
+        )
+        amendment_doc, _ = register_document(item, source=self.nbe)
+        events = detect_and_record_amendments(amendment_doc)
+
+        amended_targets = {ev.amended_document_id for ev in events}
+        self.assertIn(
+            self.doc.pk,
+            amended_targets,
+            "SBB/78/2021 must be detected as the amended document",
+        )
+        self.assertNotIn(
+            unrelated.pk,
+            amended_targets,
+            "FXD/01/2024 must NOT be a false-positive amendment target",
+        )
+
+    def test_html_page_update_triggers_watcher_alert_when_previously_embedded(self):
+        # Production update trigger (#188): when an already-embedded HTML document's
+        # content hash changes, harvest_html_page must create an UPDATED_IN_SOURCE
+        # event so watchers receive an in-app delivery (no email per D12).
+        from unittest.mock import patch
+
+        from documents.models import Document
+
+        html_url = "https://example.com/policy.html"
+        html_doc = create_document(
+            source=self.nbe,
+            title="NBE Policy Page",
+            filename="",
+            source_url=html_url,
+            category="Policy",
+            doc_kind=Document.DocKind.HTML_PAGE,
+        )
+        # Mark as already embedded (previously indexed content)
+        Document.objects.filter(pk=html_doc.pk).update(
+            embedded=True, content_hash="old_hash"
+        )
+        html_doc.refresh_from_db()
+
+        watcher = _user("policy_watcher@example.com")
+        WatchlistEntry.objects.create(user=watcher, document=html_doc)
+
+        NEW_HASH = "new_hash_abc123"
+        FAKE_MARKDOWN = "A" * 300  # > MIN_EXTRACT_CHARS
+
+        with patch(
+            "documents.services.html_harvester.fetch_page_html",
+            return_value="<html><body>Updated content</body></html>",
+        ), patch(
+            "documents.services.html_harvester.extract_markdown",
+            return_value=FAKE_MARKDOWN,
+        ), patch(
+            "documents.services.html_harvester.content_hash",
+            return_value=NEW_HASH,
+        ), patch(
+            "documents.services.etl.persist_extracted_markdown",
+        ):
+            from documents.services.html_harvester import harvest_html_page
+
+            status, _ = harvest_html_page(html_doc)
+
+        self.assertEqual(status, "updated")
+
+        # UPDATED_IN_SOURCE event must be created for the previously-embedded doc
+        event = AlertEvent.objects.filter(
+            document=html_doc,
+            event_type=AlertEvent.EventType.UPDATED_IN_SOURCE,
+            content_hash=NEW_HASH,
+        ).first()
+        self.assertIsNotNone(
+            event,
+            "harvest_html_page must create UPDATED_IN_SOURCE event for embedded docs",
+        )
+
+        # Delivery pipeline: watcher gets in-app alert, no email (D12)
+        result = process_alert_deliveries()
+        self.assertGreaterEqual(result["sent"], 1)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertTrue(
+            AlertDelivery.objects.filter(event=event, user=watcher).exists()
+        )

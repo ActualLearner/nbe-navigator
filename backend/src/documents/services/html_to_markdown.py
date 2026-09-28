@@ -146,11 +146,16 @@ def html_to_markdown(html: str) -> str:
                         "td",
                         "cell",
                     ):
-                        cells.append(
-                            " ".join(child.get_text(separator=" ").split()).replace(
-                                "|", "\\|"
-                            )
-                        )
+                        # Process child nodes recursively so bold/italic/link
+                        # formatting inside cells is preserved (get_text() would
+                        # strip all markup).
+                        cell_md = "".join(
+                            process_node(c, list_depth) for c in child.children
+                        ).strip()
+                        # Collapse whitespace; escape | so it doesn't break the
+                        # Markdown table column separator.
+                        cell_md = " ".join(cell_md.split()).replace("|", "\\|")
+                        cells.append(cell_md)
                 if cells:
                     rows.append(cells)
             if not rows:

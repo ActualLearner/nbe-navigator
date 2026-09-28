@@ -120,8 +120,29 @@ def harvest_html_page(
 
     from documents.services.etl import persist_extracted_markdown
 
+    # Capture embedded flag before we reset it — True means this is a genuine
+    # re-index of previously-indexed content (watchers should be notified).
+    was_embedded = bool(document.embedded)
+
     persist_extracted_markdown(document, markdown_text)
     Document.objects.filter(pk=document.pk).update(
         content_hash=new_hash, embedded=False
     )
+
+    # Wire watchlist update alerts (#188): fire UPDATED_IN_SOURCE only for
+    # documents that were already embedded (genuine content changes visible to
+    # users). Newly-registered pages already fire NEW_IN_SOURCE via
+    # _record_alert_event in etl.py; we must not double-fire for them.
+    # D3 (v2-decisions.md:40) bans hash-change *email* alerts; in-app watchlist
+    # deliveries for UPDATED_IN_SOURCE are the approved alternative.
+    if was_embedded:
+        try:
+            from alerts.services.events import record_document_update_event
+
+            record_document_update_event(document, content_hash=new_hash)
+        except Exception:
+            logger.warning(
+                "Update alert event failed for %s", document.source_url, exc_info=True
+            )
+
     return "updated", None

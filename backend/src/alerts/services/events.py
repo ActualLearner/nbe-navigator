@@ -126,7 +126,34 @@ def detect_and_record_amendments(document) -> list[AlertEvent]:
     )
     if match:
         phrase = match.group(1).strip()
-        if len(phrase) >= 5:
+        # The regex stops at '.' so "Amendment to Directive No. SBB/78/2021"
+        # yields phrase="Directive No" — generic enough to match every directive.
+        # Strip trailing stopword tokens, then require at least one specific token
+        # (≥4 chars, not a common filler word) before doing a DB query.
+        _STOPWORDS = {
+            "no",
+            "no.",
+            "the",
+            "a",
+            "an",
+            "of",
+            "to",
+            "and",
+            "or",
+            "directive",
+            "regulation",
+            "circular",
+            "policy",
+            "guideline",
+        }
+        tokens = phrase.split()
+        while tokens and tokens[-1].lower().rstrip(".") in _STOPWORDS:
+            tokens.pop()
+        phrase = " ".join(tokens).strip()
+        specific = [
+            t for t in tokens if len(t) >= 4 and t.lower().rstrip(".") not in _STOPWORDS
+        ]
+        if len(phrase) >= 5 and specific:
             candidates = (
                 Document.objects.filter(source_id=document.source_id)
                 .exclude(pk=document.pk)
