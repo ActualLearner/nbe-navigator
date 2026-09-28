@@ -5,11 +5,11 @@ import logging
 import re as _re
 
 from asgiref.sync import sync_to_async
+from core.document import Chunk
+from core.splitter import RecursiveCharacterTextSplitter
 from core.vector_store import VectorAdapter, get_vector_store
 from documents.models import Document
 from documents.services.errors import DailyQuotaError
-from langchain_core.documents import Document as LCDocument
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 CHUNKS_PER_BATCH = 20
 INTER_BATCH_DELAY = 3.0
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 async def _embed_batch(
-    batch: list[LCDocument],
+    batch: list[Chunk],
     *,
     vector_store: VectorAdapter,
     document_name: str,
@@ -93,7 +93,7 @@ async def embed_document(
     # FK access is a sync ORM query — not allowed directly in async context.
     source_slug: str = await sync_to_async(lambda: document.source.slug)()
 
-    chunks: list[LCDocument] = _splitter.create_documents(
+    chunks: list[Chunk] = _splitter.create_documents(
         texts=[markdown_text],
         metadatas=[
             {

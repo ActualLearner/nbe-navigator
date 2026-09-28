@@ -6,9 +6,9 @@ seam; adapter-kind selection tests use ``override_settings`` +
 """
 
 from asgiref.sync import async_to_sync
+from core.document import Chunk as LCDocument
 from core.vector_store import (
     DummyVectorAdapter,
-    PgEngineWrapper,
     ProductionVectorAdapter,
     VectorAdapter,
     get_vector_provider,
@@ -17,7 +17,6 @@ from core.vector_store import (
 )
 from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase, override_settings
-from langchain_core.documents import Document as LCDocument
 
 
 def _doc(text: str, source: str, source_url: str) -> LCDocument:
@@ -27,76 +26,20 @@ def _doc(text: str, source: str, source_url: str) -> LCDocument:
     )
 
 
-class RecordingConnection:
-    """Spy connection: records (sql, params) pairs at the public boundary."""
-
-    def __init__(self, existing_table: bool = True):
-        self.calls: list[tuple[str, dict]] = []
-        self.existing_table = existing_table
-        self.committed = False
-
-    async def execute(self, sql, params=None):
-        self.calls.append((str(sql), params or {}))
-        return _QueryResult(self.existing_table)
-
-    async def commit(self):
-        self.committed = True
-
-
-class _QueryResult:
-    def __init__(self, exists: bool):
-        self._exists = exists
-
-    def scalar_one_or_none(self):
-        return 1 if self._exists else None
-
-
-class RecordingPool:
-    def __init__(self, conn: RecordingConnection):
-        self.conn = conn
-
-    def connect(self):
-        return _ConnectContext(self.conn)
-
-
-class _ConnectContext:
-    def __init__(self, conn):
-        self.conn = conn
-
-    async def __aenter__(self):
-        return self.conn
-
-    async def __aexit__(self, *exc):
-        return False
-
-
-class FakeEngine:
-    """Fake PGEngine exposing only the surface PgEngineWrapper may use."""
-
-    def __init__(self, conn: RecordingConnection):
-        self._pool = RecordingPool(conn)
-        self.init_calls: list[dict] = []
-
-    def init_vectorstore_table(self, table_name, *, vector_size, overwrite_existing):
-        self.init_calls.append(
-            {
-                "table_name": table_name,
-                "vector_size": vector_size,
-                "overwrite_existing": overwrite_existing,
-            }
-        )
-
-
 class RecordingStore:
-    """Fake PGVectorStore that records asimilarity_search kwargs."""
+    """Fake PgVectorStore recording asimilarity_search and delete kwargs."""
 
     def __init__(self, results: list[LCDocument] | None = None):
         self.results = results or []
         self.calls: list[dict] = []
+        self.deleted: list[str] = []
 
     async def asimilarity_search(self, query, k=4, filter=None):
         self.calls.append({"query": query, "k": k, "filter": filter})
         return self.results
+
+    async def adelete_by_source_url(self, source_url: str) -> None:
+        self.deleted.append(source_url)
 
 
 class DummyVectorAdapterTests(TestCase):
@@ -116,7 +59,7 @@ class DummyVectorAdapterTests(TestCase):
 
         results = async_to_sync(self.adapter.asearch)("chunk")
         self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["text"], "v2 chunk")
+        self.assertEqual(results[0].page_content, "v2 chunk")
 
     def test_delete_by_source_url_removes_only_that_document(self):
         async_to_sync(self.adapter.aadd_documents)(
@@ -153,7 +96,7 @@ class ScopedSearchTests(TestCase):
         results = async_to_sync(self.dummy.asearch)(
             "chunk", source_urls=["https://x/pinned.pdf"]
         )
-        urls = [d["metadata"]["source_url"] for d in results]
+        urls = [d.metadata["source_url"] for d in results]
         self.assertEqual(urls, ["https://x/pinned.pdf"])
 
     def test_dummy_scope_matching_nothing_is_empty(self):
@@ -176,8 +119,7 @@ class ScopedSearchTests(TestCase):
 
     def test_production_builds_in_filter_for_scoped_search(self):
         store = RecordingStore(results=[_doc("hit", "p.pdf", "https://x/p.pdf")])
-        ops = PgEngineWrapper(FakeEngine(RecordingConnection()))
-        adapter = ProductionVectorAdapter(store, ops)  # type: ignore[arg-type]
+        adapter = ProductionVectorAdapter(store)
 
         results = async_to_sync(adapter.asearch)(
             "query",
@@ -201,8 +143,7 @@ class ScopedSearchTests(TestCase):
 
     def test_production_merges_metadata_filter_with_url_scope(self):
         store = RecordingStore()
-        ops = PgEngineWrapper(FakeEngine(RecordingConnection()))
-        adapter = ProductionVectorAdapter(store, ops)  # type: ignore[arg-type]
+        adapter = ProductionVectorAdapter(store)
 
         async_to_sync(adapter.asearch)(
             "query",
@@ -220,8 +161,7 @@ class ScopedSearchTests(TestCase):
 
     def test_production_unscoped_search_passes_no_filter(self):
         store = RecordingStore()
-        ops = PgEngineWrapper(FakeEngine(RecordingConnection()))
-        adapter = ProductionVectorAdapter(store, ops)  # type: ignore[arg-type]
+        adapter = ProductionVectorAdapter(store)
 
         async_to_sync(adapter.asearch)("query")
 
@@ -272,84 +212,19 @@ class ProviderSelectionTests(TestCase):
         self.assertIsNot(before, after)
         self.assertEqual(after.kind, "dummy")
 
-    def test_dummy_kind_needs_no_database(self):
-        with override_settings(VECTOR_ADAPTER="dummy"):
-            reset_vector_provider()
-            provider = get_vector_provider()
-            async_to_sync(provider.adapter)()
-
-        self.assertIsNone(provider._engine)
-
 
 class PublicTableOpsTests(TestCase):
-    """Deletion and table init are explicit public methods on the engine
-    wrapper; SQL is observed through a spy connection at the public boundary,
-    never via pool internals."""
-
-    def test_wrapper_deletes_only_matching_source_url(self):
-        conn = RecordingConnection()
-        ops = PgEngineWrapper(FakeEngine(conn))
-
-        async_to_sync(ops.delete_chunks_by_source_url)("https://x/a.pdf")
-
-        sql, params = conn.calls[0]
-        self.assertIn("DELETE FROM", sql.upper())
-        self.assertIn("corpus_chunks", sql)
-        self.assertEqual(params, {"source_url": "https://x/a.pdf"})
-        self.assertTrue(conn.committed)
-
-    def test_production_delete_delegates_to_public_wrapper_method(self):
-        class RecordingTableOps:
-            def __init__(self):
-                self.deleted: list[str] = []
-
-            async def delete_chunks_by_source_url(self, source_url: str) -> None:
-                self.deleted.append(source_url)
-
-        table_ops = RecordingTableOps()
-        adapter = ProductionVectorAdapter(RecordingStore(), table_ops)  # type: ignore[arg-type]  # noqa: E501
+    def test_production_delete_delegates_to_store(self):
+        store = RecordingStore()
+        adapter = ProductionVectorAdapter(store)
 
         async_to_sync(adapter.adelete_by_source_url)("https://x/a.pdf")
 
-        self.assertEqual(table_ops.deleted, ["https://x/a.pdf"])
-
-    def test_ensure_table_skips_existing_table(self):
-        conn = RecordingConnection(existing_table=True)
-        engine = FakeEngine(conn)
-        ops = PgEngineWrapper(engine)
-
-        await_ensure = async_to_sync(ops.ensure_table)
-        await_ensure()
-
-        self.assertEqual(len(conn.calls), 1)
-        self.assertEqual(engine.init_calls, [])
-
-    def test_ensure_table_creates_missing_table(self):
-        conn = RecordingConnection(existing_table=False)
-        engine = FakeEngine(conn)
-        ops = PgEngineWrapper(engine)
-
-        async_to_sync(ops.ensure_table)()
-
-        check_sql, check_params = conn.calls[0]
-        self.assertIn("information_schema.tables", check_sql)
-        self.assertEqual(check_params, {"table_name": "corpus_chunks"})
-        self.assertEqual(
-            engine.init_calls,
-            [
-                {
-                    "table_name": "corpus_chunks",
-                    "vector_size": 3072,
-                    "overwrite_existing": False,
-                }
-            ],
-        )
+        self.assertEqual(store.deleted, ["https://x/a.pdf"])
 
 
 class VectorAdapterProtocolTests(TestCase):
     def test_both_adapters_satisfy_the_protocol(self):
-        # ProductionVectorAdapter is checked structurally — instantiating it
-        # would need a live PGVectorStore.
         self.assertTrue(issubclass(DummyVectorAdapter, VectorAdapter))
         self.assertTrue(issubclass(ProductionVectorAdapter, VectorAdapter))
         for name in ("aadd_documents", "adelete_by_source_url", "asearch"):
@@ -381,3 +256,90 @@ class WorkerConfigTests(TestCase):
         from config.uvicorn_worker import LifespanOffWorker
 
         self.assertEqual(LifespanOffWorker.CONFIG_KWARGS.get("lifespan"), "off")
+
+
+class ChunkTests(TestCase):
+    def test_chunk_init_and_properties(self):
+        from core.document import Chunk
+
+        c = Chunk(page_content="test content", metadata={"source": "nbe", "id": 123})
+        self.assertEqual(c.page_content, "test content")
+        self.assertEqual(c.content, "test content")
+        self.assertEqual(c.metadata["source"], "nbe")
+
+        c.content = "updated content"
+        self.assertEqual(c.page_content, "updated content")
+
+    def test_chunk_to_and_from_dict(self):
+        from core.document import Chunk
+
+        c = Chunk(page_content="text", metadata={"key": "val"})
+        d = c.to_dict()
+        self.assertEqual(d, {"page_content": "text", "metadata": {"key": "val"}})
+
+        reconstructed = Chunk.from_dict(d)
+        self.assertEqual(reconstructed.page_content, "text")
+        self.assertEqual(reconstructed.metadata, {"key": "val"})
+
+        alt = Chunk.from_dict({"content": "alt text", "metadata": {"a": 1}})
+        self.assertEqual(alt.page_content, "alt text")
+
+
+class PromptTemplateTests(TestCase):
+    def test_prompt_template_basic_formatting(self):
+        from core.prompts import PromptTemplate
+
+        prompt = PromptTemplate.from_messages(
+            [
+                ("system", "You are an assistant named {name}."),
+                ("human", "Question: {question}"),
+            ]
+        )
+        msgs = prompt.format_messages(name="Birr AI", question="What is NBE?")
+        self.assertEqual(len(msgs), 2)
+        self.assertEqual(
+            msgs[0],
+            {"role": "system", "content": "You are an assistant named Birr AI."},
+        )
+        self.assertEqual(msgs[1], {"role": "user", "content": "Question: What is NBE?"})
+
+    def test_prompt_template_with_history_placeholder(self):
+        from core.prompts import (
+            AIMessage,
+            HumanMessage,
+            MessagesPlaceholder,
+            PromptTemplate,
+        )
+
+        prompt = PromptTemplate.from_messages(
+            [
+                ("system", "System instruction."),
+                MessagesPlaceholder("chat_history"),
+                ("human", "{question}"),
+            ]
+        )
+        history = [
+            HumanMessage(content="Hello"),
+            AIMessage(content="Hi there"),
+            {"role": "user", "content": "Follow up"},
+        ]
+        msgs = prompt.format_messages(chat_history=history, question="Final query")
+        self.assertEqual(len(msgs), 5)
+        self.assertEqual(msgs[0]["role"], "system")
+        self.assertEqual(msgs[1], {"role": "user", "content": "Hello"})
+        self.assertEqual(msgs[2], {"role": "assistant", "content": "Hi there"})
+        self.assertEqual(msgs[3], {"role": "user", "content": "Follow up"})
+        self.assertEqual(msgs[4], {"role": "user", "content": "Final query"})
+
+    def test_format_prompt_string(self):
+        from core.prompts import PromptTemplate
+
+        prompt = PromptTemplate.from_messages(
+            [
+                ("system", "You are {role}."),
+                ("human", "Help me with {topic}"),
+            ]
+        )
+        text = prompt.format_prompt(role="Assistant", topic="Banking")
+        self.assertIn("SYSTEM: You are Assistant.", text)
+        self.assertIn("USER: Help me with Banking", text)

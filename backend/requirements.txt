@@ -16,16 +16,6 @@ psycopg-pool>=3.1
 SQLAlchemy>=2.0
 pgvector>=0.3
 
-# AI / LangChain
-langchain>=0.2
-langchain-classic>=0.2
-langchain-core>=0.2
-langchain-community>=0.2
-langchain-text-splitters>=0.2
-langchain-postgres>=0.0.12
-langchain-google-genai>=1.0
-langchain-groq>=0.1
-
 # Google / Groq APIs
 google-genai>=1.0
 groq>=0.4

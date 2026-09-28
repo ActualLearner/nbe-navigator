@@ -101,9 +101,9 @@ class RouterError(Exception):
 
 def _get_client():
     """Build the Groq client. Module-level seam so tests can patch it."""
-    from langchain_groq import ChatGroq
+    from core.llm import GroqClient
 
-    return ChatGroq(
+    return GroqClient(
         model=settings.GROQ_MODEL,
         temperature=0,
         max_tokens=ROUTER_MAX_TOKENS,

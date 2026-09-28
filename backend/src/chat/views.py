@@ -4,11 +4,11 @@ import time
 
 from adrf.views import APIView as AsyncAPIView
 from asgiref.sync import sync_to_async
+from core.prompts import AIMessage, BaseMessage, HumanMessage
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Count
 from django.http import StreamingHttpResponse
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response

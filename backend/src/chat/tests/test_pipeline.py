@@ -6,11 +6,10 @@ internals.
 """
 
 from chat.services.rag_chain import RagChatBot
+from core.document import Chunk as LCDocument
+from core.llm import FakeLLMClient
 from django.test import TransactionTestCase
 from documents.tests.factories import create_document
-from langchain_core.documents import Document as LCDocument
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
 
 from .helpers import drain as _drain
 from .test_orchestrator import FakeVectorAdapter
@@ -18,7 +17,7 @@ from .test_orchestrator import FakeVectorAdapter
 
 class AnswerPipelineTests(TransactionTestCase):
     def _bot(self, reply: str, docs: list) -> RagChatBot:
-        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        llm = FakeLLMClient(responses=[reply])
         return RagChatBot(FakeVectorAdapter(docs), llm)
 
     @staticmethod
