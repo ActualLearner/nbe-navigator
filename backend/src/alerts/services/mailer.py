@@ -18,6 +18,8 @@ def document_detail_url(document) -> str:
 
 
 def unsubscribe_url(subscription) -> str:
+    if subscription is None:
+        return f"{settings.SITE_URL}/account"
     return (
         f"{settings.SITE_URL}/api/alerts/unsubscribe/{subscription.unsubscribe_token}/"
     )

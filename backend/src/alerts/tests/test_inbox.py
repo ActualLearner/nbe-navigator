@@ -1,0 +1,136 @@
+import uuid
+from datetime import timedelta
+
+from alerts.models import AlertDelivery, AlertEvent
+from django.test import TestCase
+from django.utils import timezone
+from documents.tests.factories import create_document, source
+from rest_framework.test import APIClient
+from users.models import User
+
+
+def _user(email: str) -> User:
+    return User.objects.create(supabase_id=uuid.uuid4(), email=email)
+
+
+class AlertInboxApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = _user("inbox_user@example.com")
+        self.other_user = _user("other_user@example.com")
+        self.nbe = source("nbe")
+
+        self.doc1 = create_document(
+            source=self.nbe,
+            title="Directive 1",
+            source_url="https://example.com/inbox1.pdf",
+            category="Directives",
+            publication_date=timezone.now().date(),
+        )
+        self.doc2 = create_document(
+            source=self.nbe,
+            title="Directive 2",
+            source_url="https://example.com/inbox2.pdf",
+            category="Banking",
+            publication_date=timezone.now().date(),
+        )
+
+        self.event1 = AlertEvent.objects.create(source=self.nbe, document=self.doc1)
+        self.event2 = AlertEvent.objects.create(source=self.nbe, document=self.doc2)
+
+        self.delivery1 = AlertDelivery.objects.create(
+            event=self.event1,
+            user=self.user,
+            status=AlertDelivery.Status.SENT,
+            sent_at=timezone.now(),
+        )
+        self.delivery2 = AlertDelivery.objects.create(
+            event=self.event2,
+            user=self.user,
+            status=AlertDelivery.Status.SENT,
+            sent_at=timezone.now(),
+            read_at=timezone.now() - timedelta(hours=1),
+        )
+
+    def test_unauthenticated_request_is_rejected(self):
+        res = self.client.get("/api/alerts/inbox/")
+        self.assertEqual(res.status_code, 401)
+
+    def test_list_inbox_deliveries_and_unread_count(self):
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get("/api/alerts/inbox/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["count"], 2)
+        self.assertEqual(res.data["unread_count"], 1)
+        results = res.data["results"]
+        self.assertEqual(len(results), 2)
+        # delivery1 is unread, delivery2 is read
+        d1 = next(item for item in results if item["id"] == self.delivery1.id)
+        d2 = next(item for item in results if item["id"] == self.delivery2.id)
+        self.assertFalse(d1["is_read"])
+        self.assertTrue(d2["is_read"])
+        self.assertEqual(d1["document_title"], "Directive 1")
+        self.assertEqual(d1["source_name"], self.nbe.name)
+
+    def test_filter_unread_deliveries(self):
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get("/api/alerts/inbox/?unread=true")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["count"], 1)
+        self.assertEqual(res.data["unread_count"], 1)
+        self.assertEqual(res.data["results"][0]["id"], self.delivery1.id)
+
+    def test_mark_delivery_as_read(self):
+        self.client.force_authenticate(user=self.user)
+        self.assertIsNone(self.delivery1.read_at)
+
+        res = self.client.patch(f"/api/alerts/inbox/{self.delivery1.id}/read/")
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["is_read"])
+        self.assertIsNotNone(res.data["read_at"])
+
+        self.delivery1.refresh_from_db()
+        self.assertIsNotNone(self.delivery1.read_at)
+
+    def test_mark_delivery_as_unread(self):
+        self.client.force_authenticate(user=self.user)
+        self.assertIsNotNone(self.delivery2.read_at)
+
+        res = self.client.patch(
+            f"/api/alerts/inbox/{self.delivery2.id}/read/",
+            {"unread": True},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.data["is_read"])
+        self.assertIsNone(res.data["read_at"])
+
+        self.delivery2.refresh_from_db()
+        self.assertIsNone(self.delivery2.read_at)
+
+    def test_mark_all_read(self):
+        self.client.force_authenticate(user=self.user)
+        res = self.client.post("/api/alerts/inbox/mark-all-read/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["marked_read"], 1)
+        self.assertEqual(res.data["unread_count"], 0)
+
+        self.delivery1.refresh_from_db()
+        self.assertIsNotNone(self.delivery1.read_at)
+
+    def test_cross_user_isolation(self):
+        other_delivery = AlertDelivery.objects.create(
+            event=self.event1,
+            user=self.other_user,
+            status=AlertDelivery.Status.SENT,
+        )
+        self.client.force_authenticate(user=self.user)
+
+        # Other user's delivery not in user's list
+        res = self.client.get("/api/alerts/inbox/")
+        delivery_ids = [d["id"] for d in res.data["results"]]
+        self.assertNotIn(other_delivery.id, delivery_ids)
+
+        # Attempt to mark other user's delivery as read fails closed with 404
+        patch_res = self.client.patch(f"/api/alerts/inbox/{other_delivery.id}/read/")
+        self.assertEqual(patch_res.status_code, 404)

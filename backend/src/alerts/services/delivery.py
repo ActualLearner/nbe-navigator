@@ -8,7 +8,7 @@ are dropped — an unsubscribed user must never receive email.
 
 import logging
 
-from alerts.models import AlertDelivery, AlertEvent, AlertSubscription
+from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -27,12 +27,21 @@ def _create_pending_deliveries() -> int:
     created = 0
     events = AlertEvent.objects.exclude(
         Exists(AlertDelivery.objects.filter(event=OuterRef("pk")))
-    ).select_related("source")
+    ).select_related("source", "document")
     for event in events.iterator():
         # get_or_create keeps overlapping runs idempotent on (event, user).
         for subscription in _matching_subscriptions(event).select_related("user"):
             _, was_created = AlertDelivery.objects.get_or_create(
                 event=event, user=subscription.user
+            )
+            created += 1 if was_created else 0
+        watchers = WatchlistEntry.objects.filter(
+            document=event.document,
+            created_at__lte=event.created_at,
+        ).select_related("user")
+        for entry in watchers:
+            _, was_created = AlertDelivery.objects.get_or_create(
+                event=event, user=entry.user
             )
             created += 1 if was_created else 0
     return created
@@ -43,6 +52,12 @@ def _drop_unsubscribed_deliveries() -> int:
         Exists(
             AlertSubscription.objects.filter(
                 Q(source=OuterRef("event__source")) | Q(source__isnull=True),
+                user=OuterRef("user"),
+            )
+        )
+        | Exists(
+            WatchlistEntry.objects.filter(
+                document=OuterRef("event__document"),
                 user=OuterRef("user"),
             )
         )
@@ -66,7 +81,10 @@ def process_alert_deliveries() -> dict:
         matching = (
             _matching_subscriptions(delivery.event).filter(user=delivery.user).first()
         )
-        if matching is None:
+        is_watched = WatchlistEntry.objects.filter(
+            document=delivery.event.document, user=delivery.user
+        ).exists()
+        if matching is None and not is_watched:
             delivery.delete()
             continue
         try:

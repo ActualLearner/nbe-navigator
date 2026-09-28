@@ -1,5 +1,6 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { LogIn, LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
+import { LogOut, Menu, Moon, Sun, UserCircle } from 'lucide-react'
+
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,8 +11,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useAuth } from '../hooks/useAuth'
+import AlertBell from './alerts/AlertBell'
 import BrandLockup from './brand/BrandLockup'
 import { useTheme } from './ThemeToggle'
+
+
 
 const NAV_ITEMS = [{ to: '/documents', label: 'Documents' }]
 
@@ -166,18 +170,21 @@ export function AppNav({ user, className }) {
                 <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
               </Button>
             )}
+            {visiblySignedIn && <AlertBell user={user} />}
             <AccountMenu user={user} />
           </>
         )}
       </div>
 
-      <div className="sm:hidden">
+      <div className="flex sm:hidden items-center gap-1.5">
+        {visiblySignedIn && <AlertBell user={user} />}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="icon" aria-label="Open navigation">
               <Menu className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
+
           <DropdownMenuContent align="end" className="w-48">
             {(user ? SIGNED_IN_NAV : NAV_ITEMS).map(({ to, label }) => (
               <DropdownMenuItem key={to} asChild>

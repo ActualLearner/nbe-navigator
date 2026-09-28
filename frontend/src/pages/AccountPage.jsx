@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bell, Heart, Loader2, LogOut, Plus, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/hooks/useToast'
+
 import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'

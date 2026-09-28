@@ -551,3 +551,103 @@ class GoogleGenAIEmbeddingsTests(TestCase):
 
         call_kwargs = service._client.aio.models.embed_content.call_args[1]
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")
+
+
+class VectorStoreExtendedTests(TestCase):
+    """Extended coverage for scoped search, metadata matching, and dummy adapter."""
+
+    def setUp(self):
+        self.dummy = DummyVectorAdapter()
+        async_to_sync(self.dummy.aadd_documents)(
+            [
+                LCDocument(
+                    page_content="Foreign exchange regulations for commercial banks.",
+                    metadata={
+                        "source": "nbe",
+                        "source_url": "https://nbe.gov.et/fx.pdf",
+                        "category": "Directives",
+                        "year": 2024,
+                    },
+                ),
+                LCDocument(
+                    page_content=(
+                        "Capital adequacy ratio requirements and calculations."
+                    ),
+                    metadata={
+                        "source": "nbe",
+                        "source_url": "https://nbe.gov.et/capital.pdf",
+                        "category": "Directives",
+                        "year": 2023,
+                    },
+                ),
+                LCDocument(
+                    page_content=(
+                        "Listing rules for Ethiopian Securities Exchange equities."
+                    ),
+                    metadata={
+                        "source": "esx",
+                        "source_url": "https://esx.et/listing.pdf",
+                        "category": "Rulebook",
+                        "year": 2024,
+                    },
+                ),
+            ]
+        )
+
+    def test_dummy_search_case_insensitivity_and_k_limit(self):
+        # Search query matching "foreign exchange" in lowercase
+        res = async_to_sync(self.dummy.asearch)("FOREIGN EXCHANGE", k=1)
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0].metadata["source_url"], "https://nbe.gov.et/fx.pdf")
+
+    def test_dummy_search_with_source_url_scope_and_metadata_filter(self):
+        # Filter by source: nbe, and restrict to capital.pdf
+        res = async_to_sync(self.dummy.asearch)(
+            "requirements",
+            source_urls=[
+                "https://nbe.gov.et/capital.pdf",
+                "https://esx.et/listing.pdf",
+            ],
+            metadata_filter=metadata_source_filter("nbe"),
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(
+            res[0].metadata["source_url"], "https://nbe.gov.et/capital.pdf"
+        )
+
+    def test_dummy_metadata_matching_dictionary_equality(self):
+        res = async_to_sync(self.dummy.asearch)(
+            "regulations",
+            metadata_filter={"category": "Directives", "year": 2024},
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0].metadata["source_url"], "https://nbe.gov.et/fx.pdf")
+
+    def test_dummy_metadata_matching_dollar_in(self):
+        res = async_to_sync(self.dummy.asearch)(
+            "rules",
+            metadata_filter={"source": {"$in": ["esx", "other"]}},
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0].metadata["source"], "esx")
+
+    def test_dummy_delete_and_clear_operations(self):
+        # Delete non-existent URL is safe
+        async_to_sync(self.dummy.adelete_by_source_url)("https://nonexistent/doc.pdf")
+        total_docs = sum(len(v) for v in self.dummy._store.values())
+        self.assertEqual(total_docs, 3)
+
+        # Delete existing URL removes it
+        async_to_sync(self.dummy.adelete_by_source_url)("https://nbe.gov.et/fx.pdf")
+        total_docs = sum(len(v) for v in self.dummy._store.values())
+        self.assertEqual(total_docs, 2)
+        urls = [
+            d["metadata"].get("source_url")
+            for docs in self.dummy._store.values()
+            for d in docs
+        ]
+        self.assertNotIn("https://nbe.gov.et/fx.pdf", urls)
+
+        # Clear wipes all
+        self.dummy.clear()
+        self.assertEqual(len(self.dummy._store), 0)

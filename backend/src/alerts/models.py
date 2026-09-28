@@ -81,6 +81,14 @@ class AlertEvent(models.Model):
         on_delete=models.CASCADE,
         related_name="alert_events",
     )
+    event_type = models.CharField(
+        max_length=32,
+        default="new_in_source",
+        choices=[
+            ("new_in_source", "New in Source"),
+            ("amends_watched", "Amends Watched Document"),
+        ],
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -127,6 +135,7 @@ class AlertDelivery(models.Model):
         default=Status.PENDING,
     )
     sent_at = models.DateTimeField(null=True, blank=True)
+    read_at = models.DateTimeField(null=True, blank=True)
     error = models.CharField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -140,7 +149,42 @@ class AlertDelivery(models.Model):
         ]
         indexes = [
             models.Index(fields=["status"], name="alerts_delivery_status_idx"),
+            models.Index(
+                fields=["user", "read_at"], name="alerts_delivery_user_read_idx"
+            ),
         ]
 
     def __str__(self):
         return f"{self.event_id} → {self.user} ({self.status})"
+
+
+class WatchlistEntry(models.Model):
+    """A user's followed document to track amendments and updates (#188)."""
+
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="watchlist_entries",
+    )
+    document = models.ForeignKey(
+        "documents.Document",
+        on_delete=models.CASCADE,
+        related_name="watchlist_entries",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "document"],
+                name="alerts_watchlist_unique_user_document",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["user"], name="alerts_watchlist_user_idx"),
+            models.Index(fields=["document"], name="alerts_watchlist_doc_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.user} watching {self.document}"

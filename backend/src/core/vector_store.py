@@ -107,25 +107,36 @@ class DummyVectorAdapter:
     async def aadd_documents(self, docs: list[Chunk]):
         if not docs:
             return
-        # Expect metadata['source'] to be present on each doc
-        source = (
-            docs[0].metadata.get("source") if hasattr(docs[0], "metadata") else None
-        )
-        if not source:
-            source = "unknown"
-        # replace existing documents for this source (idempotent upsert)
-        self._store[source] = [
-            {
-                "text": getattr(d, "page_content", None) or getattr(d, "content", None),
-                "metadata": getattr(d, "metadata", {}),
-            }
-            for d in docs
-        ]
+        # Group incoming docs by source for idempotent upsert per source
+        grouped: dict[str, list[dict]] = {}
+        for d in docs:
+            meta = getattr(d, "metadata", {}) or {}
+            src = meta.get("source") or "unknown"
+            if src not in grouped:
+                grouped[src] = []
+            grouped[src].append(
+                {
+                    "text": getattr(d, "page_content", None)
+                    or getattr(d, "content", None),
+                    "metadata": meta,
+                }
+            )
+        for src, items in grouped.items():
+            self._store[src] = items
 
     async def adelete_by_source_url(self, source_url: str) -> None:
         for key, docs in list(self._store.items()):
-            if any(d["metadata"].get("source_url") == source_url for d in docs):
-                del self._store[key]
+            remaining = [
+                d for d in docs if d["metadata"].get("source_url") != source_url
+            ]
+            if len(remaining) != len(docs):
+                if remaining:
+                    self._store[key] = remaining
+                else:
+                    del self._store[key]
+
+    def clear(self) -> None:
+        self._store.clear()
 
     async def asearch(
         self,
@@ -159,8 +170,12 @@ class DummyVectorAdapter:
 
 
 def _metadata_matches(metadata: dict, filter_dict: dict) -> bool:
-    """Evaluate equality filters supported by the dummy store."""
+    """Evaluate equality and inclusion filters supported by the dummy store."""
     for key, condition in filter_dict.items():
+        if isinstance(condition, dict) and "$in" in condition:
+            if metadata.get(key) not in condition["$in"]:
+                return False
+            continue
         expected = (
             condition.get("$eq")
             if isinstance(condition, dict) and "$eq" in condition
