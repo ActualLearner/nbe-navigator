@@ -174,3 +174,66 @@ class HtmlToMarkdownTests(TestCase):
         self.assertIn("> Directive Quote", md)
         self.assertIn("---", md)
         self.assertIn("Post rule content", md)
+
+    def test_trafilatura_xml_preserves_headings_links_lists_and_tables(self):
+        xml = """
+        <doc fingerprint="abc123">
+          <main>
+            <head rend="h1">Directive on Minimum Capital Requirements</head>
+            <p>Issued by the <ref target="https://nbe.gov.et">National Bank</ref>.</p>
+            <p>
+              All commercial banks must observe
+              <hi rend="#b">mandatory liquidity ratios</hi>.
+            </p>
+            <head rend="h2">Key Rules</head>
+            <list rend="ul">
+              <item>Minimum capital of 5 billion ETB</item>
+              <item>Reporting within 10 days</item>
+            </list>
+            <table>
+              <row>
+                <cell role="head">Institution</cell>
+                <cell role="head">Requirement</cell>
+              </row>
+              <row>
+                <cell>Commercial Banks</cell>
+                <cell>5 Billion ETB</cell>
+              </row>
+              <row>
+                <cell>Microfinance</cell>
+                <cell>500 Million ETB</cell>
+              </row>
+            </table>
+          </main>
+          <comments/>
+        </doc>
+        """
+        md = html_to_markdown(xml)
+        self.assertIn("# Directive on Minimum Capital Requirements", md)
+        self.assertIn("[National Bank](https://nbe.gov.et)", md)
+        self.assertIn("**mandatory liquidity ratios**", md)
+        self.assertIn("## Key Rules", md)
+        self.assertIn("- Minimum capital of 5 billion ETB", md)
+        self.assertIn("- Reporting within 10 days", md)
+        self.assertIn("| Institution | Requirement |", md)
+        self.assertIn("| --- | --- |", md)
+        self.assertIn("| Commercial Banks | 5 Billion ETB |", md)
+        self.assertIn("| Microfinance | 500 Million ETB |", md)
+        self.assertNotIn("comments", md)
+
+    def test_trafilatura_xml_ordered_list_and_italic(self):
+        xml = """
+        <doc>
+          <main>
+            <p>Steps to follow with <hi rend="#i">strict adherence</hi>:</p>
+            <list rend="ol">
+              <item>Submit application</item>
+              <item>Await inspection</item>
+            </list>
+          </main>
+        </doc>
+        """
+        md = html_to_markdown(xml)
+        self.assertIn("*strict adherence*", md)
+        self.assertIn("1. Submit application", md)
+        self.assertIn("2. Await inspection", md)

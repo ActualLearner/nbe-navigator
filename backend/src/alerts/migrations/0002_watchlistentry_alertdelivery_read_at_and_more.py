@@ -60,6 +60,11 @@ class Migration(migrations.Migration):
                 max_length=32,
             ),
         ),
+        migrations.AddField(
+            model_name="alertevent",
+            name="content_hash",
+            field=models.CharField(blank=True, default="", max_length=64),
+        ),
         migrations.RemoveConstraint(
             model_name="alertevent",
             name="alerts_event_unique_source_document",
@@ -67,7 +72,7 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="alertevent",
             constraint=models.UniqueConstraint(
-                condition=models.Q(("amended_document__isnull", True)),
+                condition=models.Q(("event_type", "new_in_source")),
                 fields=("source", "document", "event_type"),
                 name="alerts_event_unique_source_doc_type",
             ),
@@ -75,10 +80,22 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="alertevent",
             constraint=models.UniqueConstraint(
-                condition=models.Q(("amended_document__isnull", False)),
+                condition=models.Q(("event_type", "amends_watched")),
                 fields=("source", "document", "amended_document", "event_type"),
                 name="alerts_event_unique_source_doc_amended",
             ),
+        ),
+        migrations.AddConstraint(
+            model_name="alertevent",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("event_type", "updated_in_source")),
+                fields=("source", "document", "content_hash", "event_type"),
+                name="alerts_event_unique_source_doc_hash_type",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="alertevent",
+            index=models.Index(fields=["content_hash"], name="alerts_event_hash_idx"),
         ),
         migrations.AddIndex(
             model_name="alertevent",

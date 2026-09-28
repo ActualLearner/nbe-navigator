@@ -22,7 +22,12 @@ logger = logging.getLogger(__name__)
 
 
 def _matching_subscriptions(event: AlertEvent):
-    """Subscriptions whose scope covers this event's source."""
+    """Subscriptions whose scope covers this event's source.
+
+    New documents only per PRD §12.
+    """
+    if event.event_type != AlertEvent.EventType.NEW_IN_SOURCE:
+        return AlertSubscription.objects.none()
     return AlertSubscription.objects.filter(
         Q(source=event.source) | Q(source__isnull=True),
         created_at__lte=event.created_at,
@@ -35,18 +40,19 @@ def _create_pending_deliveries() -> int:
     # watchers or subscribers without skipping partial-delivery events.
     events = AlertEvent.objects.select_related("source", "document", "amended_document")
     for event in events.iterator():
-        # 1. Eligible subscribers
+        # 1. Eligible subscribers (new documents only)
         eligible_subscribers = _matching_subscriptions(event).values_list(
             "user_id", flat=True
         )
 
-        # 2. Eligible watchers (watching document or amended_document)
+        # 2. Eligible watchers (watching document or amended_document prior to event)
         target_doc_ids = [event.document_id]
         if event.amended_document_id:
             target_doc_ids.append(event.amended_document_id)
 
         eligible_watchers = WatchlistEntry.objects.filter(
             document_id__in=target_doc_ids,
+            created_at__lte=event.created_at,
         ).values_list("user_id", flat=True)
 
         eligible_user_ids = set(eligible_subscribers) | set(eligible_watchers)
@@ -81,6 +87,7 @@ def _drop_unsubscribed_deliveries() -> int:
                 Q(document=OuterRef("event__document"))
                 | Q(document=OuterRef("event__amended_document")),
                 user=OuterRef("user"),
+                created_at__lte=OuterRef("event__created_at"),
             )
         )
     )
@@ -112,7 +119,9 @@ def process_alert_deliveries() -> dict:
             target_doc_ids.append(delivery.event.amended_document_id)
 
         is_watched = WatchlistEntry.objects.filter(
-            document_id__in=target_doc_ids, user=delivery.user
+            document_id__in=target_doc_ids,
+            user=delivery.user,
+            created_at__lte=delivery.event.created_at,
         ).exists()
 
         if matching is None and not is_watched:

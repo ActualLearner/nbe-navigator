@@ -98,6 +98,11 @@ class AlertEvent(models.Model):
         default=EventType.NEW_IN_SOURCE,
         choices=EventType.choices,
     )
+    content_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -105,18 +110,24 @@ class AlertEvent(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["source", "document", "event_type"],
-                condition=Q(amended_document__isnull=True),
+                condition=Q(event_type="new_in_source"),
                 name="alerts_event_unique_source_doc_type",
             ),
             models.UniqueConstraint(
                 fields=["source", "document", "amended_document", "event_type"],
-                condition=Q(amended_document__isnull=False),
+                condition=Q(event_type="amends_watched"),
                 name="alerts_event_unique_source_doc_amended",
+            ),
+            models.UniqueConstraint(
+                fields=["source", "document", "content_hash", "event_type"],
+                condition=Q(event_type="updated_in_source"),
+                name="alerts_event_unique_source_doc_hash_type",
             ),
         ]
         indexes = [
             models.Index(fields=["document"], name="alerts_event_document_idx"),
             models.Index(fields=["amended_document"], name="alerts_event_amended_idx"),
+            models.Index(fields=["content_hash"], name="alerts_event_hash_idx"),
         ]
 
     def __str__(self):

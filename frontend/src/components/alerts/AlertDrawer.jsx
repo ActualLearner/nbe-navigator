@@ -20,14 +20,19 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
   const [alerts, setAlerts] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [page, setPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
 
   const fetchInbox = useCallback(async (isUnread = unreadOnly) => {
     setLoading(true)
     try {
-      const res = await api.alerts.inbox({ unread: isUnread ? 'true' : '' })
+      const res = await api.alerts.inbox({ unread: isUnread ? 'true' : '', page: 1 })
       setAlerts(res.results || [])
       setUnreadCount(res.unread_count || 0)
+      setHasMore(Boolean(res.next))
+      setPage(1)
       onUnreadCountChange?.(res.unread_count || 0)
     } catch (err) {
       toast.error(getErrorMessage(err, 'Failed to load notifications.'))
@@ -41,6 +46,26 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
       fetchInbox(unreadOnly)
     }
   }, [open, unreadOnly, fetchInbox])
+
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    try {
+      const nextPage = page + 1
+      const res = await api.alerts.inbox({ unread: unreadOnly ? 'true' : '', page: nextPage })
+      setAlerts((prev) => [...prev, ...(res.results || [])])
+      setHasMore(Boolean(res.next))
+      setPage(nextPage)
+      if (typeof res.unread_count === 'number') {
+        setUnreadCount(res.unread_count)
+        onUnreadCountChange?.(res.unread_count)
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Failed to load more notifications.'))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const handleMarkRead = async (e, alertId, currentRead) => {
     e.stopPropagation()
@@ -200,6 +225,26 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
                   </Button>
                 </div>
               ))}
+              {hasMore && (
+                <div className="pt-2 pb-1 text-center">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full text-xs text-muted-foreground hover:text-foreground"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
+                  >
+                    {loadingMore ? (
+                      <>
+                        <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                        Loading...
+                      </>
+                    ) : (
+                      'Load older notifications'
+                    )}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </ScrollArea>

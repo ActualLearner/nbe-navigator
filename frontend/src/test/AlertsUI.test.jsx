@@ -197,4 +197,66 @@ describe('AlertDrawer component', () => {
       expect(onUnreadCountChange).toHaveBeenCalledWith(0)
     })
   })
+
+  it('loads more notifications when "Load older notifications" is clicked', async () => {
+    api.alerts.inbox.mockResolvedValueOnce({
+      unread_count: 5,
+      next: 'https://birrai.tech/api/alerts/inbox/?page=2',
+      results: [
+        {
+          id: 401,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          document_id: 81,
+          document_title: 'Directive Page 1',
+          document_filename: 'dir_p1.pdf',
+          source_name: 'NBE',
+          source_slug: 'nbe',
+          event_type: 'new_in_source',
+          category: 'Directives',
+        },
+      ],
+    })
+    api.alerts.inbox.mockResolvedValueOnce({
+      unread_count: 5,
+      next: null,
+      results: [
+        {
+          id: 402,
+          is_read: true,
+          created_at: new Date().toISOString(),
+          document_id: 82,
+          document_title: 'Directive Page 2',
+          document_filename: 'dir_p2.pdf',
+          source_name: 'NBE',
+          source_slug: 'nbe',
+          event_type: 'new_in_source',
+          category: 'Directives',
+        },
+      ],
+    })
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Directive Page 1')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Load older notifications/i })).toBeInTheDocument()
+    })
+
+    const loadMoreBtn = screen.getByRole('button', { name: /Load older notifications/i })
+    fireEvent.click(loadMoreBtn)
+
+    await waitFor(() => {
+      expect(api.alerts.inbox).toHaveBeenCalledWith({ unread: '', page: 2 })
+      expect(screen.getByText('Directive Page 2')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Load older notifications/i })).not.toBeInTheDocument()
+    })
+  })
 })
+

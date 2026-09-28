@@ -42,13 +42,24 @@ def html_to_markdown(html: str) -> str:
             return ""
 
         tag = node.name.lower()
-        if tag in ("script", "style", "noscript", "svg", "meta", "link"):
+        if tag in ("script", "style", "noscript", "svg", "meta", "link", "comments"):
             return ""
 
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            level = int(tag[1])
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6") or tag == "head":
+            if tag.startswith("h") and len(tag) == 2 and tag[1].isdigit():
+                level = int(tag[1])
+            elif tag == "head":
+                rend = node.get("rend", "")
+                level = (
+                    int(rend[1])
+                    if rend.startswith("h") and len(rend) >= 2 and rend[1].isdigit()
+                    else 1
+                )
+            else:
+                level = 1
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
-            return f"\n\n{'#' * level} {inner}\n\n" if inner else ""
+            hashes = "#" * level
+            return f"\n\n{hashes} {inner}\n\n" if inner else ""
 
         if tag == "p":
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
@@ -68,6 +79,17 @@ def html_to_markdown(html: str) -> str:
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
             return f"*{inner}*" if inner else ""
 
+        if tag == "hi":
+            rend = node.get("rend", "").lower()
+            inner = "".join(process_node(c, list_depth) for c in node.children).strip()
+            if not inner:
+                return ""
+            if "b" in rend or "bold" in rend:
+                return f"**{inner}**"
+            if "i" in rend or "italic" in rend:
+                return f"*{inner}*"
+            return inner
+
         if tag == "code":
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
             return f"`{inner}`" if inner else ""
@@ -79,30 +101,32 @@ def html_to_markdown(html: str) -> str:
             quoted = "\n".join(f"> {line}" for line in inner.split("\n"))
             return f"\n\n{quoted}\n\n"
 
-        if tag == "a":
-            href = node.get("href", "").strip()
+        if tag in ("a", "ref"):
+            href = (node.get("href") or node.get("target") or "").strip()
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
             if not inner:
                 return ""
             return f"[{inner}]({href})" if href else inner
 
-        if tag in ("ul", "ol"):
+        if tag in ("ul", "ol", "list"):
             items = []
             idx = 1
+            rend = node.get("rend", "").lower()
+            resolved_type = "ol" if (tag == "ol" or "ol" in rend) else "ul"
             for child in node.children:
-                if isinstance(child, Tag) and child.name.lower() == "li":
-                    items.append(process_node(child, list_depth, tag, idx))
+                if isinstance(child, Tag) and child.name.lower() in ("li", "item"):
+                    items.append(process_node(child, list_depth, resolved_type, idx))
                     idx += 1
             list_str = "".join(items)
             return f"\n\n{list_str}\n\n" if list_depth == 0 else list_str
 
-        if tag == "li":
+        if tag in ("li", "item"):
             indent = "  " * list_depth
             prefix = f"{list_index}. " if list_type == "ol" else "- "
             inline_parts = []
             sublists = []
             for c in node.children:
-                if isinstance(c, Tag) and c.name.lower() in ("ul", "ol"):
+                if isinstance(c, Tag) and c.name.lower() in ("ul", "ol", "list"):
                     sublists.append(process_node(c, list_depth + 1))
                 else:
                     inline_parts.append(process_node(c, list_depth))
@@ -114,11 +138,15 @@ def html_to_markdown(html: str) -> str:
 
         if tag == "table":
             rows = []
-            for tr in node.find_all("tr"):
-                cells = [
-                    " ".join(td.get_text(separator=" ").split())
-                    for td in tr.find_all(["th", "td"])
-                ]
+            for tr in node.find_all(["tr", "row"]):
+                cells = []
+                for child in tr.children:
+                    if isinstance(child, Tag) and child.name.lower() in (
+                        "th",
+                        "td",
+                        "cell",
+                    ):
+                        cells.append(" ".join(child.get_text(separator=" ").split()))
                 if cells:
                     rows.append(cells)
             if not rows:

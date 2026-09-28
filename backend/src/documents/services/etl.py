@@ -48,10 +48,10 @@ def _record_alert_event(document: Document) -> None:
         logger.exception("Alert event capture failed for document %s", document.pk)
 
 
-def _record_update_event(document: Document) -> None:
+def _record_update_event(document: Document, content_hash: str | None = None) -> None:
     """Best-effort alert event capture for document content updates."""
     try:
-        record_document_update_event(document)
+        record_document_update_event(document, content_hash=content_hash)
     except Exception:
         logger.exception(
             "Alert update event capture failed for document %s", document.pk
@@ -141,7 +141,9 @@ def harvest_source(connector: Connector) -> HarvestSummary:
         if item.doc_kind == Document.DocKind.HTML_PAGE:
             # HTML pages are hash-checked on every run (D3): they change in
             # place, so the PDF "already extracted" skip must not apply.
-            pending_html.append(PendingItem(document=document, item=item))
+            pending_html.append(
+                PendingItem(document=document, item=item, is_new=created)
+            )
             continue
 
         # extracted_markdown semantics: NULL = never extracted, "" = extraction
@@ -154,12 +156,16 @@ def harvest_source(connector: Connector) -> HarvestSummary:
 
         pending.append(PendingItem(document=document, item=item))
 
-    for item in pending_html:
-        document = item.document
+    for pending_entry in pending_html:
+        document = pending_entry.document
         status, error = harvest_html_page(document, session=http)
         if status == "updated":
             summary.extracted += 1
-            _record_update_event(document)
+            # Only trigger in-place update events for existing documents whose
+            # content changed. Newly registered pages already fired NEW_IN_SOURCE.
+            if not pending_entry.is_new:
+                document.refresh_from_db(fields=["content_hash"])
+                _record_update_event(document, content_hash=document.content_hash)
             # The filter ran inside harvest_html_page; re-read the flag it
             # persisted so all-Amharic pages surface in the harvest output.
             document.refresh_from_db(fields=["english_extracted"])

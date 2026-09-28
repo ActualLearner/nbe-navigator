@@ -45,7 +45,13 @@ def extract_markdown(html: str) -> str | None:
     """Convert page HTML to clean markdown, or None when no real content."""
     clean_html = None
     try:
-        clean_html = trafilatura.extract(html, output_format="xml", include_links=True)
+        clean_html = trafilatura.extract(
+            html,
+            output_format="xml",
+            include_links=True,
+            include_formatting=True,
+            include_tables=True,
+        )
     except Exception:
         clean_html = None
 

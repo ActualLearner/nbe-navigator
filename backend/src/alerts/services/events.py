@@ -43,20 +43,24 @@ def record_new_document_event(document) -> AlertEvent | None:
     return event
 
 
-def record_document_update_event(document) -> AlertEvent | None:
+def record_document_update_event(
+    document, content_hash: str | None = None
+) -> AlertEvent | None:
     """Record an alert event when an existing document's content is updated."""
     source_id = document.source_id
     if not Source.objects.filter(pk=source_id, backfill_completed=True).exists():
         return None
+    hash_val = content_hash or getattr(document, "content_hash", "") or ""
     with transaction.atomic():
         event, created = AlertEvent.objects.get_or_create(
             source_id=source_id,
             document=document,
             event_type=AlertEvent.EventType.UPDATED_IN_SOURCE,
+            content_hash=hash_val,
             amended_document=None,
         )
     if created:
-        logger.info("Alert update event recorded: %s", event)
+        logger.info("Alert update event recorded: %s (hash=%s)", event, hash_val)
     return event
 
 
