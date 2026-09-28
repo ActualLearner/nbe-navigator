@@ -22,12 +22,16 @@ class GoogleGenAIEmbeddings:
         self._client = genai.Client(api_key=self.api_key)
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        """Embed a list of documents synchronously."""
+        """Embed a list of documents synchronously with RETRIEVAL_DOCUMENT task type."""
         if not texts:
             return []
+        from google.genai import types
+
+        config = types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
         response = self._client.models.embed_content(
             model=self.model,
             contents=list(texts),
+            config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
             embeddings = [e.values for e in response.embeddings]
@@ -40,25 +44,58 @@ class GoogleGenAIEmbeddings:
         raise RuntimeError("Embeddings provider returned empty or malformed response")
 
     def embed_query(self, text: str) -> list[float]:
-        """Embed a single query text."""
+        """Embed a single query text with RETRIEVAL_QUERY task type."""
         if not text:
             return []
-        res = self.embed_documents([text])
-        if not res:
-            raise RuntimeError("Embeddings provider failed to embed query")
-        return res[0]
+        from google.genai import types
+
+        config = types.EmbedContentConfig(task_type="RETRIEVAL_QUERY")
+        response = self._client.models.embed_content(
+            model=self.model,
+            contents=text,
+            config=config,
+        )
+        if hasattr(response, "embeddings") and response.embeddings:
+            return response.embeddings[0].values
+        raise RuntimeError("Embeddings provider failed to embed query")
 
     async def aembed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        """Async document embedding."""
-        from asgiref.sync import sync_to_async
+        """Async document embedding with RETRIEVAL_DOCUMENT task type."""
+        if not texts:
+            return []
+        from google.genai import types
 
-        return await sync_to_async(self.embed_documents)(texts)
+        config = types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
+        response = await self._client.aio.models.embed_content(
+            model=self.model,
+            contents=list(texts),
+            config=config,
+        )
+        if hasattr(response, "embeddings") and response.embeddings:
+            embeddings = [e.values for e in response.embeddings]
+            if len(embeddings) != len(texts):
+                raise RuntimeError(
+                    f"Embeddings provider returned {len(embeddings)} vectors "
+                    f"for {len(texts)} texts"
+                )
+            return embeddings
+        raise RuntimeError("Embeddings provider returned empty or malformed response")
 
     async def aembed_query(self, text: str) -> list[float]:
-        """Async query embedding."""
-        from asgiref.sync import sync_to_async
+        """Async query embedding with RETRIEVAL_QUERY task type."""
+        if not text:
+            return []
+        from google.genai import types
 
-        return await sync_to_async(self.embed_query)(text)
+        config = types.EmbedContentConfig(task_type="RETRIEVAL_QUERY")
+        response = await self._client.aio.models.embed_content(
+            model=self.model,
+            contents=text,
+            config=config,
+        )
+        if hasattr(response, "embeddings") and response.embeddings:
+            return response.embeddings[0].values
+        raise RuntimeError("Embeddings provider failed to embed query")
 
 
 def get_embeddings() -> GoogleGenAIEmbeddings:

@@ -124,37 +124,72 @@ class GeminiClient(LLMClient):
         )
         self._client = genai.Client(api_key=api_key)
 
-    def _convert_messages_to_contents(
+    def _convert_messages_to_contents_and_config(
         self, messages: list[dict[str, str]] | str
-    ) -> list[str]:
+    ):
+        from google.genai import types
+
         msgs = self._normalize_messages(messages)
-        # Convert list of role/content dicts into text prompts
-        return [
-            f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in msgs
-        ]
+        system_parts: list[str] = []
+        contents: list[types.Content] = []
+
+        for m in msgs:
+            role = m.get("role", "user")
+            content = m.get("content", "")
+            if role == "system":
+                system_parts.append(content)
+            elif role in ("assistant", "model"):
+                contents.append(
+                    types.Content(
+                        role="model", parts=[types.Part.from_text(text=content)]
+                    )
+                )
+            else:
+                contents.append(
+                    types.Content(
+                        role="user", parts=[types.Part.from_text(text=content)]
+                    )
+                )
+
+        if not contents:
+            contents.append(
+                types.Content(role="user", parts=[types.Part.from_text(text="")])
+            )
+
+        sys_inst = "\n\n".join(system_parts) if system_parts else None
+        config_kwargs: dict[str, Any] = {}
+        if sys_inst:
+            config_kwargs["system_instruction"] = sys_inst
+        if self.temperature is not None:
+            config_kwargs["temperature"] = self.temperature
+        if self.max_tokens is not None:
+            config_kwargs["max_output_tokens"] = self.max_tokens
+
+        config = types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
+        return contents, config
 
     def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
-        contents = self._convert_messages_to_contents(messages)
-        response = self._client.models.generate_content(
-            model=self.model,
-            contents=contents,
-        )
+        contents, config = self._convert_messages_to_contents_and_config(messages)
+        call_kwargs: dict[str, Any] = {"model": self.model, "contents": contents}
+        if config:
+            call_kwargs["config"] = config
+        response = self._client.models.generate_content(**call_kwargs)
         return AIMessage(content=response.text or "")
 
     async def ainvoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
-        contents = self._convert_messages_to_contents(messages)
-        response = await self._client.aio.models.generate_content(
-            model=self.model,
-            contents=contents,
-        )
+        contents, config = self._convert_messages_to_contents_and_config(messages)
+        call_kwargs: dict[str, Any] = {"model": self.model, "contents": contents}
+        if config:
+            call_kwargs["config"] = config
+        response = await self._client.aio.models.generate_content(**call_kwargs)
         return AIMessage(content=response.text or "")
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
-        contents = self._convert_messages_to_contents(messages)
-        stream = await self._client.aio.models.generate_content_stream(
-            model=self.model,
-            contents=contents,
-        )
+        contents, config = self._convert_messages_to_contents_and_config(messages)
+        call_kwargs: dict[str, Any] = {"model": self.model, "contents": contents}
+        if config:
+            call_kwargs["config"] = config
+        stream = await self._client.aio.models.generate_content_stream(**call_kwargs)
         async for chunk in stream:
             if hasattr(chunk, "text") and chunk.text:
                 yield chunk.text

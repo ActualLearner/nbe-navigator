@@ -424,6 +424,31 @@ class LLMClientTests(TestCase):
             self.assertNotEqual(client.model, settings.GROQ_MODEL)
             self.assertEqual(client.model, "gemini-2.5-flash")
 
+    def test_gemini_client_maps_roles_and_system_instruction(self):
+        from core.llm import GeminiClient
+
+        client = GeminiClient(model="gemini-2.5-flash", temperature=0.7, max_tokens=500)
+        messages = [
+            {"role": "system", "content": "You are a banking assistant."},
+            {"role": "user", "content": "What is NBE?"},
+            {"role": "assistant", "content": "National Bank of Ethiopia."},
+            {"role": "user", "content": "Tell me more."},
+        ]
+        contents, config = client._convert_messages_to_contents_and_config(messages)
+
+        self.assertIsNotNone(config)
+        self.assertEqual(config.system_instruction, "You are a banking assistant.")
+        self.assertEqual(config.temperature, 0.7)
+        self.assertEqual(config.max_output_tokens, 500)
+
+        self.assertEqual(len(contents), 3)
+        self.assertEqual(contents[0].role, "user")
+        self.assertEqual(contents[0].parts[0].text, "What is NBE?")
+        self.assertEqual(contents[1].role, "model")
+        self.assertEqual(contents[1].parts[0].text, "National Bank of Ethiopia.")
+        self.assertEqual(contents[2].role, "user")
+        self.assertEqual(contents[2].parts[0].text, "Tell me more.")
+
     def test_gemini_client_invoke_and_astream_interface(self):
         from unittest.mock import AsyncMock, MagicMock
 
@@ -433,12 +458,6 @@ class LLMClientTests(TestCase):
         self.assertTrue(hasattr(client, "invoke"))
         self.assertTrue(hasattr(client, "ainvoke"))
         self.assertTrue(hasattr(client, "astream"))
-
-        # Verify message conversion
-        contents = client._convert_messages_to_contents(
-            [{"role": "user", "content": "hi"}]
-        )
-        self.assertEqual(contents, ["USER: hi"])
 
         # Verify invoke returns AIMessage with content
         mock_response = MagicMock(text="Hello from Gemini")
@@ -460,3 +479,75 @@ class LLMClientTests(TestCase):
 
         tokens = async_to_sync(collect_stream)()
         self.assertEqual(tokens, ["chunk1", "chunk2"])
+
+
+class GoogleGenAIEmbeddingsTests(TestCase):
+    """Verify task_type contracts: RETRIEVAL_DOCUMENT for chunks,
+    RETRIEVAL_QUERY for search.
+    """
+
+    def test_embed_documents_uses_retrieval_document_task_type(self):
+        from unittest.mock import MagicMock
+
+        from core.embeddings import GoogleGenAIEmbeddings
+
+        service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
+        mock_response = MagicMock()
+        mock_response.embeddings = [MagicMock(values=[0.1, 0.2])]
+        service._client.models.embed_content = MagicMock(return_value=mock_response)
+
+        vectors = service.embed_documents(["document chunk text"])
+        self.assertEqual(vectors, [[0.1, 0.2]])
+
+        call_kwargs = service._client.models.embed_content.call_args[1]
+        self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
+        self.assertEqual(call_kwargs["contents"], ["document chunk text"])
+
+    def test_aembed_documents_uses_retrieval_document_task_type(self):
+        from unittest.mock import AsyncMock, MagicMock
+
+        from core.embeddings import GoogleGenAIEmbeddings
+
+        service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
+        mock_response = MagicMock()
+        mock_response.embeddings = [MagicMock(values=[0.1, 0.2])]
+        service._client.aio.models.embed_content = AsyncMock(return_value=mock_response)
+
+        vectors = async_to_sync(service.aembed_documents)(["async doc"])
+        self.assertEqual(vectors, [[0.1, 0.2]])
+
+        call_kwargs = service._client.aio.models.embed_content.call_args[1]
+        self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
+
+    def test_embed_query_uses_retrieval_query_task_type(self):
+        from unittest.mock import MagicMock
+
+        from core.embeddings import GoogleGenAIEmbeddings
+
+        service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
+        mock_response = MagicMock()
+        mock_response.embeddings = [MagicMock(values=[0.3, 0.4])]
+        service._client.models.embed_content = MagicMock(return_value=mock_response)
+
+        vector = service.embed_query("search query")
+        self.assertEqual(vector, [0.3, 0.4])
+
+        call_kwargs = service._client.models.embed_content.call_args[1]
+        self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")
+        self.assertEqual(call_kwargs["contents"], "search query")
+
+    def test_aembed_query_uses_retrieval_query_task_type(self):
+        from unittest.mock import AsyncMock, MagicMock
+
+        from core.embeddings import GoogleGenAIEmbeddings
+
+        service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
+        mock_response = MagicMock()
+        mock_response.embeddings = [MagicMock(values=[0.5, 0.6])]
+        service._client.aio.models.embed_content = AsyncMock(return_value=mock_response)
+
+        vector = async_to_sync(service.aembed_query)("async query")
+        self.assertEqual(vector, [0.5, 0.6])
+
+        call_kwargs = service._client.aio.models.embed_content.call_args[1]
+        self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")
