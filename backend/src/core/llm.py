@@ -10,6 +10,7 @@ import os
 from collections.abc import AsyncIterator
 from typing import Any, Sequence
 
+from core.prompts import AIMessage
 from django.conf import settings
 
 
@@ -25,7 +26,7 @@ class LLMClient:
         timeout: float | None = None,
         model_kwargs: dict[str, Any] | None = None,
     ):
-        self.model = model or getattr(settings, "GROQ_MODEL", "llama-3.3-70b-versatile")
+        self.model = model
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.reasoning_effort = reasoning_effort
@@ -57,11 +58,11 @@ class LLMClient:
             call_kwargs["response_format"] = self.model_kwargs["response_format"]
         return call_kwargs
 
-    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+    def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         """Execute a synchronous completion."""
         raise NotImplementedError
 
-    async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
+    async def ainvoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         """Execute a non-streaming async completion."""
         raise NotImplementedError
 
@@ -76,6 +77,9 @@ class GroqClient(LLMClient):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self.model = self.model or getattr(
+            settings, "GROQ_MODEL", "llama-3.3-70b-versatile"
+        )
         from groq import AsyncGroq, Groq
 
         api_key = getattr(settings, "GROQ_API_KEY", None) or os.environ.get(
@@ -84,15 +88,15 @@ class GroqClient(LLMClient):
         self._client = AsyncGroq(api_key=api_key, timeout=self.timeout)
         self._sync_client = Groq(api_key=api_key, timeout=self.timeout)
 
-    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+    def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         call_kwargs = self._build_call_kwargs(messages, stream=False)
         response = self._sync_client.chat.completions.create(**call_kwargs)
-        return response.choices[0].message.content or ""
+        return AIMessage(content=response.choices[0].message.content or "")
 
-    async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
+    async def ainvoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         call_kwargs = self._build_call_kwargs(messages, stream=False)
         response = await self._client.chat.completions.create(**call_kwargs)
-        return response.choices[0].message.content or ""
+        return AIMessage(content=response.choices[0].message.content or "")
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
         call_kwargs = self._build_call_kwargs(messages, stream=True)
@@ -108,12 +112,16 @@ class GeminiClient(LLMClient):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self.model = (
+            self.model
+            or getattr(settings, "GEMINI_MODEL", None)
+            or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        )
         import google.genai as genai
 
         api_key = getattr(settings, "GOOGLE_API_KEY", None) or os.environ.get(
             "GOOGLE_API_KEY"
         )
-        self.model = self.model or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
         self._client = genai.Client(api_key=api_key)
 
     def _convert_messages_to_contents(
@@ -125,26 +133,29 @@ class GeminiClient(LLMClient):
             f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in msgs
         ]
 
-    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+    def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         contents = self._convert_messages_to_contents(messages)
         response = self._client.models.generate_content(
             model=self.model,
             contents=contents,
         )
-        return response.text or ""
+        return AIMessage(content=response.text or "")
 
-    async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
-        from asgiref.sync import sync_to_async
-
-        return await sync_to_async(self.invoke)(messages)
-
-    async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
+    async def ainvoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         contents = self._convert_messages_to_contents(messages)
-        response = self._client.models.generate_content_stream(
+        response = await self._client.aio.models.generate_content(
             model=self.model,
             contents=contents,
         )
-        for chunk in response:
+        return AIMessage(content=response.text or "")
+
+    async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
+        contents = self._convert_messages_to_contents(messages)
+        stream = await self._client.aio.models.generate_content_stream(
+            model=self.model,
+            contents=contents,
+        )
+        async for chunk in stream:
             if hasattr(chunk, "text") and chunk.text:
                 yield chunk.text
 
@@ -162,11 +173,11 @@ class FakeLLMClient(LLMClient):
         self._call_count += 1
         return self._responses[idx]
 
-    def invoke(self, messages: list[dict[str, str]] | str) -> str:
-        return self._next_response()
+    def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
+        return AIMessage(content=self._next_response())
 
-    async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
-        return self._next_response()
+    async def ainvoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
+        return AIMessage(content=self._next_response())
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
         full_text = self._next_response()

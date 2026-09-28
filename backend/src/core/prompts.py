@@ -18,6 +18,9 @@ class BaseMessage:
     def to_dict(self) -> dict[str, str]:
         return {"role": self.role, "content": self.content}
 
+    def __str__(self) -> str:
+        return self.content
+
 
 class HumanMessage(BaseMessage):
     def __init__(self, content: str):

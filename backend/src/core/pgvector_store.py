@@ -60,24 +60,20 @@ class PgVectorStore:
 
     async def ensure_table(self) -> None:
         """Create vector extension and corpus_chunks table if not exist."""
-        try:
-            conn = await self._get_conn()
-            async with conn:
-                async with conn.cursor() as cur:
-                    await cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-                    await cur.execute(
-                        f"""
-                        CREATE TABLE IF NOT EXISTS "{self.table_name}" (
-                            langchain_id text PRIMARY KEY,
-                            content text NOT NULL,
-                            langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
-                            embedding vector({self.vector_size})
-                        );
-                        """
-                    )
-        except Exception:
-            # Table might already exist or DDL restricted
-            pass
+        conn = await self._get_conn()
+        async with conn:
+            async with conn.cursor() as cur:
+                await cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+                await cur.execute(
+                    f"""
+                    CREATE TABLE IF NOT EXISTS "{self.table_name}" (
+                        langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                        content text NOT NULL,
+                        langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                        embedding vector({self.vector_size}) NOT NULL
+                    );
+                    """
+                )
 
     async def aadd_documents(self, docs: list[Chunk]) -> list[str]:
         """Embed and insert chunks into the vector table."""
@@ -97,7 +93,14 @@ class PgVectorStore:
         async with conn:
             async with conn.cursor() as cur:
                 for doc, emb in zip(docs, embeddings):
-                    chunk_id = str(doc.metadata.get("id") or uuid.uuid4())
+                    raw_id = doc.metadata.get("id")
+                    if raw_id:
+                        try:
+                            chunk_id = str(uuid.UUID(str(raw_id)))
+                        except (ValueError, AttributeError):
+                            chunk_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, str(raw_id)))
+                    else:
+                        chunk_id = str(uuid.uuid4())
                     ids.append(chunk_id)
                     meta_json = json.dumps(doc.metadata)
                     emb_str = "[" + ",".join(str(x) for x in emb) + "]"
@@ -105,7 +108,7 @@ class PgVectorStore:
                         f"""
                         INSERT INTO "{self.table_name}"
                             (langchain_id, content, langchain_metadata, embedding)
-                        VALUES (%s, %s, %s::jsonb, %s::vector)
+                        VALUES (%s::uuid, %s, %s::jsonb, %s::vector)
                         ON CONFLICT (langchain_id) DO UPDATE SET
                             content = EXCLUDED.content,
                             langchain_metadata = EXCLUDED.langchain_metadata,

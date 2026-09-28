@@ -373,21 +373,36 @@ class PgVectorStoreSchemaTests(TestCase):
         mock_conn.cursor.return_value.__aenter__.return_value = mock_cur
         store._get_conn = AsyncMock(return_value=mock_conn)
 
-        # 1. Test aadd_documents uses langchain_id, content, langchain_metadata
+        # 1. Test ensure_table creates uuid primary key and NOT NULL embedding
+        async_to_sync(store.ensure_table)()
+        ddl_sql = mock_cur.execute.call_args[0][0]
+        self.assertIn(
+            "langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid()", ddl_sql
+        )
+        self.assertIn("embedding vector(3072) NOT NULL", ddl_sql)
+
+        # 2. Test ensure_table does not swallow exceptions
+        mock_cur.execute.side_effect = RuntimeError("DDL connection failed")
+        with self.assertRaises(RuntimeError):
+            async_to_sync(store.ensure_table)()
+        mock_cur.execute.side_effect = None
+
+        # 3. Test aadd_documents uses uuid ID and %s::uuid
         chunk = Chunk(page_content="sample", metadata={"source_url": "https://x/a.pdf"})
         async_to_sync(store.aadd_documents)([chunk])
         insert_sql = mock_cur.execute.call_args[0][0]
         self.assertIn("langchain_id", insert_sql)
+        self.assertIn("%s::uuid", insert_sql)
         self.assertIn("content", insert_sql)
         self.assertIn("langchain_metadata", insert_sql)
         self.assertNotIn("text text", insert_sql)
 
-        # 2. Test adelete_by_source_url uses langchain_metadata->>'source_url'
+        # 4. Test adelete_by_source_url uses langchain_metadata->>'source_url'
         async_to_sync(store.adelete_by_source_url)("https://x/a.pdf")
         delete_sql = mock_cur.execute.call_args[0][0]
         self.assertIn("langchain_metadata->>'source_url'", delete_sql)
 
-        # 3. Test asimilarity_search selects content, langchain_metadata
+        # 5. Test asimilarity_search selects content, langchain_metadata
         results = async_to_sync(store.asimilarity_search)(
             "sample",
             filter={"source": "nbe", "source_url": ["https://x/a.pdf"]},
@@ -400,7 +415,18 @@ class PgVectorStoreSchemaTests(TestCase):
 
 
 class LLMClientTests(TestCase):
+    def test_gemini_client_defaults_to_gemini_model_not_groq(self):
+        from core.llm import GeminiClient
+        from django.conf import settings
+
+        with self.settings(GROQ_MODEL="groq-llama-custom-model"):
+            client = GeminiClient()
+            self.assertNotEqual(client.model, settings.GROQ_MODEL)
+            self.assertEqual(client.model, "gemini-2.5-flash")
+
     def test_gemini_client_invoke_and_astream_interface(self):
+        from unittest.mock import AsyncMock, MagicMock
+
         from core.llm import GeminiClient
 
         client = GeminiClient(model="gemini-2.5-flash")
@@ -413,3 +439,24 @@ class LLMClientTests(TestCase):
             [{"role": "user", "content": "hi"}]
         )
         self.assertEqual(contents, ["USER: hi"])
+
+        # Verify invoke returns AIMessage with content
+        mock_response = MagicMock(text="Hello from Gemini")
+        client._client.models.generate_content = MagicMock(return_value=mock_response)
+        result = client.invoke("hi")
+        self.assertEqual(result.content, "Hello from Gemini")
+
+        # Verify async astream uses async client
+        async def fake_stream():
+            yield MagicMock(text="chunk1")
+            yield MagicMock(text="chunk2")
+
+        client._client.aio.models.generate_content_stream = AsyncMock(
+            return_value=fake_stream()
+        )
+
+        async def collect_stream():
+            return [token async for token in client.astream("hi")]
+
+        tokens = async_to_sync(collect_stream)()
+        self.assertEqual(tokens, ["chunk1", "chunk2"])

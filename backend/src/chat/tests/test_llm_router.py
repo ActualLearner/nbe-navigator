@@ -300,3 +300,19 @@ class GroqClientContractTests(TestCase):
         self.assertTrue(callable(client.invoke))
         self.assertTrue(hasattr(client, "ainvoke"))
         self.assertTrue(callable(client.ainvoke))
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_groq_client_invoke_produces_plan_in_router(self):
+        from unittest.mock import MagicMock
+
+        factories.seed_sources()
+        valid_json = _payload(intents=["count"])
+        mock_groq = MagicMock()
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock(message=MagicMock(content=valid_json))]
+        mock_groq.chat.completions.create.return_value = mock_response
+
+        with patch("groq.Groq", return_value=mock_groq), patch("groq.AsyncGroq"):
+            plan = llm_build_plan("How many documents?")
+            self.assertEqual(plan.intent, "count")
+            self.assertTrue(plan.wants_count)
