@@ -1,7 +1,7 @@
 """In-house LLM client wrapper for Groq and Gemini.
 
-Provides unified async streaming and non-streaming calls, replacing LangChain's
-ChatGroq and GenericFakeChatModel.
+Provides unified synchronous and async streaming/non-streaming calls, replacing
+LangChain's ChatGroq and GenericFakeChatModel.
 """
 
 from __future__ import annotations
@@ -32,8 +32,37 @@ class LLMClient:
         self.timeout = timeout
         self.model_kwargs = model_kwargs or {}
 
+    def _normalize_messages(
+        self, messages: list[dict[str, str]] | str
+    ) -> list[dict[str, str]]:
+        if isinstance(messages, str):
+            return [{"role": "user", "content": messages}]
+        return messages
+
+    def _build_call_kwargs(
+        self, messages: list[dict[str, str]] | str, stream: bool = False
+    ) -> dict[str, Any]:
+        call_kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": self._normalize_messages(messages),
+            "temperature": self.temperature,
+        }
+        if stream:
+            call_kwargs["stream"] = True
+        if self.max_tokens is not None:
+            call_kwargs["max_tokens"] = self.max_tokens
+        if self.reasoning_effort is not None:
+            call_kwargs["reasoning_effort"] = self.reasoning_effort
+        if "response_format" in self.model_kwargs:
+            call_kwargs["response_format"] = self.model_kwargs["response_format"]
+        return call_kwargs
+
+    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+        """Execute a synchronous completion."""
+        raise NotImplementedError
+
     async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
-        """Execute a non-streaming completion."""
+        """Execute a non-streaming async completion."""
         raise NotImplementedError
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
@@ -47,57 +76,77 @@ class GroqClient(LLMClient):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        from groq import AsyncGroq
+        from groq import AsyncGroq, Groq
 
         api_key = getattr(settings, "GROQ_API_KEY", None) or os.environ.get(
             "GROQ_API_KEY"
         )
         self._client = AsyncGroq(api_key=api_key, timeout=self.timeout)
+        self._sync_client = Groq(api_key=api_key, timeout=self.timeout)
 
-    def _normalize_messages(
-        self, messages: list[dict[str, str]] | str
-    ) -> list[dict[str, str]]:
-        if isinstance(messages, str):
-            return [{"role": "user", "content": messages}]
-        return messages
+    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+        call_kwargs = self._build_call_kwargs(messages, stream=False)
+        response = self._sync_client.chat.completions.create(**call_kwargs)
+        return response.choices[0].message.content or ""
 
     async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
-        msgs = self._normalize_messages(messages)
-        call_kwargs: dict[str, Any] = {
-            "model": self.model,
-            "messages": msgs,
-            "temperature": self.temperature,
-        }
-        if self.max_tokens is not None:
-            call_kwargs["max_tokens"] = self.max_tokens
-        if self.reasoning_effort is not None:
-            call_kwargs["reasoning_effort"] = self.reasoning_effort
-        if "response_format" in self.model_kwargs:
-            call_kwargs["response_format"] = self.model_kwargs["response_format"]
-
+        call_kwargs = self._build_call_kwargs(messages, stream=False)
         response = await self._client.chat.completions.create(**call_kwargs)
         return response.choices[0].message.content or ""
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
-        msgs = self._normalize_messages(messages)
-        call_kwargs: dict[str, Any] = {
-            "model": self.model,
-            "messages": msgs,
-            "temperature": self.temperature,
-            "stream": True,
-        }
-        if self.max_tokens is not None:
-            call_kwargs["max_tokens"] = self.max_tokens
-        if self.reasoning_effort is not None:
-            call_kwargs["reasoning_effort"] = self.reasoning_effort
-        if "response_format" in self.model_kwargs:
-            call_kwargs["response_format"] = self.model_kwargs["response_format"]
-
+        call_kwargs = self._build_call_kwargs(messages, stream=True)
         stream = await self._client.chat.completions.create(**call_kwargs)
         async for chunk in stream:
             delta = chunk.choices[0].delta.content if chunk.choices else None
             if delta:
                 yield delta
+
+
+class GeminiClient(LLMClient):
+    """Direct client using the official google-genai SDK for generation."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        import google.genai as genai
+
+        api_key = getattr(settings, "GOOGLE_API_KEY", None) or os.environ.get(
+            "GOOGLE_API_KEY"
+        )
+        self.model = self.model or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        self._client = genai.Client(api_key=api_key)
+
+    def _convert_messages_to_contents(
+        self, messages: list[dict[str, str]] | str
+    ) -> list[str]:
+        msgs = self._normalize_messages(messages)
+        # Convert list of role/content dicts into text prompts
+        return [
+            f"{m.get('role', 'user').upper()}: {m.get('content', '')}" for m in msgs
+        ]
+
+    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+        contents = self._convert_messages_to_contents(messages)
+        response = self._client.models.generate_content(
+            model=self.model,
+            contents=contents,
+        )
+        return response.text or ""
+
+    async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
+        from asgiref.sync import sync_to_async
+
+        return await sync_to_async(self.invoke)(messages)
+
+    async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
+        contents = self._convert_messages_to_contents(messages)
+        response = self._client.models.generate_content_stream(
+            model=self.model,
+            contents=contents,
+        )
+        for chunk in response:
+            if hasattr(chunk, "text") and chunk.text:
+                yield chunk.text
 
 
 class FakeLLMClient(LLMClient):
@@ -113,12 +162,14 @@ class FakeLLMClient(LLMClient):
         self._call_count += 1
         return self._responses[idx]
 
+    def invoke(self, messages: list[dict[str, str]] | str) -> str:
+        return self._next_response()
+
     async def ainvoke(self, messages: list[dict[str, str]] | str) -> str:
         return self._next_response()
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
         full_text = self._next_response()
-        # Stream word by word or chunk by chunk
         words = full_text.split(" ")
         for i, word in enumerate(words):
             suffix = " " if i < len(words) - 1 else ""

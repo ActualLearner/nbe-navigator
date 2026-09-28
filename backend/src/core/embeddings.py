@@ -29,14 +29,24 @@ class GoogleGenAIEmbeddings:
             model=self.model,
             contents=list(texts),
         )
-        if hasattr(response, "embeddings"):
-            return [e.values for e in response.embeddings]
-        return []
+        if hasattr(response, "embeddings") and response.embeddings:
+            embeddings = [e.values for e in response.embeddings]
+            if len(embeddings) != len(texts):
+                raise RuntimeError(
+                    f"Embeddings provider returned {len(embeddings)} vectors "
+                    f"for {len(texts)} texts"
+                )
+            return embeddings
+        raise RuntimeError("Embeddings provider returned empty or malformed response")
 
     def embed_query(self, text: str) -> list[float]:
         """Embed a single query text."""
+        if not text:
+            return []
         res = self.embed_documents([text])
-        return res[0] if res else []
+        if not res:
+            raise RuntimeError("Embeddings provider failed to embed query")
+        return res[0]
 
     async def aembed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         """Async document embedding."""

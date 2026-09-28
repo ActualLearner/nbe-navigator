@@ -35,6 +35,11 @@ class ExtractDocumentTagsTests(TestCase):
         self.assertEqual(ids, (1,))
         self.assertNotIn("<<documents:", clean)
 
+    def test_skips_malformed_non_integer_ids(self):
+        clean, ids = extract_document_tags("x\n<<documents:1,abc,2,?!>>", {1, 2})
+        self.assertEqual(ids, (1, 2))
+        self.assertNotIn("<<documents:", clean)
+
     def test_caps_at_twenty_ids(self):
         valid = set(range(100))
         joined = ",".join(str(i) for i in range(50))

@@ -287,3 +287,16 @@ class RouterPromptContractTests(TestCase):
         prompt = holder.get("prompt", "")
         self.assertIn(str(date.today().year), prompt)
         self.assertIn("Directives", prompt)
+
+
+class GroqClientContractTests(TestCase):
+    """Verify that _get_client produces a client with synchronous invoke
+    matching the router seam.
+    """
+
+    def test_get_client_provides_invoke_method(self):
+        client = llm_router._get_client()
+        self.assertTrue(hasattr(client, "invoke"))
+        self.assertTrue(callable(client.invoke))
+        self.assertTrue(hasattr(client, "ainvoke"))
+        self.assertTrue(callable(client.ainvoke))

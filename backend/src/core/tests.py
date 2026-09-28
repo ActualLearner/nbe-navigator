@@ -343,3 +343,73 @@ class PromptTemplateTests(TestCase):
         text = prompt.format_prompt(role="Assistant", topic="Banking")
         self.assertIn("SYSTEM: You are Assistant.", text)
         self.assertIn("USER: Help me with Banking", text)
+
+
+class PgVectorStoreSchemaTests(TestCase):
+    """Verify that PgVectorStore queries use the production corpus_chunks schema."""
+
+    def test_schema_column_names(self):
+        from unittest.mock import AsyncMock, MagicMock
+
+        from core.document import Chunk
+        from core.pgvector_store import PgVectorStore
+
+        mock_embedding = MagicMock()
+        mock_embedding.aembed_documents = AsyncMock(return_value=[[0.1] * 3072])
+        mock_embedding.aembed_query = AsyncMock(return_value=[0.1] * 3072)
+
+        store = PgVectorStore(
+            connection_url="postgresql://localhost/fake",
+            table_name="corpus_chunks",
+            embedding_service=mock_embedding,
+        )
+
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_cur.execute = AsyncMock()
+        mock_cur.fetchall = AsyncMock(
+            return_value=[("chunk text", '{"source_url": "https://x/a.pdf"}')]
+        )
+        mock_conn.cursor.return_value.__aenter__.return_value = mock_cur
+        store._get_conn = AsyncMock(return_value=mock_conn)
+
+        # 1. Test aadd_documents uses langchain_id, content, langchain_metadata
+        chunk = Chunk(page_content="sample", metadata={"source_url": "https://x/a.pdf"})
+        async_to_sync(store.aadd_documents)([chunk])
+        insert_sql = mock_cur.execute.call_args[0][0]
+        self.assertIn("langchain_id", insert_sql)
+        self.assertIn("content", insert_sql)
+        self.assertIn("langchain_metadata", insert_sql)
+        self.assertNotIn("text text", insert_sql)
+
+        # 2. Test adelete_by_source_url uses langchain_metadata->>'source_url'
+        async_to_sync(store.adelete_by_source_url)("https://x/a.pdf")
+        delete_sql = mock_cur.execute.call_args[0][0]
+        self.assertIn("langchain_metadata->>'source_url'", delete_sql)
+
+        # 3. Test asimilarity_search selects content, langchain_metadata
+        results = async_to_sync(store.asimilarity_search)(
+            "sample",
+            filter={"source": "nbe", "source_url": ["https://x/a.pdf"]},
+        )
+        search_sql = mock_cur.execute.call_args[0][0]
+        self.assertIn("SELECT content, langchain_metadata", search_sql)
+        self.assertIn("langchain_metadata->>'source'", search_sql)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].page_content, "chunk text")
+
+
+class LLMClientTests(TestCase):
+    def test_gemini_client_invoke_and_astream_interface(self):
+        from core.llm import GeminiClient
+
+        client = GeminiClient(model="gemini-2.5-flash")
+        self.assertTrue(hasattr(client, "invoke"))
+        self.assertTrue(hasattr(client, "ainvoke"))
+        self.assertTrue(hasattr(client, "astream"))
+
+        # Verify message conversion
+        contents = client._convert_messages_to_contents(
+            [{"role": "user", "content": "hi"}]
+        )
+        self.assertEqual(contents, ["USER: hi"])

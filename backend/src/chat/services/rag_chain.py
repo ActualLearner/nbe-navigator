@@ -38,7 +38,7 @@ RETRIEVAL_K = 5
 # D21: the answer LLM may place this marker on its own line where a
 # document-list UI belongs; it is stripped before display/persistence and the
 # parsed ids ride the done event (additive SSE field).
-_DOCUMENT_TAG_RE = re.compile(r"<<documents:\s*([0-9,\s]*)>>")
+_DOCUMENT_TAG_RE = re.compile(r"<<documents:\s*([^>]*)>>")
 MAX_DOCUMENT_TAG_IDS = 20
 
 

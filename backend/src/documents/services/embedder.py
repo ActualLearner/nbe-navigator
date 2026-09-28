@@ -109,6 +109,10 @@ async def embed_document(
         ],
     )
 
+    if not chunks:
+        logger.warning("[%s] No chunks generated from markdown text", document.filename)
+        return 0
+
     batches = [
         chunks[i : i + CHUNKS_PER_BATCH]
         for i in range(0, len(chunks), CHUNKS_PER_BATCH)

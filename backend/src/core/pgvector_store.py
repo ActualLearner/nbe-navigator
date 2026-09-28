@@ -1,7 +1,11 @@
 """Raw pgvector store implementation replacing langchain-postgres PGVectorStore.
 
-Interacts directly with Postgres using psycopg / asyncpg and pgvector.
-Maintains schema compatibility with corpus_chunks table.
+Interacts directly with Postgres using psycopg and pgvector extension.
+Maintains exact schema compatibility with the production `corpus_chunks` table:
+- langchain_id (UUID / string primary key)
+- content (text document chunk)
+- langchain_metadata (jsonb metadata containing source, source_url, doc_kind, etc.)
+- embedding (vector({vector_size}))
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from core.document import Chunk
 
 
 class PgVectorStore:
-    """In-house vector store using raw SQL and psycopg async connection pool."""
+    """In-house vector store using raw SQL and psycopg async connection."""
 
     def __init__(
         self,
@@ -26,7 +30,6 @@ class PgVectorStore:
         self.table_name = table_name
         self.embedding_service = embedding_service
         self.vector_size = vector_size
-        self._pool = None
 
     @classmethod
     async def create(
@@ -48,8 +51,6 @@ class PgVectorStore:
     async def _get_conn(self):
         import psycopg
 
-        # Parse connection URL into psycopg connection kwargs
-        # psycopg.AsyncConnection.connect handles postgresql:// URLs directly
         raw_url = self.connection_url
         if raw_url.startswith("postgresql+psycopg_async://"):
             raw_url = raw_url.replace("postgresql+psycopg_async://", "postgresql://", 1)
@@ -58,7 +59,7 @@ class PgVectorStore:
         return await psycopg.AsyncConnection.connect(raw_url, autocommit=True)
 
     async def ensure_table(self) -> None:
-        """Create the pgvector extension and corpus_chunks table if not exist."""
+        """Create vector extension and corpus_chunks table if not exist."""
         try:
             conn = await self._get_conn()
             async with conn:
@@ -67,9 +68,9 @@ class PgVectorStore:
                     await cur.execute(
                         f"""
                         CREATE TABLE IF NOT EXISTS "{self.table_name}" (
-                            id text PRIMARY KEY,
-                            text text NOT NULL,
-                            metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                            langchain_id text PRIMARY KEY,
+                            content text NOT NULL,
+                            langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
                             embedding vector({self.vector_size})
                         );
                         """
@@ -84,6 +85,10 @@ class PgVectorStore:
             return []
         texts = [d.page_content for d in docs]
         embeddings = await self.embedding_service.aembed_documents(texts)
+        if len(embeddings) != len(docs):
+            raise RuntimeError(
+                f"Embedding count mismatch: expected {len(docs)}, got {len(embeddings)}"
+            )
 
         import uuid
 
@@ -92,19 +97,18 @@ class PgVectorStore:
         async with conn:
             async with conn.cursor() as cur:
                 for doc, emb in zip(docs, embeddings):
-                    chunk_id = doc.metadata.get("id") or str(uuid.uuid4())
+                    chunk_id = str(doc.metadata.get("id") or uuid.uuid4())
                     ids.append(chunk_id)
                     meta_json = json.dumps(doc.metadata)
                     emb_str = "[" + ",".join(str(x) for x in emb) + "]"
-                    # We store under both metadata and langchain_metadata
-                    # column if present for backward compatibility
                     await cur.execute(
                         f"""
-                        INSERT INTO "{self.table_name}" (id, text, metadata, embedding)
+                        INSERT INTO "{self.table_name}"
+                            (langchain_id, content, langchain_metadata, embedding)
                         VALUES (%s, %s, %s::jsonb, %s::vector)
-                        ON CONFLICT (id) DO UPDATE SET
-                            text = EXCLUDED.text,
-                            metadata = EXCLUDED.metadata,
+                        ON CONFLICT (langchain_id) DO UPDATE SET
+                            content = EXCLUDED.content,
+                            langchain_metadata = EXCLUDED.langchain_metadata,
                             embedding = EXCLUDED.embedding;
                         """,
                         (chunk_id, doc.page_content, meta_json, emb_str),
@@ -119,10 +123,9 @@ class PgVectorStore:
                 await cur.execute(
                     f"""
                     DELETE FROM "{self.table_name}"
-                    WHERE metadata->>'source_url' = %s
-                       OR langchain_metadata->>'source_url' = %s;
+                    WHERE langchain_metadata->>'source_url' = %s;
                     """,
-                    (source_url, source_url),
+                    (source_url,),
                 )
 
     async def asimilarity_search(
@@ -133,6 +136,8 @@ class PgVectorStore:
     ) -> list[Chunk]:
         """Cosine similarity search with metadata filter."""
         query_emb = await self.embedding_service.aembed_query(query)
+        if not query_emb:
+            return []
         emb_str = "[" + ",".join(str(x) for x in query_emb) + "]"
 
         where_clauses: list[str] = []
@@ -143,34 +148,26 @@ class PgVectorStore:
             if "source_url" in filter:
                 cond = filter["source_url"]
                 urls = cond.get("$in") if isinstance(cond, dict) else [cond]
-                where_clauses.append(
-                    "(metadata->>'source_url' = ANY(%s) "
-                    "OR langchain_metadata->>'source_url' = ANY(%s))"
-                )
-                params.extend([list(urls), list(urls)])
+                where_clauses.append("langchain_metadata->>'source_url' = ANY(%s)")
+                params.append(list(urls))
 
             # Handle source $eq filter
             if "source" in filter:
                 cond = filter["source"]
                 val = cond.get("$eq") if isinstance(cond, dict) else cond
-                where_clauses.append(
-                    "(metadata->>'source' = %s OR langchain_metadata->>'source' = %s)"
-                )
-                params.extend([val, val])
+                where_clauses.append("langchain_metadata->>'source' = %s")
+                params.append(val)
 
             # Handle doc_kind $eq filter
             if "doc_kind" in filter:
                 cond = filter["doc_kind"]
                 val = cond.get("$eq") if isinstance(cond, dict) else cond
-                where_clauses.append(
-                    "(metadata->>'doc_kind' = %s "
-                    "OR langchain_metadata->>'doc_kind' = %s)"
-                )
-                params.extend([val, val])
+                where_clauses.append("langchain_metadata->>'doc_kind' = %s")
+                params.append(val)
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         query_sql = f"""
-            SELECT text, coalesce(metadata, langchain_metadata) as metadata
+            SELECT content, langchain_metadata
             FROM "{self.table_name}"
             {where_sql}
             ORDER BY embedding <=> %s::vector
@@ -185,12 +182,14 @@ class PgVectorStore:
                 await cur.execute(query_sql, tuple(params))
                 rows = await cur.fetchall()
                 for row in rows:
-                    text_val = row[0]
+                    content_val = row[0]
                     meta_val = row[1]
                     if isinstance(meta_val, str):
                         try:
                             meta_val = json.loads(meta_val)
                         except Exception:
                             meta_val = {}
-                    chunks.append(Chunk(page_content=text_val, metadata=meta_val or {}))
+                    chunks.append(
+                        Chunk(page_content=content_val, metadata=meta_val or {})
+                    )
         return chunks
