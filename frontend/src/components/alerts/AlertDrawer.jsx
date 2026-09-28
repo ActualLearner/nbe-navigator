@@ -21,18 +21,16 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
 
   const fetchInbox = useCallback(async (isUnread = unreadOnly) => {
     setLoading(true)
     try {
-      const res = await api.alerts.inbox({ unread: isUnread ? 'true' : '', page: 1 })
+      const res = await api.alerts.inbox({ unread: isUnread ? 'true' : '' })
       setAlerts(res.results || [])
       setUnreadCount(res.unread_count || 0)
-      setHasMore(Boolean(res.next))
-      setPage(1)
+      setHasMore(Boolean(res.has_more))
       onUnreadCountChange?.(res.unread_count || 0)
     } catch (err) {
       toast.error(getErrorMessage(err, 'Failed to load notifications.'))
@@ -49,13 +47,16 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
 
   const handleLoadMore = async () => {
     if (loadingMore || !hasMore) return
+    const lastId = alerts[alerts.length - 1]?.id
+    if (!lastId) return
     setLoadingMore(true)
     try {
-      const nextPage = page + 1
-      const res = await api.alerts.inbox({ unread: unreadOnly ? 'true' : '', page: nextPage })
+      const res = await api.alerts.inbox({
+        unread: unreadOnly ? 'true' : '',
+        before: lastId,
+      })
       setAlerts((prev) => [...prev, ...(res.results || [])])
-      setHasMore(Boolean(res.next))
-      setPage(nextPage)
+      setHasMore(Boolean(res.has_more))
       if (typeof res.unread_count === 'number') {
         setUnreadCount(res.unread_count)
         onUnreadCountChange?.(res.unread_count)

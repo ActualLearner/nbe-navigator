@@ -10,7 +10,6 @@ from pathlib import Path
 import requests
 from alerts.services.events import (
     detect_and_record_amendments,
-    record_document_update_event,
     record_new_document_event,
 )
 from documents.connectors.base import (
@@ -46,16 +45,6 @@ def _record_alert_event(document: Document) -> None:
         detect_and_record_amendments(document)
     except Exception:
         logger.exception("Alert event capture failed for document %s", document.pk)
-
-
-def _record_update_event(document: Document, content_hash: str | None = None) -> None:
-    """Best-effort alert event capture for document content updates."""
-    try:
-        record_document_update_event(document, content_hash=content_hash)
-    except Exception:
-        logger.exception(
-            "Alert update event capture failed for document %s", document.pk
-        )
 
 
 def _delete_temp_pdf(pdf_path: Path) -> None:
@@ -161,11 +150,10 @@ def harvest_source(connector: Connector) -> HarvestSummary:
         status, error = harvest_html_page(document, session=http)
         if status == "updated":
             summary.extracted += 1
-            # Only trigger in-place update events for existing documents whose
-            # content changed. Newly registered pages already fired NEW_IN_SOURCE.
-            if not pending_entry.is_new:
-                document.refresh_from_db(fields=["content_hash"])
-                _record_update_event(document, content_hash=document.content_hash)
+            # D3 (v2-decisions.md:40): a hash change triggers re-indexing only.
+            # UPDATED_IN_SOURCE alert events are NOT created here; the event type
+            # is reserved for explicit product-triggered updates confirmed in a
+            # future decision record.
             # The filter ran inside harvest_html_page; re-read the flag it
             # persisted so all-Amharic pages surface in the harvest output.
             document.refresh_from_db(fields=["english_extracted"])

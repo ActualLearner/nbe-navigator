@@ -198,10 +198,10 @@ describe('AlertDrawer component', () => {
     })
   })
 
-  it('loads more notifications when "Load older notifications" is clicked', async () => {
+  it('loads more notifications using cursor pagination (before id)', async () => {
     api.alerts.inbox.mockResolvedValueOnce({
       unread_count: 5,
-      next: 'https://birrai.tech/api/alerts/inbox/?page=2',
+      has_more: true,
       results: [
         {
           id: 401,
@@ -219,7 +219,7 @@ describe('AlertDrawer component', () => {
     })
     api.alerts.inbox.mockResolvedValueOnce({
       unread_count: 5,
-      next: null,
+      has_more: false,
       results: [
         {
           id: 402,
@@ -253,10 +253,10 @@ describe('AlertDrawer component', () => {
     fireEvent.click(loadMoreBtn)
 
     await waitFor(() => {
-      expect(api.alerts.inbox).toHaveBeenCalledWith({ unread: '', page: 2 })
+      // Cursor pagination: second call uses before=401 (last seen id)
+      expect(api.alerts.inbox).toHaveBeenCalledWith({ unread: '', before: 401 })
       expect(screen.getByText('Directive Page 2')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /Load older notifications/i })).not.toBeInTheDocument()
     })
   })
 })
-

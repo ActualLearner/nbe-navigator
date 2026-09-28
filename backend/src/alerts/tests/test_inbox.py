@@ -60,10 +60,10 @@ class AlertInboxApiTests(TestCase):
         self.client.force_authenticate(user=self.user)
         res = self.client.get("/api/alerts/inbox/")
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data["count"], 2)
-        self.assertEqual(res.data["unread_count"], 1)
         results = res.data["results"]
         self.assertEqual(len(results), 2)
+        self.assertEqual(res.data["unread_count"], 1)
+        self.assertFalse(res.data["has_more"])
         # delivery1 is unread, delivery2 is read
         d1 = next(item for item in results if item["id"] == self.delivery1.id)
         d2 = next(item for item in results if item["id"] == self.delivery2.id)
@@ -76,7 +76,7 @@ class AlertInboxApiTests(TestCase):
         self.client.force_authenticate(user=self.user)
         res = self.client.get("/api/alerts/inbox/?unread=true")
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data["count"], 1)
+        self.assertEqual(len(res.data["results"]), 1)
         self.assertEqual(res.data["unread_count"], 1)
         self.assertEqual(res.data["results"][0]["id"], self.delivery1.id)
 

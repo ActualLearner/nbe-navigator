@@ -164,8 +164,12 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
                     doc_kind="file",
                 )
 
-        dummy_path = Path("/tmp/mock_amendment_sbb85.pdf")
-        dummy_path.write_bytes(b"%PDF-1.4 mock")
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as _f:
+            _f.write(b"%PDF-1.4 mock")
+            dummy_path = Path(_f.name)
+        self.addCleanup(lambda: dummy_path.unlink(missing_ok=True))
 
         with patch(
             "documents.services.etl.download_pdf_to_file", return_value=dummy_path
@@ -195,9 +199,12 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
         delivery = AlertDelivery.objects.get(event=amendment_event, user=watcher)
         self.assertEqual(delivery.status, AlertDelivery.Status.SENT)
 
-    def test_harvest_source_html_updates_generate_distinct_alerts_and_zero_emails(
+    def test_harvest_source_html_update_does_not_create_updated_in_source_event(
         self,
     ):
+        # D3 (v2-decisions.md:40): hash change = re-indexing only, never an alert.
+        # harvest_source must NEVER emit UPDATED_IN_SOURCE events even for
+        # existing documents whose content changes between runs.
         from documents.connectors.base import Connector
         from documents.models import Document
         from documents.services.etl import harvest_source
@@ -218,7 +225,7 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
                     doc_kind="html_page",
                 )
 
-        # 1. Initial harvest of new HTML page
+        # Initial harvest — new page registered
         with patch(
             "documents.services.etl.harvest_html_page",
             return_value=("updated", None),
@@ -227,17 +234,8 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
 
         self.assertEqual(summary1.documents_created, 1)
         doc = Document.objects.get(source_url=html_url)
-        doc.content_hash = "hash_v1"
-        doc.save(update_fields=["content_hash"])
 
-        # Invariant: Initial HTML registration creates NEW_IN_SOURCE only,
-        # NEVER an update event.
-        self.assertEqual(
-            AlertEvent.objects.filter(
-                document=doc, event_type=AlertEvent.EventType.NEW_IN_SOURCE
-            ).count(),
-            1,
-        )
+        # Invariant: no UPDATED_IN_SOURCE events on first harvest
         self.assertEqual(
             AlertEvent.objects.filter(
                 document=doc, event_type=AlertEvent.EventType.UPDATED_IN_SOURCE
@@ -245,18 +243,7 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
             0,
         )
 
-        # User now watches this HTML page
-        watcher = _user("html_watcher@example.com")
-        WatchlistEntry.objects.create(user=watcher, document=doc)
-
-        # Also add a general source subscriber
-        subscriber = _user("html_source_sub@example.com")
-        AlertSubscription.objects.create(user=subscriber, source=self.nbe)
-
-        # 2. In-place content update 1 (hash_v2)
-        doc.content_hash = "hash_v2"
-        doc.save(update_fields=["content_hash"])
-
+        # Second harvest — content has "changed" (status=updated for existing doc)
         with patch(
             "documents.services.etl.harvest_html_page",
             return_value=("updated", None),
@@ -266,57 +253,44 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
         self.assertEqual(summary2.documents_created, 0)
         self.assertEqual(summary2.extracted, 1)
 
-        event_v2 = AlertEvent.objects.get(
-            document=doc,
-            event_type=AlertEvent.EventType.UPDATED_IN_SOURCE,
-            content_hash="hash_v2",
-        )
-        self.assertIsNotNone(event_v2)
-
-        # Delivery runs: watcher gets in-app alert, source subscriber gets NO email
-        mail.outbox.clear()
-        res_v2 = process_alert_deliveries()
-        self.assertEqual(res_v2["sent"], 1)
-        self.assertEqual(len(mail.outbox), 0)
-        self.assertTrue(
-            AlertDelivery.objects.filter(event=event_v2, user=watcher).exists()
-        )
-        self.assertFalse(
-            AlertDelivery.objects.filter(event=event_v2, user=subscriber).exists()
-        )
-
-        # 3. In-place content update 2 (hash_v3)
-        doc.content_hash = "hash_v3"
-        doc.save(update_fields=["content_hash"])
-
-        with patch(
-            "documents.services.etl.harvest_html_page",
-            return_value=("updated", None),
-        ):
-            summary3 = harvest_source(MockHtmlConnector())
-
-        self.assertEqual(summary3.documents_created, 0)
-        self.assertEqual(summary3.extracted, 1)
-
-        event_v3 = AlertEvent.objects.get(
-            document=doc,
-            event_type=AlertEvent.EventType.UPDATED_IN_SOURCE,
-            content_hash="hash_v3",
-        )
-        self.assertIsNotNone(event_v3)
-
-        # Delivery runs again: watcher gets delivery for update 2
-        res_v3 = process_alert_deliveries()
-        self.assertEqual(res_v3["sent"], 1)
-        self.assertEqual(len(mail.outbox), 0)
-        self.assertTrue(
-            AlertDelivery.objects.filter(event=event_v3, user=watcher).exists()
-        )
-
-        # Total distinct update events for this doc is now 2
+        # D3 invariant: STILL zero UPDATED_IN_SOURCE events — harvest never creates them
         self.assertEqual(
             AlertEvent.objects.filter(
                 document=doc, event_type=AlertEvent.EventType.UPDATED_IN_SOURCE
+            ).count(),
+            0,
+            "harvest_source must not create UPDATED_IN_SOURCE events (D3 policy)",
+        )
+
+    def test_record_document_update_event_a_b_a_hash_cycle(self):
+        # A→B→A regression: when content reverts to a previous hash, the unique
+        # constraint on (source, document, content_hash, event_type) means no new
+        # event is created (idempotent). Callers that need per-invocation events
+        # must not rely on this function for that use-case.
+        from alerts.services.events import record_document_update_event
+
+        ev_a1 = record_document_update_event(self.doc, content_hash="hash_A")
+        self.assertIsNotNone(ev_a1)
+
+        ev_b = record_document_update_event(self.doc, content_hash="hash_B")
+        self.assertIsNotNone(ev_b)
+        self.assertNotEqual(ev_a1.pk, ev_b.pk)
+
+        # Revert to hash_A — the constraint returns the *original* event row
+        ev_a2 = record_document_update_event(self.doc, content_hash="hash_A")
+        self.assertIsNotNone(ev_a2)
+        self.assertEqual(
+            ev_a1.pk,
+            ev_a2.pk,
+            "A→B→A cycle reuses the first A event (idempotent by hash constraint). "
+            "This is known behaviour; callers requiring per-change events must use a "
+            "different key (e.g. created_at bucket).",
+        )
+        # Total distinct events: only 2 (A and B), not 3
+        self.assertEqual(
+            AlertEvent.objects.filter(
+                document=self.doc,
+                event_type=AlertEvent.EventType.UPDATED_IN_SOURCE,
             ).count(),
             2,
         )

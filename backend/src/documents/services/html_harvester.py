@@ -55,21 +55,20 @@ def extract_markdown(html: str) -> str | None:
     except Exception:
         clean_html = None
 
-    markdown_text = None
-    if clean_html:
-        try:
-            markdown_text = html_to_markdown(clean_html)
-        except Exception:
-            logger.warning(
-                "html_to_markdown conversion on cleaned XML failed", exc_info=True
-            )
+    # If Trafilatura extracted nothing the page is boilerplate-only (nav shell,
+    # cookie wall). Per D3 (v2-decisions.md:33-40) we reject it outright — the
+    # raw-HTML fallback that was here previously would index navigation menus
+    # and cookie banners, poisoning retrieval.
+    if not clean_html:
+        return None
 
-    if not markdown_text:
-        try:
-            markdown_text = html_to_markdown(html)
-        except Exception:
-            logger.warning("html_to_markdown conversion failed", exc_info=True)
-            return None
+    markdown_text = None
+    try:
+        markdown_text = html_to_markdown(clean_html)
+    except Exception:
+        logger.warning(
+            "html_to_markdown conversion on cleaned XML failed", exc_info=True
+        )
 
     if not markdown_text:
         return None

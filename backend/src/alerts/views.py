@@ -4,7 +4,6 @@ from django.conf import settings
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -105,10 +104,7 @@ class WatchlistDeleteView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class AlertInboxPagination(PageNumberPagination):
-    page_size = 20
-    page_size_query_param = "page_size"
-    max_page_size = 50
+INBOX_PAGE_SIZE = 20
 
 
 class InboxListView(APIView):
@@ -116,22 +112,39 @@ class InboxListView(APIView):
         qs = (
             AlertDelivery.objects.filter(user=request.user)
             .select_related("event", "event__document", "event__source")
-            .order_by("-created_at")
+            .order_by("-id")
         )
         unread_only = request.query_params.get("unread", "").lower() in ("true", "1")
         if unread_only:
             qs = qs.filter(read_at__isnull=True)
 
+        # Cursor-based pagination: "before" is the last delivery id seen by the
+        # client. This is stable even when mark-read mutates the queryset mid-session
+        # (unlike page-number pagination which would skip rows after a deletion/update).
+        before_id = request.query_params.get("before")
+        if before_id:
+            try:
+                qs = qs.filter(id__lt=int(before_id))
+            except (ValueError, TypeError):
+                pass
+
         unread_count = AlertDelivery.objects.filter(
             user=request.user, read_at__isnull=True
         ).count()
 
-        paginator = AlertInboxPagination()
-        page = paginator.paginate_queryset(qs, request, view=self)
-        serializer = AlertInboxSerializer(page, many=True)
-        response = paginator.get_paginated_response(serializer.data)
-        response.data["unread_count"] = unread_count
-        return response
+        # Fetch one extra to know whether more pages exist
+        batch = list(qs[: INBOX_PAGE_SIZE + 1])
+        has_more = len(batch) > INBOX_PAGE_SIZE
+        results = batch[:INBOX_PAGE_SIZE]
+
+        serializer = AlertInboxSerializer(results, many=True)
+        return Response(
+            {
+                "results": serializer.data,
+                "has_more": has_more,
+                "unread_count": unread_count,
+            }
+        )
 
 
 class InboxMarkReadView(APIView):

@@ -146,7 +146,11 @@ def html_to_markdown(html: str) -> str:
                         "td",
                         "cell",
                     ):
-                        cells.append(" ".join(child.get_text(separator=" ").split()))
+                        cells.append(
+                            " ".join(child.get_text(separator=" ").split()).replace(
+                                "|", "\\|"
+                            )
+                        )
                 if cells:
                     rows.append(cells)
             if not rows:
