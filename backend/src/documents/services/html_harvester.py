@@ -17,6 +17,7 @@ import requests
 import trafilatura
 from documents.connectors.base import DEFAULT_TIMEOUT_SECONDS
 from documents.models import Document
+from documents.services.html_to_markdown import html_to_markdown
 from documents.services.language_filter import filter_english_blocks
 
 logger = logging.getLogger(__name__)
@@ -42,13 +43,28 @@ def fetch_page_html(
 
 def extract_markdown(html: str) -> str | None:
     """Convert page HTML to clean markdown, or None when no real content."""
+    clean_html = None
     try:
-        markdown_text = trafilatura.extract(
-            html, output_format="markdown", include_links=False
-        )
+        clean_html = trafilatura.extract(html, output_format="xml", include_links=True)
     except Exception:
-        logger.warning("trafilatura extraction failed", exc_info=True)
-        return None
+        clean_html = None
+
+    markdown_text = None
+    if clean_html:
+        try:
+            markdown_text = html_to_markdown(clean_html)
+        except Exception:
+            logger.warning(
+                "html_to_markdown conversion on cleaned XML failed", exc_info=True
+            )
+
+    if not markdown_text:
+        try:
+            markdown_text = html_to_markdown(html)
+        except Exception:
+            logger.warning("html_to_markdown conversion failed", exc_info=True)
+            return None
+
     if not markdown_text:
         return None
     markdown_text = markdown_text.strip()

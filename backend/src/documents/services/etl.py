@@ -8,7 +8,11 @@ import time
 from pathlib import Path
 
 import requests
-from alerts.services.events import record_new_document_event
+from alerts.services.events import (
+    detect_and_record_amendments,
+    record_document_update_event,
+    record_new_document_event,
+)
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
@@ -36,11 +40,22 @@ logger = logging.getLogger(__name__)
 
 
 def _record_alert_event(document: Document) -> None:
-    """Best-effort alert event capture (#77): must never fail or slow harvest."""
+    """Best-effort alert event capture (#77, #188): must never fail or slow harvest."""
     try:
         record_new_document_event(document)
+        detect_and_record_amendments(document)
     except Exception:
         logger.exception("Alert event capture failed for document %s", document.pk)
+
+
+def _record_update_event(document: Document) -> None:
+    """Best-effort alert event capture for document content updates."""
+    try:
+        record_document_update_event(document)
+    except Exception:
+        logger.exception(
+            "Alert update event capture failed for document %s", document.pk
+        )
 
 
 def _delete_temp_pdf(pdf_path: Path) -> None:
@@ -144,6 +159,7 @@ def harvest_source(connector: Connector) -> HarvestSummary:
         status, error = harvest_html_page(document, session=http)
         if status == "updated":
             summary.extracted += 1
+            _record_update_event(document)
             # The filter ran inside harvest_html_page; re-read the flag it
             # persisted so all-Amharic pages surface in the harvest output.
             document.refresh_from_db(fields=["english_extracted"])

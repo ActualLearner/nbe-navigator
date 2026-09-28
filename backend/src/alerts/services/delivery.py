@@ -1,10 +1,16 @@
-"""Alert delivery pipeline (#78): turn AlertEvents into sent emails.
+"""Alert delivery pipeline (#78, #188): turn AlertEvents into deliveries.
 
 Outbox semantics (D10): deliveries are keyed on (event, user), so re-running
-this function can never double-email. ``sent`` rows are final; ``pending`` and
+this function can never double-send. ``sent`` rows are final; ``pending`` and
 ``failed`` rows retry. Deliveries whose user has unsubscribed since the event
 are dropped — an unsubscribed user must never receive email.
+
+Watchlist alerts (#188): users watching a document receive in-app alert
+deliveries for new updates or amendments. Users without an active email
+AlertSubscription receive in-app alerts ONLY (no unsolicited emails per D12).
 """
+
+from __future__ import annotations
 
 import logging
 
@@ -25,25 +31,40 @@ def _matching_subscriptions(event: AlertEvent):
 
 def _create_pending_deliveries() -> int:
     created = 0
-    events = AlertEvent.objects.exclude(
-        Exists(AlertDelivery.objects.filter(event=OuterRef("pk")))
-    ).select_related("source", "document")
+    # Query all events to ensure missing deliveries are created for newly added
+    # watchers or subscribers without skipping partial-delivery events.
+    events = AlertEvent.objects.select_related("source", "document", "amended_document")
     for event in events.iterator():
-        # get_or_create keeps overlapping runs idempotent on (event, user).
-        for subscription in _matching_subscriptions(event).select_related("user"):
+        # 1. Eligible subscribers
+        eligible_subscribers = _matching_subscriptions(event).values_list(
+            "user_id", flat=True
+        )
+
+        # 2. Eligible watchers (watching document or amended_document)
+        target_doc_ids = [event.document_id]
+        if event.amended_document_id:
+            target_doc_ids.append(event.amended_document_id)
+
+        eligible_watchers = WatchlistEntry.objects.filter(
+            document_id__in=target_doc_ids,
+        ).values_list("user_id", flat=True)
+
+        eligible_user_ids = set(eligible_subscribers) | set(eligible_watchers)
+        if not eligible_user_ids:
+            continue
+
+        existing_user_ids = set(
+            AlertDelivery.objects.filter(event=event).values_list("user_id", flat=True)
+        )
+        missing_user_ids = eligible_user_ids - existing_user_ids
+
+        for user_id in missing_user_ids:
             _, was_created = AlertDelivery.objects.get_or_create(
-                event=event, user=subscription.user
+                event=event, user_id=user_id
             )
-            created += 1 if was_created else 0
-        watchers = WatchlistEntry.objects.filter(
-            document=event.document,
-            created_at__lte=event.created_at,
-        ).select_related("user")
-        for entry in watchers:
-            _, was_created = AlertDelivery.objects.get_or_create(
-                event=event, user=entry.user
-            )
-            created += 1 if was_created else 0
+            if was_created:
+                created += 1
+
     return created
 
 
@@ -57,7 +78,8 @@ def _drop_unsubscribed_deliveries() -> int:
         )
         | Exists(
             WatchlistEntry.objects.filter(
-                document=OuterRef("event__document"),
+                Q(document=OuterRef("event__document"))
+                | Q(document=OuterRef("event__amended_document")),
                 user=OuterRef("user"),
             )
         )
@@ -72,7 +94,11 @@ def process_alert_deliveries() -> dict:
 
     sent = failed = 0
     due = AlertDelivery.objects.filter(status__in=["pending", "failed"]).select_related(
-        "event", "event__source", "event__document", "user"
+        "event",
+        "event__source",
+        "event__document",
+        "event__amended_document",
+        "user",
     )
 
     from alerts.services.mailer import send_document_alert
@@ -81,23 +107,46 @@ def process_alert_deliveries() -> dict:
         matching = (
             _matching_subscriptions(delivery.event).filter(user=delivery.user).first()
         )
+        target_doc_ids = [delivery.event.document_id]
+        if delivery.event.amended_document_id:
+            target_doc_ids.append(delivery.event.amended_document_id)
+
         is_watched = WatchlistEntry.objects.filter(
-            document=delivery.event.document, user=delivery.user
+            document_id__in=target_doc_ids, user=delivery.user
         ).exists()
+
         if matching is None and not is_watched:
             delivery.delete()
             continue
-        try:
-            send_document_alert(delivery.event.document, matching, delivery.user.email)
+
+        if matching is not None:
+            # User opted into email alerts: send via mailer with valid unsubscribe token
+            try:
+                send_document_alert(
+                    delivery.event.document, matching, delivery.user.email
+                )
+                delivery.status = AlertDelivery.Status.SENT
+                delivery.sent_at = timezone.now()
+                delivery.error = ""
+                sent += 1
+            except Exception as exc:
+                logger.warning("Alert delivery %s failed: %s", delivery.pk, exc)
+                delivery.status = AlertDelivery.Status.FAILED
+                delivery.error = str(exc)[:500]
+                failed += 1
+        else:
+            # User only watches the document (in-app alert, no email subscription):
+            # Do NOT send email (D12). Mark as delivered for the in-app inbox/bell.
             delivery.status = AlertDelivery.Status.SENT
             delivery.sent_at = timezone.now()
             delivery.error = ""
             sent += 1
-        except Exception as exc:
-            logger.warning("Alert delivery %s failed: %s", delivery.pk, exc)
-            delivery.status = AlertDelivery.Status.FAILED
-            delivery.error = str(exc)[:500]
-            failed += 1
+
         delivery.save(update_fields=["status", "sent_at", "error"])
 
-    return {"created": created, "sent": sent, "failed": failed, "dropped": dropped}
+    return {
+        "created": created,
+        "sent": sent,
+        "failed": failed,
+        "dropped": dropped,
+    }

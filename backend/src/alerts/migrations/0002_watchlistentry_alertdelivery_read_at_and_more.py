@@ -38,14 +38,52 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="alertevent",
+            name="amended_document",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name="amendment_alert_events",
+                to="documents.document",
+            ),
+        ),
+        migrations.AddField(
+            model_name="alertevent",
             name="event_type",
             field=models.CharField(
                 choices=[
                     ("new_in_source", "New in Source"),
                     ("amends_watched", "Amends Watched Document"),
+                    ("updated_in_source", "Updated in Source"),
                 ],
                 default="new_in_source",
                 max_length=32,
+            ),
+        ),
+        migrations.RemoveConstraint(
+            model_name="alertevent",
+            name="alerts_event_unique_source_document",
+        ),
+        migrations.AddConstraint(
+            model_name="alertevent",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("amended_document__isnull", True)),
+                fields=("source", "document", "event_type"),
+                name="alerts_event_unique_source_doc_type",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="alertevent",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("amended_document__isnull", False)),
+                fields=("source", "document", "amended_document", "event_type"),
+                name="alerts_event_unique_source_doc_amended",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="alertevent",
+            index=models.Index(
+                fields=["amended_document"], name="alerts_event_amended_idx"
             ),
         ),
         migrations.AddIndex(

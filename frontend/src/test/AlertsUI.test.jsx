@@ -1,0 +1,200 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { BrowserRouter } from 'react-router-dom'
+import { AlertBell } from '../components/alerts/AlertBell'
+import { AlertDrawer } from '../components/alerts/AlertDrawer'
+import { ToastProvider } from '../context/ToastContext'
+import { api } from '../lib/api'
+
+// Mock API
+vi.mock('../lib/api', () => ({
+  api: {
+    alerts: {
+      inbox: vi.fn(),
+      markRead: vi.fn(),
+      markAllRead: vi.fn(),
+    },
+  },
+  getErrorMessage: (err, fallback) => fallback,
+}))
+
+describe('AlertBell component', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('renders nothing when user is not logged in', () => {
+    const { container } = render(
+      <BrowserRouter>
+        <AlertBell user={null} />
+      </BrowserRouter>
+    )
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('renders bell button and badge when user has unread notifications', async () => {
+    api.alerts.inbox.mockResolvedValueOnce({
+      unread_count: 3,
+      results: [],
+    })
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertBell user={{ id: 'user-1' }} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('3 unread notifications')).toBeInTheDocument()
+      expect(screen.getByText('3')).toBeInTheDocument()
+    })
+  })
+
+  it('opens alert drawer when bell is clicked', async () => {
+    api.alerts.inbox.mockResolvedValue({
+      unread_count: 1,
+      results: [
+        {
+          id: 101,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          document_id: 50,
+          document_title: 'New Banking Directive SBB/80/2026',
+          document_filename: 'sbb80.pdf',
+          source_name: 'National Bank of Ethiopia',
+          source_slug: 'nbe',
+          event_type: 'new_in_source',
+          category: 'Directives',
+        },
+      ],
+    })
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertBell user={{ id: 'user-1' }} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    const bellBtn = await screen.findByTitle('Notifications')
+    fireEvent.click(bellBtn)
+
+    await waitFor(() => {
+      expect(screen.getByText('New Banking Directive SBB/80/2026')).toBeInTheDocument()
+    })
+  })
+})
+
+describe('AlertDrawer component', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('displays empty state when there are no alerts', async () => {
+    api.alerts.inbox.mockResolvedValueOnce({
+      unread_count: 0,
+      results: [],
+    })
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('No notifications yet')).toBeInTheDocument()
+    })
+  })
+
+  it('marks a single notification as read when button is clicked', async () => {
+    api.alerts.inbox.mockResolvedValueOnce({
+      unread_count: 1,
+      results: [
+        {
+          id: 201,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          document_id: 60,
+          document_title: 'Payment Instrument Directive',
+          document_filename: 'pay.pdf',
+          source_name: 'NBE',
+          source_slug: 'nbe',
+          event_type: 'new_in_source',
+          category: 'Directives',
+        },
+      ],
+    })
+    api.alerts.markRead.mockResolvedValueOnce({ id: 201, is_read: true })
+
+    const onUnreadCountChange = vi.fn()
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={onUnreadCountChange} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Payment Instrument Directive')).toBeInTheDocument()
+    })
+
+    const markReadBtn = screen.getByTitle('Mark as read')
+    fireEvent.click(markReadBtn)
+
+    await waitFor(() => {
+      expect(api.alerts.markRead).toHaveBeenCalledWith(201, false)
+      expect(onUnreadCountChange).toHaveBeenCalledWith(0)
+    })
+  })
+
+  it('marks all notifications as read when "Mark all read" is clicked', async () => {
+    api.alerts.inbox.mockResolvedValueOnce({
+      unread_count: 2,
+      results: [
+        {
+          id: 301,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          document_id: 70,
+          document_title: 'Directive 1',
+          document_filename: 'dir1.pdf',
+          source_name: 'NBE',
+          source_slug: 'nbe',
+          event_type: 'new_in_source',
+          category: 'Directives',
+        },
+      ],
+    })
+    api.alerts.markAllRead.mockResolvedValueOnce({ count: 2 })
+
+    const onUnreadCountChange = vi.fn()
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={onUnreadCountChange} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Directive 1')).toBeInTheDocument()
+    })
+
+    const markAllBtn = screen.getByRole('button', { name: /Mark all read/i })
+    fireEvent.click(markAllBtn)
+
+    await waitFor(() => {
+      expect(api.alerts.markAllRead).toHaveBeenCalled()
+      expect(onUnreadCountChange).toHaveBeenCalledWith(0)
+    })
+  })
+})

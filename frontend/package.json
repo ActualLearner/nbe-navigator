@@ -8,7 +8,8 @@
     "snapshot": "node scripts/generate-doc-snapshot.mjs",
     "prebuild": "node scripts/generate-doc-snapshot.mjs && node scripts/generate-sitemap.mjs",
     "build": "vite-react-ssg build && node -e \"require('fs').copyFileSync('dist/index.html', 'dist/404.html')\"",
-    "preview": "vite preview --outDir dist"
+    "preview": "vite preview --outDir dist",
+    "test": "vitest run"
   },
   "dependencies": {
     "@radix-ui/react-avatar": "^1.2.0",
@@ -34,16 +35,19 @@
     "tailwind-merge": "^3.6.0",
     "vite-react-ssg": "^0.9.1-beta.1"
   },
-
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.20",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
     "autoprefixer": "^10.5.1",
+    "jsdom": "^30.1.1",
     "postcss": "^8.5.15",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
-    "vite": "^5.2.11"
+    "vite": "^5.2.11",
+    "vitest": "^2.1.9"
   }
 }
