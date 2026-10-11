@@ -4,8 +4,10 @@ import { useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from './hooks/useAuth'
 import { trackPageview } from './lib/posthog'
-import { Toaster } from '@/components/ui/sonner'
+import { ToastProvider } from './context/ToastContext'
+import ToastContainer from './components/ToastContainer'
 import ConsentBanner from './components/ConsentBanner'
+
 import { documentPaths } from './data/documents'
 import AccountPage from './pages/AccountPage'
 import AuthPage from './pages/AuthPage'
@@ -53,7 +55,7 @@ function AnalyticsPageviews() {
 
 function RootLayout() {
   return (
-    <>
+    <ToastProvider>
       {/* Default head; per-route <Seo> overrides title/description where present. */}
       <Head>
         <title>Birr AI</title>
@@ -64,11 +66,12 @@ function RootLayout() {
       </Head>
       <AnalyticsPageviews />
       <Outlet />
-      <Toaster position="bottom-right" />
+      <ToastContainer />
       <ConsentBanner />
-    </>
+    </ToastProvider>
   )
 }
+
 
 // Route table consumed by vite-react-ssg (see main.jsx). Public routes ('/',
 // '/documents', '/documents/:documentId') are prerendered to static HTML for

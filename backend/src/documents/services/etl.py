@@ -8,7 +8,10 @@ import time
 from pathlib import Path
 
 import requests
-from alerts.services.events import record_new_document_event
+from alerts.services.events import (
+    detect_and_record_amendments,
+    record_new_document_event,
+)
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
@@ -36,9 +39,10 @@ logger = logging.getLogger(__name__)
 
 
 def _record_alert_event(document: Document) -> None:
-    """Best-effort alert event capture (#77): must never fail or slow harvest."""
+    """Best-effort alert event capture (#77, #188): must never fail or slow harvest."""
     try:
         record_new_document_event(document)
+        detect_and_record_amendments(document)
     except Exception:
         logger.exception("Alert event capture failed for document %s", document.pk)
 
@@ -126,7 +130,9 @@ def harvest_source(connector: Connector) -> HarvestSummary:
         if item.doc_kind == Document.DocKind.HTML_PAGE:
             # HTML pages are hash-checked on every run (D3): they change in
             # place, so the PDF "already extracted" skip must not apply.
-            pending_html.append(PendingItem(document=document, item=item))
+            pending_html.append(
+                PendingItem(document=document, item=item, is_new=created)
+            )
             continue
 
         # extracted_markdown semantics: NULL = never extracted, "" = extraction
@@ -139,11 +145,15 @@ def harvest_source(connector: Connector) -> HarvestSummary:
 
         pending.append(PendingItem(document=document, item=item))
 
-    for item in pending_html:
-        document = item.document
+    for pending_entry in pending_html:
+        document = pending_entry.document
         status, error = harvest_html_page(document, session=http)
         if status == "updated":
             summary.extracted += 1
+            # D3 (v2-decisions.md:40): a hash change triggers re-indexing only.
+            # UPDATED_IN_SOURCE alert events are NOT created here; the event type
+            # is reserved for explicit product-triggered updates confirmed in a
+            # future decision record.
             # The filter ran inside harvest_html_page; re-read the flag it
             # persisted so all-Amharic pages surface in the harvest output.
             document.refresh_from_db(fields=["english_extracted"])

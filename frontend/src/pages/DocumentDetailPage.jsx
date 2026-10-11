@@ -4,7 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import {
   ArrowUpRight, Copy, Download, Heart, Loader2,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/hooks/useToast'
+
 import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
 import Guilloche from '../components/brand/Guilloche'

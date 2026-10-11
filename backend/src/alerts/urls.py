@@ -1,6 +1,15 @@
 from django.urls import path
 
-from .views import SubscriptionDeleteView, SubscriptionListCreateView, UnsubscribeView
+from .views import (
+    InboxListView,
+    InboxMarkAllReadView,
+    InboxMarkReadView,
+    SubscriptionDeleteView,
+    SubscriptionListCreateView,
+    UnsubscribeView,
+    WatchlistDeleteView,
+    WatchlistListCreateView,
+)
 
 urlpatterns = [
     path(
@@ -17,5 +26,30 @@ urlpatterns = [
         "unsubscribe/<str:token>/",
         UnsubscribeView.as_view(),
         name="alert-unsubscribe",
+    ),
+    path(
+        "watchlist/",
+        WatchlistListCreateView.as_view(),
+        name="alert-watchlist",
+    ),
+    path(
+        "watchlist/<int:pk>/",
+        WatchlistDeleteView.as_view(),
+        name="alert-watchlist-delete",
+    ),
+    path(
+        "inbox/",
+        InboxListView.as_view(),
+        name="alert-inbox",
+    ),
+    path(
+        "inbox/<int:pk>/read/",
+        InboxMarkReadView.as_view(),
+        name="alert-inbox-mark-read",
+    ),
+    path(
+        "inbox/mark-all-read/",
+        InboxMarkAllReadView.as_view(),
+        name="alert-inbox-mark-all-read",
     ),
 ]

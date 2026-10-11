@@ -17,6 +17,7 @@ import requests
 import trafilatura
 from documents.connectors.base import DEFAULT_TIMEOUT_SECONDS
 from documents.models import Document
+from documents.services.html_to_markdown import html_to_markdown
 from documents.services.language_filter import filter_english_blocks
 
 logger = logging.getLogger(__name__)
@@ -42,13 +43,33 @@ def fetch_page_html(
 
 def extract_markdown(html: str) -> str | None:
     """Convert page HTML to clean markdown, or None when no real content."""
+    clean_html = None
     try:
-        markdown_text = trafilatura.extract(
-            html, output_format="markdown", include_links=False
+        clean_html = trafilatura.extract(
+            html,
+            output_format="xml",
+            include_links=True,
+            include_formatting=True,
+            include_tables=True,
         )
     except Exception:
-        logger.warning("trafilatura extraction failed", exc_info=True)
+        clean_html = None
+
+    # If Trafilatura extracted nothing the page is boilerplate-only (nav shell,
+    # cookie wall). Per D3 (v2-decisions.md:33-40) we reject it outright — the
+    # raw-HTML fallback that was here previously would index navigation menus
+    # and cookie banners, poisoning retrieval.
+    if not clean_html:
         return None
+
+    markdown_text = None
+    try:
+        markdown_text = html_to_markdown(clean_html)
+    except Exception:
+        logger.warning(
+            "html_to_markdown conversion on cleaned XML failed", exc_info=True
+        )
+
     if not markdown_text:
         return None
     markdown_text = markdown_text.strip()
@@ -99,8 +120,29 @@ def harvest_html_page(
 
     from documents.services.etl import persist_extracted_markdown
 
+    # Capture embedded flag before we reset it — True means this is a genuine
+    # re-index of previously-indexed content (watchers should be notified).
+    was_embedded = bool(document.embedded)
+
     persist_extracted_markdown(document, markdown_text)
     Document.objects.filter(pk=document.pk).update(
         content_hash=new_hash, embedded=False
     )
+
+    # Wire watchlist update alerts (#188): fire UPDATED_IN_SOURCE only for
+    # documents that were already embedded (genuine content changes visible to
+    # users). Newly-registered pages already fire NEW_IN_SOURCE via
+    # _record_alert_event in etl.py; we must not double-fire for them.
+    # D3 (v2-decisions.md:40) bans hash-change *email* alerts; in-app watchlist
+    # deliveries for UPDATED_IN_SOURCE are the approved alternative.
+    if was_embedded:
+        try:
+            from alerts.services.events import record_document_update_event
+
+            record_document_update_event(document, content_hash=new_hash)
+        except Exception:
+            logger.warning(
+                "Update alert event failed for %s", document.source_url, exc_info=True
+            )
+
     return "updated", None

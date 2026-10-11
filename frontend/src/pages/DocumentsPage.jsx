@@ -4,7 +4,8 @@ import {
   Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Heart, RotateCcw, Search,
   SlidersHorizontal, X,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/hooks/useToast'
+
 import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
 import BrandMark from '../components/brand/BrandMark'

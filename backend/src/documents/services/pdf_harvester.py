@@ -44,6 +44,7 @@ class HarvestSummary:
 class PendingItem:
     document: Document
     item: DiscoveredItem
+    is_new: bool = False
 
 
 def format_bytes(size: int | None) -> str:

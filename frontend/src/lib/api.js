@@ -269,5 +269,21 @@ export const api = {
       body: JSON.stringify({ source }),
     }),
     unsubscribe: (id) => request(`/api/alerts/subscriptions/${id}/`, { method: 'DELETE' }),
+    // Watchlist (#188)
+    watchlist: () => request('/api/alerts/watchlist/'),
+    watch: (documentId) => request('/api/alerts/watchlist/', {
+      method: 'POST',
+      body: JSON.stringify({ document_id: documentId }),
+    }),
+    unwatch: (id) => request(`/api/alerts/watchlist/${id}/`, { method: 'DELETE' }),
+    // In-App Inbox (#188)
+    inbox: (params = {}) => request(withQuery('/api/alerts/inbox/', params)),
+    markRead: (id, unread = false) => request(`/api/alerts/inbox/${id}/read/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ unread }),
+    }),
+    markAllRead: () => request('/api/alerts/inbox/mark-all-read/', {
+      method: 'POST',
+    }),
   },
 }
