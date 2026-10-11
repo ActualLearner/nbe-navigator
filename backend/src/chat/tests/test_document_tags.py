@@ -7,11 +7,10 @@ at 20. No marker may ever reach the user.
 """
 
 from chat.services.rag_chain import RagChatBot, extract_document_tags
+from core.document import Chunk as LCDocument
+from core.llm import FakeLLMClient
 from django.test import TestCase, TransactionTestCase
 from documents.tests.factories import create_document, seed_sources
-from langchain_core.documents import Document as LCDocument
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
 
 from .helpers import drain as _drain
 
@@ -34,6 +33,11 @@ class ExtractDocumentTagsTests(TestCase):
     def test_drops_unknown_ids(self):
         clean, ids = extract_document_tags("x\n<<documents:1,999>>", {1})
         self.assertEqual(ids, (1,))
+        self.assertNotIn("<<documents:", clean)
+
+    def test_skips_malformed_non_integer_ids(self):
+        clean, ids = extract_document_tags("x\n<<documents:1,abc,2,?!>>", {1, 2})
+        self.assertEqual(ids, (1, 2))
         self.assertNotIn("<<documents:", clean)
 
     def test_caps_at_twenty_ids(self):
@@ -74,9 +78,7 @@ class TagPipelineIntegrationTests(TransactionTestCase):
             upload_year=last_year,
             upload_month=last_month,
         )
-        llm = GenericFakeChatModel(
-            messages=iter([AIMessage(content=reply_template.format(doc_id=doc.id))])
-        )
+        llm = FakeLLMClient(responses=[reply_template.format(doc_id=doc.id)])
         adapter_docs = [self._make_doc("https://nbe.gov.et/files/tagged.pdf")]
         from .test_orchestrator import FakeVectorAdapter
 

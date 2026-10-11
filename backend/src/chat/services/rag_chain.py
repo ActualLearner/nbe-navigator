@@ -16,17 +16,18 @@ The structured facts and the retrieved chunks are both placed in the prompt;
 sources are collected from whichever retrievers actually contributed.
 """
 
+from __future__ import annotations
+
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
+from typing import Any
 
 import sentry_sdk
 from asgiref.sync import sync_to_async
+from core.llm import GroqClient
+from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
-from langchain_core.messages import BaseMessage
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_groq import ChatGroq
 
 from .question_signals import QueryPlan, build_plan
 from .structured_retrieval import StructuredContext, build_structured_context
@@ -37,7 +38,7 @@ RETRIEVAL_K = 5
 # D21: the answer LLM may place this marker on its own line where a
 # document-list UI belongs; it is stripped before display/persistence and the
 # parsed ids ride the done event (additive SSE field).
-_DOCUMENT_TAG_RE = re.compile(r"<<documents:\s*([0-9,\s]*)>>")
+_DOCUMENT_TAG_RE = re.compile(r"<<documents:\s*([^>]*)>>")
 MAX_DOCUMENT_TAG_IDS = 20
 
 
@@ -57,7 +58,10 @@ def extract_document_tags(
             part = part.strip()
             if not part:
                 continue
-            doc_id = int(part)
+            try:
+                doc_id = int(part)
+            except ValueError:
+                continue
             if doc_id in valid_ids and doc_id not in seen:
                 if len(ids) >= MAX_DOCUMENT_TAG_IDS:
                     break
@@ -145,7 +149,7 @@ _SCOPED_DOCUMENT_NOTE = (
 class RagChatBot:
     """Async chat orchestrator. Always instantiate via ``await RagChatBot.create()``."""
 
-    def __init__(self, vector_store: VectorAdapter, llm: ChatGroq):
+    def __init__(self, vector_store: VectorAdapter, llm: Any):
         self.vector_store = vector_store
         self.llm = llm
 
@@ -161,9 +165,7 @@ class RagChatBot:
         vector_store = await get_vector_store()
         if model_name is None:
             model_name = settings.GROQ_MODEL
-        # Cap completion tokens (Groq free-tier TPM counts input + output)
-        # and keep the reasoning model from burning budget before answering.
-        llm = ChatGroq(
+        llm = GroqClient(
             model=model_name,
             temperature=(
                 settings.ANSWER_TEMPERATURE if temperature is None else temperature
@@ -181,15 +183,29 @@ class RagChatBot:
         """Rewrite a follow-up into a standalone question using chat history."""
         if not history:
             return question
-        prompt = ChatPromptTemplate.from_messages(
+        prompt = PromptTemplate.from_messages(
             [
                 ("system", _REPHRASE_SYSTEM),
                 MessagesPlaceholder("chat_history"),
                 ("human", "{input}"),
             ]
         )
-        chain = prompt | self.llm | StrOutputParser()
-        return await chain.ainvoke({"input": question, "chat_history": history})
+        messages = prompt.format_messages(input=question, chat_history=history)
+        if hasattr(self.llm, "ainvoke"):
+            res = await self.llm.ainvoke(messages)
+        elif hasattr(self.llm, "invoke"):
+            res = await sync_to_async(self.llm.invoke)(messages)
+        elif hasattr(self.llm, "astream"):
+            parts = []
+            async for token in self.llm.astream(messages):
+                parts.append(token)
+            res = "".join(parts)
+        else:
+            res = str(self.llm)
+
+        if hasattr(res, "content"):
+            return res.content.strip()
+        return str(res).strip()
 
     async def _retrieve(
         self,
@@ -198,17 +214,6 @@ class RagChatBot:
         group_by_document: bool = False,
         source_urls: list[str] | None = None,
     ) -> list:
-        """Fetch relevant chunks through the adapter's scoped search.
-
-        Scoping happens *inside* the search call: when ``source_urls`` is
-        given (documents pinned by explicit selection or resolved by
-        structured retrieval), only chunks from those documents come back —
-        an empty scoped result stays empty.
-
-        group_by_document: keep at most one chunk per source document, so a
-            "list documents about X" answer spans documents instead of
-            repeating several chunks of the same one.
-        """
         docs = await self.vector_store.asearch(
             query, k=RETRIEVAL_K, source_urls=source_urls
         )
@@ -232,7 +237,7 @@ class RagChatBot:
         for d in docs:
             url = cls._doc_source_url(d)
             if url is None:
-                out.append(d)  # keep chunks we can't attribute to a document
+                out.append(d)
                 continue
             if url in seen:
                 continue
@@ -301,30 +306,6 @@ class RagChatBot:
         explicit_document_ids: tuple[int, ...] = (),
         fallback_document_ids: tuple[int, ...] = (),
     ) -> tuple[QueryPlan, StructuredContext | None, list, str | None]:
-        """Run the deterministic retrievers the question's signals imply.
-
-        These compose: structured metadata and semantic chunks can both be
-        gathered for one question. Semantic retrieval is skipped only when the
-        question is purely structural (e.g. a bare count), to avoid pulling
-        irrelevant excerpts and wasting an embedding call.
-
-        ``explicit_document_ids`` carries the documents the user selected
-        (issue #41/#46). When present, structured retrieval resolves exactly
-        those documents and semantic retrieval is restricted to their
-        ``source_url``s, so "summarize this document" answers from the pinned
-        document instead of whatever the embedding search happens to surface.
-
-        ``fallback_document_ids`` carries the documents the conversation
-        already pinned (the prior turn's answer, #53). They are bound only
-        when the user pinned none and the plan says the question is
-        conversation-scoped, so "what does it say about X" resolves to the
-        same document while corpus-wide questions stay corpus-wide.
-
-        The plan is built here exactly once — with the explicit ids folded in —
-        and returned so callers never recompute it with divergent inputs.
-        """
-        # Category recognition now reads Source rows (#95), so the plan
-        # build is a DB-touching sync call and must leave the event loop.
         plan = await sync_to_async(build_plan)(
             question, explicit_document_ids=explicit_document_ids
         )
@@ -412,13 +393,13 @@ class RagChatBot:
 
     def _qa_prompt(
         self, is_new_session: bool, *, is_document_scoped: bool = False
-    ) -> ChatPromptTemplate:
+    ) -> PromptTemplate:
         system = (
             (_SCOPED_DOCUMENT_NOTE if is_document_scoped else "")
             + _BASE_SYSTEM
             + (_TITLE_INSTRUCTION if is_new_session else "")
         )
-        return ChatPromptTemplate.from_messages(
+        return PromptTemplate.from_messages(
             [
                 ("system", system),
                 MessagesPlaceholder("chat_history"),
@@ -431,8 +412,6 @@ class RagChatBot:
     ) -> list[str]:
         urls: list[str] = []
         seen: set[str] = set()
-        # Structured matches first — they are the precise answer to navigation
-        # questions; chunk sources follow for content grounding.
         for url in (structured.source_urls() if structured else []) + (
             self._collect_source_urls(docs)
         ):
@@ -491,6 +470,25 @@ class RagChatBot:
             ),
         }
 
+    async def _stream_llm(
+        self, formatted_messages: list[dict[str, str]]
+    ) -> AsyncIterator[str]:
+        """Stream tokens from either GroqClient, FakeLLMClient, or generic mocks."""
+        if hasattr(self.llm, "astream"):
+            async for token in self.llm.astream(formatted_messages):
+                yield token
+        elif hasattr(self.llm, "ainvoke"):
+            res = await self.llm.ainvoke(formatted_messages)
+            yield res.content if hasattr(res, "content") else str(res)
+        elif hasattr(self.llm, "invoke"):
+            res = await sync_to_async(self.llm.invoke)(formatted_messages)
+            yield res.content if hasattr(res, "content") else str(res)
+        elif hasattr(self.llm, "stream"):
+            for chunk in self.llm.stream(formatted_messages):
+                yield chunk.content if hasattr(chunk, "content") else str(chunk)
+        else:
+            yield str(self.llm)
+
     # ── Public API ────────────────────────────────────────────────────────────
 
     async def stream_answer(
@@ -500,16 +498,6 @@ class RagChatBot:
         explicit_document_ids: tuple[int, ...] = (),
         fallback_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, object]]:
-        """The one answer pipeline.
-
-        Yields ``{"token": ...}`` events while the LLM streams prose, then a
-        terminal ``{"done": True, "result": AnswerResult, ...}`` event. The
-        SSE view consumes the typed ``AnswerResult``.
-
-        ``fallback_document_ids`` is the conversation's previously pinned
-        document set (#53); ``_gather_context`` binds it only for
-        conversation-scoped questions that carry no explicit ids.
-        """
         is_new_session = len(history) == 0
         transaction = sentry_sdk.start_transaction(name="chat.answer", op="chat.answer")
         try:
@@ -519,8 +507,6 @@ class RagChatBot:
 
             done_event: dict[str, object]
             if not plan.topic_text and structured:
-                # Structural-only questions don't need the LLM: the deterministic
-                # facts block is the answer, rendered without its prompt header.
                 result = AnswerResult(
                     answer=structured.as_answer_block(),
                     source_urls=self._merge_sources(structured, docs),
@@ -541,13 +527,9 @@ class RagChatBot:
                 yield done_event
                 return
 
-            chain = (
-                self._qa_prompt(
-                    is_new_session,
-                    is_document_scoped=bool(plan.explicit_document_ids),
-                )
-                | self.llm
-                | StrOutputParser()
+            prompt = self._qa_prompt(
+                is_new_session,
+                is_document_scoped=bool(plan.explicit_document_ids),
             )
             inputs = self._chain_inputs(
                 question,
@@ -557,10 +539,11 @@ class RagChatBot:
                 plan=plan,
                 comparison_warning=comparison_warning,
             )
+            formatted_messages = prompt.format_messages(**inputs)
 
             answer_parts: list[str] = []
             with sentry_sdk.start_span(name="llm.generation", op="llm.generation"):
-                async for token in chain.astream(inputs):
+                async for token in self._stream_llm(formatted_messages):
                     if not token:
                         continue
                     answer_parts.append(token)
@@ -590,6 +573,4 @@ class RagChatBot:
             }
             yield done_event
         finally:
-            # Every exit path (structural return, stream end, consumer abort
-            # via aclose) must close the transaction.
             transaction.finish()

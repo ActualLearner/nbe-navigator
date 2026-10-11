@@ -10,9 +10,9 @@ from unittest.mock import patch
 from chat.services import llm_router
 from chat.services.llm_router import RouterError, llm_build_plan
 from chat.services.question_signals import build_plan
+from core.prompts import AIMessage
 from django.test import TestCase, override_settings
 from documents.tests import factories
-from langchain_core.messages import AIMessage
 
 from .helpers import TODAY as _TODAY
 
@@ -287,3 +287,32 @@ class RouterPromptContractTests(TestCase):
         prompt = holder.get("prompt", "")
         self.assertIn(str(date.today().year), prompt)
         self.assertIn("Directives", prompt)
+
+
+class GroqClientContractTests(TestCase):
+    """Verify that _get_client produces a client with synchronous invoke
+    matching the router seam.
+    """
+
+    def test_get_client_provides_invoke_method(self):
+        client = llm_router._get_client()
+        self.assertTrue(hasattr(client, "invoke"))
+        self.assertTrue(callable(client.invoke))
+        self.assertTrue(hasattr(client, "ainvoke"))
+        self.assertTrue(callable(client.ainvoke))
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_groq_client_invoke_produces_plan_in_router(self):
+        from unittest.mock import MagicMock
+
+        factories.seed_sources()
+        valid_json = _payload(intents=["count"])
+        mock_groq = MagicMock()
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock(message=MagicMock(content=valid_json))]
+        mock_groq.chat.completions.create.return_value = mock_response
+
+        with patch("groq.Groq", return_value=mock_groq), patch("groq.AsyncGroq"):
+            plan = llm_build_plan("How many documents?")
+            self.assertEqual(plan.intent, "count")
+            self.assertTrue(plan.wants_count)

@@ -3,11 +3,10 @@
 from datetime import date
 
 from chat.services.rag_chain import RagChatBot
+from core.document import Chunk as LCDocument
+from core.llm import FakeLLMClient
 from django.test import TestCase, TransactionTestCase
 from documents.tests.factories import create_document
-from langchain_core.documents import Document as LCDocument
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
 
 from .helpers import drain as _drain
 
@@ -50,7 +49,7 @@ class OrchestratorWiringTests(TransactionTestCase):
     """
 
     def _bot(self, reply: str) -> tuple[RagChatBot, FakeVectorAdapter]:
-        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        llm = FakeLLMClient(responses=[reply])
         adapter = FakeVectorAdapter()
         return RagChatBot(adapter, llm), adapter
 
@@ -102,7 +101,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
 
     def _bot_with_docs(self, reply: str, fake_docs: list) -> RagChatBot:
         """Build a RagChatBot whose scoped search returns *fake_docs*."""
-        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        llm = FakeLLMClient(responses=[reply])
         return RagChatBot(FakeVectorAdapter(fake_docs), llm)
 
     @staticmethod
@@ -303,7 +302,7 @@ class ExplicitDocumentIdsForwardingTests(TransactionTestCase):
     This keeps issue #41 (scoped retrieval) honest."""
 
     def _bot(self, reply: str) -> RagChatBot:
-        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        llm = FakeLLMClient(responses=[reply])
         return RagChatBot(FakeVectorAdapter(), llm)
 
     def test_stream_answer_forwards_explicit_document_ids(self):
@@ -352,7 +351,7 @@ class ConversationalReferentTests(TransactionTestCase):
     when the client sends no explicit ids (#53)."""
 
     def _bot_with_docs(self, reply: str, fake_docs: list) -> RagChatBot:
-        llm = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        llm = FakeLLMClient(responses=[reply])
         return RagChatBot(FakeVectorAdapter(fake_docs), llm)
 
     @staticmethod

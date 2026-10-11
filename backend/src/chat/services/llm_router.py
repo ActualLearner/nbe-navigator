@@ -101,9 +101,9 @@ class RouterError(Exception):
 
 def _get_client():
     """Build the Groq client. Module-level seam so tests can patch it."""
-    from langchain_groq import ChatGroq
+    from core.llm import GroqClient
 
-    return ChatGroq(
+    return GroqClient(
         model=settings.GROQ_MODEL,
         temperature=0,
         max_tokens=ROUTER_MAX_TOKENS,
@@ -143,7 +143,11 @@ def llm_build_plan(
     except Exception as exc:
         raise RouterError(f"router call failed: {exc}") from exc
 
-    content = getattr(response, "content", "")
+    content = (
+        response
+        if isinstance(response, str)
+        else getattr(response, "content", str(response))
+    )
     if isinstance(content, list):  # some providers return content blocks
         content = "".join(
             part.get("text", "") if isinstance(part, dict) else str(part)

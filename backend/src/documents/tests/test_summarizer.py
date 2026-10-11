@@ -119,12 +119,21 @@ class PayloadShrinkTests(SimpleTestCase):
         import asyncio
 
         from documents.services import summarizer
-        from langchain_core.runnables import RunnableLambda
 
         long_markdown = "# Report\n\n" + ("Numbers 12345 67890.\n\n" * 3000)
-        with patch.object(
-            summarizer, "ChatGroq", lambda **kw: RunnableLambda(invoke_fn)
-        ):
+
+        class MockChain:
+            def __init__(self, fn):
+                self.fn = fn
+
+            def invoke(self, messages):
+                class PromptVal:
+                    def to_string(self):
+                        return str(messages)
+
+                return self.fn(PromptVal())
+
+        with patch.object(summarizer, "ChatGroq", lambda **kw: MockChain(invoke_fn)):
             return asyncio.run(summarizer.generate_summary(long_markdown))
 
     def test_shrinks_input_on_413_and_succeeds(self):

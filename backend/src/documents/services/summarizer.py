@@ -11,9 +11,10 @@ import asyncio
 import logging
 import re
 
+from core.llm import GroqClient
+from core.prompts import PromptTemplate
+from django.conf import settings
 from documents.services.token_utils import estimate_tokens
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_groq import ChatGroq
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +24,6 @@ CONTENT_THRESHOLD = 200
 # their summary; new runs never write it (see generate_summary).
 MAX_RETRIES = 2
 
-# The system prompt asks for "a short 1-2 sentence summary of the document";
-# the model sometimes echoes that instruction as a prefix ("Here is a 2-sentence
-# summary of the document: ..."). Strip it deterministically rather than
-# trusting prompt wording alone.
 _LEAKED_PREFIX_RE = re.compile(
     r"^here is (?:an? )?\d+(?:\s*[-–]\s*\d+)?\s*-?\s*"  # noqa: E501 — keep pattern whole
     r"sentence summary of the document:\s*",
@@ -40,16 +37,8 @@ def _strip_leaked_prefix(summary: str) -> str:
 
 RETRY_BACKOFF_BASE = 1.0  # seconds
 
-# Groq's free-tier per-minute token limit for llama-3.3-70b-versatile is far
-# below the model context window, so a 148-page proclamation (~70k tokens)
-# can never be sent whole — it exhausted all retries every night. For a 1–2
-# sentence summary, head+tail beats map-reduce: NBE documents carry the
-# title/purpose on the cover and the effective date/signature at the end,
-# and it stays a single LLM call.
 MAX_INPUT_TOKENS = 4000
 MIN_INPUT_TOKENS = 1000
-# Summary-generation knobs: shaped for Groq free-tier TPM (input + completion
-# must stay under 8,000 together) — see the input-shrinking constants above.
 SUMMARY_TEMPERATURE = 0.3
 SUMMARY_MAX_TOKENS = 1024
 HEAD_RATIO = 0.75
@@ -64,6 +53,19 @@ def fit_to_token_budget(markdown: str, max_tokens: int = MAX_INPUT_TOKENS) -> st
     head_chars = int(budget_chars * HEAD_RATIO)
     tail_chars = budget_chars - head_chars
     return markdown[:head_chars] + ELISION_MARKER + markdown[-tail_chars:]
+
+
+def _get_summarizer_client():
+    return GroqClient(
+        model=settings.GROQ_MODEL,
+        temperature=SUMMARY_TEMPERATURE,
+        max_tokens=SUMMARY_MAX_TOKENS,
+        reasoning_effort="low",
+    )
+
+
+# Backward-compatibility alias for tests that patch ChatGroq on this module
+ChatGroq = _get_summarizer_client
 
 
 async def generate_summary(markdown: str) -> str | None:
@@ -84,8 +86,7 @@ async def generate_summary(markdown: str) -> str | None:
 
     markdown = fit_to_token_budget(markdown)
 
-    # Build the prompt
-    prompt = ChatPromptTemplate.from_messages(
+    prompt_template = PromptTemplate.from_messages(
         [
             (
                 "system",
@@ -99,29 +100,19 @@ async def generate_summary(markdown: str) -> str | None:
         ]
     )
 
-    from django.conf import settings
+    client = ChatGroq() if callable(ChatGroq) else ChatGroq
 
-    # Cap completion tokens: reasoning models burn their default budget
-    # before writing anything, and Groq free-tier TPM counts the whole
-    # request (input + completion) — must stay under 8,000 together.
-    llm = ChatGroq(
-        model=settings.GROQ_MODEL,
-        temperature=SUMMARY_TEMPERATURE,
-        max_tokens=SUMMARY_MAX_TOKENS,
-        # gpt-oss reasons before answering; unbounded reasoning burns the
-        # completion budget on nothing.
-        reasoning_effort="low",
-    )
-    chain = prompt | llm
-
-    # Retry loop with exponential backoff. A 413 (payload over the free
-    # tier's token ceiling) halves the input instead of consuming an
-    # attempt — the estimate can undershoot real tokenization on
-    # number-heavy financial text.
     budget = MAX_INPUT_TOKENS
     for attempt in range(MAX_RETRIES):
         try:
-            result = await asyncio.to_thread(chain.invoke, {"text": markdown})
+            formatted_messages = prompt_template.format_messages(text=markdown)
+            if hasattr(client, "ainvoke"):
+                result = await client.ainvoke(formatted_messages)
+            elif hasattr(client, "invoke"):
+                result = await asyncio.to_thread(client.invoke, formatted_messages)
+            else:
+                result = str(client)
+
             summary = (
                 result.content.strip()
                 if hasattr(result, "content")
