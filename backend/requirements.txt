@@ -18,7 +18,7 @@ pgvector>=0.3
 
 # Google / Groq APIs
 google-genai>=1.0
-groq>=0.4
+groq>=1.7.0
 
 # PDF extraction
 pymupdf4llm>=1.25.0.0
