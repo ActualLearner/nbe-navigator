@@ -135,13 +135,22 @@ The embedder is implemented with async provider APIs internally, but the
 orchestration layer remains synchronous by wrapping each document with
 `asyncio.run`.
 
+Manual and scheduled calls share a nonblocking lock around the entire embed
+stage. PostgreSQL uses a dedicated session advisory lock (D38/D39); local
+SQLite uses an OS file lock. An overlapping pass logs that it was skipped and
+returns zero processed documents. The lock is released after success, quota
+exhaustion, or failure, so the next scheduled run can retry safely without two
+passes interleaving a document's delete-and-replace vector writes.
+
 ## Stage 3: Summarize
 
-`documents.services.etl.summarize_embedded_documents` queries embedded
-documents with no summary:
+`documents.services.etl.summarize_pending_documents` queries extracted
+documents with no summary, independently of embedding status:
 
 ```python
-Document.objects.filter(embedded=True, summary__isnull=True)
+Document.objects.filter(summary__isnull=True)
+    .exclude(extracted_markdown__isnull=True)
+    .exclude(extracted_markdown="")
 ```
 
 For each document with extracted Markdown:

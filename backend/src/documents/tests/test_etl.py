@@ -3,7 +3,7 @@ from tempfile import NamedTemporaryFile
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from documents.connectors.base import DiscoveredItem
 from documents.connectors.nbe import NbePdfConnector
 from documents.services import etl
@@ -264,6 +264,87 @@ class HtmlPageHarvestTests(TestCase):
         self.assertIn("boom", summary.errors[0])
         # Registration still happened; extraction retries next run.
         self.assertEqual(nbe.documents.count(), 1)
+
+
+class EmbedPendingConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        # The migration tests deliberately leave historical schemas behind.
+        # These cross-thread tests use live models and committed rows.
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        targets = executor.loader.graph.leaf_nodes()
+        # Re-run source seeding as well: TransactionTestCase flushes those
+        # rows and later vocabulary migrations require them to exist.
+        executor.migrate([("documents", "0004_document_publication_date")])
+        MigrationExecutor(connection).migrate(targets)
+
+    @patch("documents.services.etl.embed_document")
+    def test_overlapping_embed_pass_does_not_duplicate_work(self, mock_embed):
+        document = create_document(extracted_markdown="# content", embedded=False)
+        overlapping_results = []
+
+        class AppendOnlyAdapter:
+            # Real embed_document runs its delete/append upsert against this
+            # isolated store, including the race window before first insert.
+            def __init__(self):
+                self.chunks = []
+
+            async def adelete_by_source_url(self, source_url):
+                self.chunks = []
+
+            async def aadd_documents(self, chunks):
+                import asyncio
+
+                from django.db import connections
+
+                def overlapping_pass():
+                    try:
+                        return etl.embed_pending_documents()
+                    finally:
+                        connections.close_all()
+
+                if not overlapping_results:
+                    overlapping_results.append("in progress")
+                    result = await asyncio.to_thread(overlapping_pass)
+                    overlapping_results.append(result)
+                self.chunks.extend(chunks)
+
+        from documents.services.embedder import embed_document
+
+        adapter = AppendOnlyAdapter()
+
+        async def _fake_embed(doc, markdown_text):
+            from asgiref.sync import sync_to_async
+            from django.db import connections
+
+            try:
+                return await embed_document(doc, markdown_text, adapter=adapter)
+            finally:
+                await sync_to_async(connections.close_all)()
+
+        mock_embed.side_effect = _fake_embed
+
+        self.assertEqual(etl.embed_pending_documents(), (1, 0))
+        self.assertEqual(overlapping_results, ["in progress", (0, 0)])
+        self.assertEqual(mock_embed.call_count, 1)
+        self.assertEqual(len(adapter.chunks), 1)
+        document.refresh_from_db()
+        self.assertTrue(document.embedded)
+
+    @patch("documents.services.etl.embed_document")
+    def test_failed_embed_pass_releases_lock_for_retry(self, mock_embed):
+        create_document(extracted_markdown="# content", embedded=False)
+        mock_embed.side_effect = RuntimeError("provider unavailable")
+
+        self.assertEqual(etl.embed_pending_documents(), (0, 1))
+
+        async def _fake_embed(doc, markdown_text):
+            return 1
+
+        mock_embed.side_effect = _fake_embed
+        self.assertEqual(etl.embed_pending_documents(), (1, 0))
 
 
 class EmbedPendingDocumentsTests(TestCase):
