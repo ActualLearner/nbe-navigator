@@ -1,24 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
-  ArrowUp,
-  ArrowUpRight,
   BookOpen,
-  Check,
-  Download,
   Languages,
   Library,
-  Lock,
   MessageCircle,
-  Paperclip,
-  Pin,
-  Plus,
   RefreshCw,
   Scale,
 } from 'lucide-react'
 import AppTopbar from '../components/AppTopbar'
-import Guilloche from '../components/brand/Guilloche'
+import LandingHero from '../components/landing/LandingHero'
 import Seo from '../components/Seo'
 import Footer from '../components/Footer'
 import { useAuth } from '../hooks/useAuth'
@@ -32,12 +24,6 @@ const LANDING_CSS = `
 @keyframes birr-marquee { to { transform: translateX(-100%); } }
 .landing-marquee-track { animation: birr-marquee 55s linear infinite; }
 .landing-marquee:hover .landing-marquee-track { animation-play-state: paused; }
-@keyframes birr-think { 40% { transform: translateY(-4px); opacity: .5; } }
-.landing-think i { animation: birr-think 1.2s ease-in-out infinite; }
-.landing-think i:nth-child(2) { animation-delay: .15s; }
-.landing-think i:nth-child(3) { animation-delay: .3s; }
-@keyframes birr-fade { from { opacity: 0; transform: translateY(6px); } }
-.landing-fade { animation: birr-fade .5s ease both; }
 @keyframes birr-fade-up {
   from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }
@@ -83,310 +69,6 @@ function Reveal({ className, delay = 0, children }) {
   return (
     <div ref={ref} className={className}>
       {children}
-    </div>
-  )
-}
-
-/* ---------- Autotyping demo ---------- */
-
-function CiteChip({ children }) {
-  return (
-    <span className="inline-flex cursor-default items-center gap-1 rounded-md border px-2 py-1.5 font-mono text-[11px] text-primary transition-colors hover:border-primary/50">
-      {children}
-    </span>
-  )
-}
-
-function DemoDocRow({ category, title, date }) {
-  return (
-    <div className="flex items-baseline gap-2.5 px-3 py-2 text-[13px]">
-      <span className="flex-none rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-primary">
-        {category}
-      </span>
-      <span className="min-w-0 truncate">{title}</span>
-      <span className="ml-auto flex-none font-mono text-[11px] uppercase text-muted-foreground">{date}</span>
-    </div>
-  )
-}
-
-const DEMO_QA = [
-  {
-    q: 'What are the minimum capital requirements for payment instrument issuers?',
-    pinned: 'ONPS/01/2020 · Payment Instrument Issuers',
-    sources: [
-      { title: 'Licensing of Payment Instrument Issuers', meta: 'Directive ONPS/01/2020' },
-      { title: 'Amendment Directive', meta: '2023' },
-    ],
-    answer: (
-      <>
-        <p className="text-sm leading-relaxed text-foreground/90">
-          Under <b className="font-semibold text-foreground">Directive ONPS/01/2020</b>, a payment
-          instrument issuer must maintain a minimum paid-up capital of{' '}
-          <b className="font-semibold text-foreground">Birr 50 million</b>. Licensed banks and
-          microfinance institutions instead apply for authorization, with capital assessed at the
-          institutional level.
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <CiteChip>[1] ONPS/01/2020 · Licensing of Payment Instrument Issuers</CiteChip>
-          <CiteChip>[2] Amendment Directive · 2023</CiteChip>
-        </div>
-      </>
-    ),
-  },
-  {
-    q: 'How many directives did NBE release this year?',
-    pinned: null,
-    sources: [],
-    answer: (
-      <>
-        <p className="text-sm leading-relaxed text-foreground/90">
-          NBE has released <b className="font-semibold text-foreground">14 directives</b> so far in
-          2026. The most recent:
-        </p>
-        <div className="mt-3 divide-y overflow-hidden rounded-lg border">
-          <DemoDocRow category="Directive" title="Foreign Exchange Allocation FXD/92/2026" date="Jul 2026" />
-          <DemoDocRow category="Directive" title="Reserve Requirement MFA/RR/12/2026" date="Jul 2026" />
-          <DemoDocRow category="Directive" title="Franco Valuta Imports Settlement" date="Feb 2026" />
-        </div>
-      </>
-    ),
-  },
-  {
-    q: 'Do you have the FX directive from March 2024?',
-    pinned: null,
-    sources: [{ title: 'Foreign Exchange Directive FXD/81/2024', meta: 'Amendment No. 2 · March 2024' }],
-    answer: (
-      <>
-        <p className="text-sm leading-relaxed text-foreground/90">
-          Yes — one document matches:{' '}
-          <b className="font-semibold text-foreground">
-            Foreign Exchange Directive FXD/81/2024, Amendment No. 2
-          </b>
-          , published March 2024.
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <CiteChip>
-            Open document <ArrowUpRight className="h-3 w-3" />
-          </CiteChip>
-          <CiteChip>
-            <Download className="h-3 w-3" /> Download official PDF
-          </CiteChip>
-        </div>
-      </>
-    ),
-  },
-]
-
-/*
-  Browser-framed chat that types three questions in a loop. SSG renders the
-  final state of Q1 (initial state below); the animation loop only starts after
-  mount, only while on screen, and never under prefers-reduced-motion.
-*/
-function DemoFrame() {
-  const [animating, setAnimating] = useState(false)
-  const [inView, setInView] = useState(false)
-  const [qIndex, setQIndex] = useState(0)
-  const [typed, setTyped] = useState(DEMO_QA[0].q)
-  const [phase, setPhase] = useState('answer') // typing | thinking | answer
-  const frameRef = useRef(null)
-  const nextRef = useRef(0)
-
-  useEffect(() => {
-    if (prefersReducedMotion()) return undefined
-    setAnimating(true)
-    const el = frameRef.current
-    if (!el) return undefined
-    const io = new IntersectionObserver(
-      ([entry]) => setInView(entry.isIntersecting),
-      { threshold: 0.35 }
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (!animating || !inView) return undefined
-    let cancelled = false
-    let timer
-    const wait = (ms) =>
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, ms)
-      })
-
-    async function run() {
-      let i = nextRef.current
-      while (!cancelled) {
-        const question = DEMO_QA[i].q
-        setQIndex(i)
-        setPhase('typing')
-        setTyped('')
-        for (let c = 1; c <= question.length; c += 1) {
-          await wait(28 + Math.random() * 40)
-          if (cancelled) return
-          setTyped(question.slice(0, c))
-        }
-        setPhase('thinking')
-        await wait(900)
-        if (cancelled) return
-        setPhase('answer')
-        await wait(4600)
-        if (cancelled) return
-        i = (i + 1) % DEMO_QA.length
-        nextRef.current = i
-      }
-    }
-    run()
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [animating, inView])
-
-  const qa = DEMO_QA[qIndex]
-  const statusLabel =
-    phase === 'typing' ? 'composing' : phase === 'thinking' ? 'searching corpus' : 'cited'
-
-  return (
-    <div ref={frameRef} className="mx-auto mt-12 w-full max-w-[760px] text-left">
-      <div className="border-border/60 overflow-hidden rounded-2xl border bg-card/95 shadow-[0_20px_50px_-25px_rgba(15,23,42,0.25)] backdrop-blur-sm dark:shadow-[0_20px_60px_-25px_rgba(0,0,0,0.7)]">
-        {/* Browser chrome */}
-        <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2.5 sm:px-4">
-          <span className="flex gap-1.5">
-            <i className="block size-2 rounded-full bg-border" />
-            <i className="block size-2 rounded-full bg-border" />
-            <i className="block size-2 rounded-full bg-border" />
-          </span>
-          <span className="flex items-center gap-1.5 rounded-md bg-secondary/60 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground">
-            <Lock className="size-3" aria-hidden="true" />
-            birrai.tech/chat
-          </span>
-          <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            <span
-              className={cn(
-                'inline-block size-1.5 rounded-full',
-                phase === 'answer'
-                  ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.45)]'
-                  : 'animate-pulse bg-primary'
-              )}
-            />
-            {statusLabel}
-          </span>
-        </div>
-
-        <div className="flex h-[430px]">
-          {/* Sessions rail */}
-          <aside className="hidden w-[176px] shrink-0 flex-col border-r border-border/50 bg-secondary/30 p-2 sm:flex">
-            <button
-              type="button"
-              tabIndex={-1}
-              className="flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-2 text-left text-xs text-muted-foreground"
-              aria-hidden="true"
-            >
-              <Plus className="size-3.5" aria-hidden="true" /> New session
-            </button>
-            <p className="mb-1.5 mt-4 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
-              Today
-            </p>
-            {['Payment issuer capital', 'Directive count · 2026'].map((t, i) => (
-              <span
-                key={t}
-                className={cn(
-                  'truncate rounded-md px-2.5 py-1.5 text-[11.5px]',
-                  i === qIndex % 2
-                    ? 'bg-primary/10 font-medium text-foreground'
-                    : 'text-muted-foreground'
-                )}
-              >
-                {t}
-              </span>
-            ))}
-            <p className="mb-1.5 mt-4 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
-              Earlier
-            </p>
-            <span className="truncate rounded-md px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-              FX availability check
-            </span>
-            <span className="truncate rounded-md px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-              Bulletin recap · Q1
-            </span>
-            <span className="mt-auto px-2.5 pt-3 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
-              12 sessions
-            </span>
-          </aside>
-
-          {/* Conversation column */}
-          <div className="flex min-w-0 flex-1 flex-col">
-            {/* Context bar */}
-            <div className="flex items-center gap-2 border-b border-border/50 px-3.5 py-2 sm:px-4">
-              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-primary/25 bg-primary/10 px-2 py-1 text-[10.5px] font-medium text-primary">
-                <Pin className="size-3 shrink-0" aria-hidden="true" />
-                <span className="truncate">{qa.pinned || 'Whole corpus'}</span>
-              </span>
-              <span className="ml-auto hidden flex-none font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70 sm:inline">
-                Birr AI · NBE corpus
-              </span>
-            </div>
-
-            {/* Messages */}
-            <div className="min-h-0 flex-1 space-y-4 overflow-hidden px-3.5 py-4 sm:px-4" aria-live="off">
-              <div className="mb-2 flex justify-end">
-                <div className="min-h-[38px] max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm text-primary-foreground">
-                  <span className={cn(phase === 'typing' && 'type-caret')}>{typed}</span>
-                </div>
-              </div>
-
-              {phase === 'thinking' && (
-                <div className="landing-think inline-flex gap-1 py-1" aria-hidden="true">
-                  <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                  <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                  <i className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                </div>
-              )}
-
-              {phase === 'answer' && (
-                <div className="landing-fade">
-                  <div className="rounded-2xl rounded-bl-sm border bg-background px-3.5 py-3">
-                    {qa.answer}
-                    {qa.sources.length > 0 && (
-                      <div className="mt-3 border-t pt-2.5">
-                        <p className="mb-1.5 font-mono text-[9.5px] uppercase tracking-wider text-muted-foreground/70">
-                          Sources
-                        </p>
-                        {qa.sources.map(({ title, meta }) => (
-                          <div key={title} className="flex items-center gap-2 py-1 text-[12px]">
-                            <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                            <span className="min-w-0 truncate">{title}</span>
-                            <span className="ml-auto flex-none font-mono text-[10px] uppercase text-muted-foreground">
-                              {meta}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Composer */}
-            <div className="border-t border-border/50 px-3 py-2.5 sm:px-4">
-              <div className="flex items-center gap-2.5 rounded-xl border bg-background px-3 py-2 shadow-sm">
-                <Paperclip className="size-3.5 text-muted-foreground/60" aria-hidden="true" />
-                <span className="flex-1 truncate text-sm text-muted-foreground/70">
-                  Ask about the collection…
-                </span>
-                <span className="hidden rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground sm:inline">
-                  NBE corpus
-                </span>
-                <span className="grid size-7 place-items-center rounded-lg bg-primary text-primary-foreground">
-                  <ArrowUp className="size-3.5" aria-hidden="true" />
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
     </div>
   )
 }
@@ -580,50 +262,7 @@ export default function LandingPage() {
           pages due to the body scrollbar appearing/disappearing. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
       <main>
-        {/* Hero */}
-        <section className="relative overflow-hidden">
-          <div className="hero-glow" />
-          <div className="bg-dots" />
-          <Guilloche
-            className="-top-40 -right-44 h-[680px] w-[680px] opacity-[0.08] dark:opacity-[0.11]"
-            style={{
-              maskImage: 'linear-gradient(to bottom, #000 55%, transparent)',
-              WebkitMaskImage: 'linear-gradient(to bottom, #000 55%, transparent)',
-            }}
-          />
-
-          <div className="container relative z-10 flex flex-col items-center pb-16 pt-20 text-center sm:pt-24">
-            <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
-              Built on public documents of Ethiopia&apos;s financial institutions
-            </span>
-            <h1 className="mt-5 max-w-3xl text-balance font-display text-4xl leading-[1.05] sm:text-5xl md:text-6xl">
-              Financial Knowledge,
-              <br />
-              One <em className="not-italic text-primary">Conversation</em> Away.
-            </h1>
-            <p className="mt-6 max-w-2xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Whether you run a business or work in finance, Birr AI keeps an up-to-date
-              corpus of Ethiopian laws, alerts you when regulators publish, and answers
-              quick questions in plain language, with every answer cited to its source.
-            </p>
-            <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
-              <Button
-                size="lg"
-                className="w-full transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto"
-                asChild
-              >
-                <Link to="/chat">
-                  Ask Birr AI <ArrowRight className="h-4 w-4" />
-                </Link>
-              </Button>
-              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
-                <Link to="/documents">Browse the index</Link>
-              </Button>
-            </div>
-
-            <DemoFrame />
-          </div>
-        </section>
+        <LandingHero />
 
         {/* Corpus facts band */}
         <Reveal className="mt-16">
@@ -699,7 +338,7 @@ export default function LandingPage() {
         </section>
 
         {/* How it works — three centered steps */}
-        <section className="border-border/40 relative z-10 border-t px-6 py-24 md:py-32">
+        <section id="how-birr-works" className="border-border/40 relative z-10 border-t px-6 py-24 md:py-32">
           <div className="mx-auto max-w-6xl">
             <Reveal>
               <SectionHead center overline="How it works" title="Three steps to your answer" />
