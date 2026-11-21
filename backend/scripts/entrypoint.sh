@@ -7,6 +7,7 @@ set -e
 rm -f /tmp/nbe_pdf_*.pdf
 
 if [ "${SKIP_MIGRATE:-false}" != "true" ]; then
+    python src/manage.py guard_rate_limit_migration
     python src/manage.py migrate
     python src/manage.py init_vector_store
 fi
