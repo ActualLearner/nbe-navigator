@@ -49,6 +49,12 @@
     --ring: 19 61% 43%;
 
     --radius: 0.625rem;
+
+    /* The research hero uses quieter ink on the existing warm surfaces. */
+    --research-foreground: 24 12% 27%;
+    --research-muted: 24 8% 40%;
+    --document-paper: 0 0% 100%;
+    --document-ink: 24 12% 27%;
   }
 
   .dark {
@@ -84,6 +90,9 @@
     --border: 26 17% 19%;
     --input: 26 17% 21%;
     --ring: 19 59% 57%;
+
+    --research-foreground: 33 21% 84%;
+    --research-muted: 30 12% 66%;
   }
 }
 
