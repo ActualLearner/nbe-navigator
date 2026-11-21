@@ -1,10 +1,7 @@
 """RagChatBot orchestrator wiring, retrieval shaping, and scoping."""
 
-from dataclasses import replace
 from datetime import date
-from unittest.mock import patch
 
-from chat.services.question_signals import build_regex_plan
 from chat.services.rag_chain import RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
@@ -114,16 +111,19 @@ class OrchestratorWiringTests(TransactionTestCase):
         self.assertEqual(events[-1]["result"].source_urls, [])
 
     def test_named_availability_with_content_miss_is_deterministic(self):
-        plan = replace(
-            build_regex_plan("Do you have a document about Space Laser?"),
-            topic_text="Explain its requirements",
-        )
         llm = FakeLLMClient(["Unsafe unsupported answer"])
         adapter = FakeVectorAdapter()
         bot = RagChatBot(adapter, llm)
 
-        with patch("chat.services.rag_chain.build_plan", return_value=plan):
-            events = list(_drain(bot.stream_answer("question", history=[])))
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "Do you have a document about Space Laser, "
+                    "and explain its requirements?",
+                    history=[],
+                )
+            )
+        )
 
         self.assertIn("No documents", events[-1]["result"].answer)
         self.assertTrue(events[-1]["result"].came_from_structured_facts)

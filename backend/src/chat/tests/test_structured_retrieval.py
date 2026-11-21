@@ -92,6 +92,138 @@ class StructuredRetrievalTests(TestCase):
         self.assertEqual(ctx.total_count, 1)
         self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
 
+    def test_named_availability_with_content_clause_matches_subject(self):
+        document = self._make(title="Foreign Exchange Directive")
+        self._make(title="Capital Requirements Directive")
+
+        plan = build_plan(
+            "Do you have a directive about foreign exchange, "
+            "and explain its requirements?",
+            today=_TODAY,
+        )
+        ctx = build_structured_context(plan)
+
+        self.assertTrue(plan.is_content_question)
+        self.assertEqual(plan.availability_topic, "foreign exchange")
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
+
+    def test_dated_category_availability_does_not_treat_month_as_subject(self):
+        document = self._make(
+            title="Foreign Exchange Directive", upload_year=2024, upload_month=3
+        )
+        self._make(title="Older Directive", upload_year=2023, upload_month=3)
+
+        for question in (
+            "Do you have any directives released in March 2024?",
+            "Do you have any directives released on 15 March 2024?",
+            "Do you have any directives released on March 15, 2024?",
+        ):
+            with self.subTest(question=question):
+                plan = build_plan(question, today=_TODAY)
+                ctx = build_structured_context(plan)
+
+                self.assertIsNone(plan.availability_topic)
+                self.assertEqual(ctx.total_count, 1)
+                self.assertEqual(
+                    [doc.id for doc in ctx.matched_documents], [document.id]
+                )
+
+    def test_multiword_category_availability_keeps_category_matches(self):
+        document = self._make(title="Economic Review", category="Annual Report")
+        self._make(title="Foreign Exchange Directive")
+
+        plan = build_plan("Do you have any annual reports?", today=_TODAY)
+        ctx = build_structured_context(plan)
+
+        self.assertIsNone(plan.availability_topic)
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
+
+    def test_named_availability_preserves_subject_conjunction(self):
+        document = self._make(
+            title="Foreign Exchange and Capital Requirements Directive"
+        )
+        self._make(title="Foreign Exchange Directive")
+
+        ctx = build_structured_context(
+            build_plan(
+                "Do you have a directive about foreign exchange "
+                "and capital requirements?",
+                today=_TODAY,
+            )
+        )
+
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
+
+    def test_named_availability_preserves_words_inside_subject(self):
+        document = self._make(title="Capital Requirements for Banks Directive")
+        self._make(title="Capital Requirements for Insurers Directive")
+
+        ctx = build_structured_context(
+            build_plan(
+                "Do you have a directive about capital requirements for banks?",
+                today=_TODAY,
+            )
+        )
+
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
+
+    def test_named_availability_preserves_filename_identifier(self):
+        document = self._make(filename="SBB-90-2024.pdf", title="Licensing Rules")
+        self._make(filename="SBB-91-2024.pdf", title="Other Licensing Rules")
+
+        plan = build_plan("Do you have SBB-90-2024.pdf?", today=_TODAY)
+        ctx = build_structured_context(plan)
+
+        self.assertEqual(plan.availability_topic, "sbb-90-2024.pdf")
+        self.assertIsNone(plan.date_window)
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
+
+    def test_filename_availability_does_not_normalize_identifier_words(self):
+        self._make(filename="OTHER-2024.pdf", title="Unrelated Rules")
+        self._make(filename="unrelated.pdf", title="Other Rules")
+
+        for filename in (
+            "MAR-2024.pdf",
+            "APR/2024.pdf",
+            "March.pdf",
+            "report.pdf",
+            "directive.pdf",
+        ):
+            with self.subTest(filename=filename):
+                self._make(filename=f"OTHER-{filename}", title="Suffix Match Decoy")
+                plan = build_plan(f"Do you have {filename}?", today=_TODAY)
+                missing = build_structured_context(plan)
+
+                self.assertEqual(plan.availability_topic, filename.lower())
+                self.assertIsNone(plan.date_window)
+                self.assertEqual(missing.total_count, 0)
+                self.assertEqual(missing.matched_documents, ())
+
+                document = self._make(filename=filename, title="Requested Rules")
+                present = build_structured_context(plan)
+
+                self.assertEqual(present.total_count, 1)
+                self.assertEqual(
+                    [doc.id for doc in present.matched_documents], [document.id]
+                )
+
+    def test_slash_separated_categories_are_not_literal_identifiers(self):
+        self._make(title="Foreign Exchange Directive")
+        self._make(title="Banking Regulation", category="Regulation")
+
+        plan = build_plan("Do you have any directives/regulations?", today=_TODAY)
+        ctx = build_structured_context(plan)
+
+        self.assertIn("Directives", plan.categories)
+        self.assertIn("Regulation", plan.categories)
+        self.assertIsNone(plan.availability_topic)
+        self.assertEqual(ctx.total_count, 2)
+
     def test_structured_facts_include_document_ids_for_inline_tags(self):
         document = self._make(title="Tagged Directive", category="Directives")
         ctx = build_structured_context(build_plan("List all directives", today=_TODAY))

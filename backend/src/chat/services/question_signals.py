@@ -49,7 +49,9 @@ _CONTENT_MARKER_RE = re.compile(
     re.I,
 )
 
-_YEAR_RE = re.compile(r"\b(19|20)\d{2}\b")
+# Identifier years ("SBB-90-2024.pdf", "AMD/2024") are part of the requested
+# document name, not publication-date constraints.
+_YEAR_RE = re.compile(r"(?<![\w/-])(?:19|20)\d{2}(?![\w/-]|\.\w)")
 
 # Markers that a question is scoped to a document already in play ("this
 # directive", "answer using only this document", "section 4"). Q46–Q50 in
@@ -85,6 +87,21 @@ _AVAILABILITY_FILLER_RE = re.compile(
     r"about|regarding|on|of|for|with)\b",
     re.I,
 )
+_AVAILABILITY_CONTENT_CLAUSE_RE = re.compile(
+    r"(?:[,;?.]\s*(?:and\s+)?|\s+(?:and|then)\s+)"
+    r"(?:please\s+)?(?:explain|describe|summari[sz]e|tell me|what|how|why)\b",
+    re.I,
+)
+_AVAILABILITY_DATE_RE = re.compile(
+    r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?)?"
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"\b(?:\.?\s+\d{1,2}(?:st|nd|rd|th)?\b)?",
+    re.I,
+)
+_DOCUMENT_IDENTIFIER_RE = re.compile(
+    r"\b(?:\w+(?:[./-]\w+)*\.\w+|(?=[\w/-]*\d)\w+(?:[/-]\w+)+)\b"
+)
 
 
 def _term_pattern(term: str) -> re.Pattern[str]:
@@ -105,6 +122,9 @@ def _detect_categories(text: str) -> tuple[str, ...]:
     (declared by its connector, #95); names are the exact Document.category
     strings retrieval filters on.
     """
+    # A category word inside a literal filename/code ("report.pdf") does not
+    # impose a category filter on the document with that name.
+    text = _DOCUMENT_IDENTIFIER_RE.sub(" ", text)
     found: list[str] = []
     for entry in active_category_vocab():
         terms = (entry["name"], *entry.get("aliases", []))
@@ -117,17 +137,41 @@ def _detect_categories(text: str) -> tuple[str, ...]:
 
 def _availability_topic(text: str, categories: tuple[str, ...]) -> str | None:
     """Extract a subject while leaving category-only availability unscoped."""
-    candidate = _AVAILABILITY_FILLER_RE.sub(" ", text or "")
-    candidate = _YEAR_RE.sub(" ", candidate)
+    candidate = _AVAILABILITY_CONTENT_CLAUSE_RE.split(text or "", maxsplit=1)[0]
+    identifiers: list[str] = []
+
+    def preserve_identifier(match: re.Match[str]) -> str:
+        identifiers.append(match.group())
+        return f"__availability_identifier_{len(identifiers) - 1}__"
+
+    # Dates and category words embedded in filenames/codes are literal names:
+    # "MAR-2024.pdf" must never become "2024.pdf" or match an unrelated file.
+    candidate = _DOCUMENT_IDENTIFIER_RE.sub(preserve_identifier, candidate)
     category_names = set(categories or _detect_categories(text or ""))
+    category_terms: set[str] = set()
     for entry in active_category_vocab():
-        if entry["name"] not in category_names:
-            continue
-        for term in (entry["name"], *entry.get("aliases", [])):
-            candidate = _term_pattern(term).sub(" ", candidate)
-    candidate = re.sub(r"[^\w\s/-]", " ", candidate, flags=re.UNICODE)
-    candidate = " ".join(candidate.split()).strip(" -/")
-    return candidate.lower() or None
+        if entry["name"] in category_names:
+            category_terms.update((entry["name"], *entry.get("aliases", [])))
+    # Strip full multiword categories before their component words ("annual
+    # reports" before "reports"), otherwise the remainder becomes a subject.
+    for term in sorted(category_terms, key=len, reverse=True):
+        candidate = _term_pattern(term).sub(" ", candidate)
+    candidate = _YEAR_RE.sub(" ", candidate)
+    candidate = _AVAILABILITY_DATE_RE.sub(" ", candidate)
+    candidate = re.sub(r"[^\w\s/.-]", " ", candidate, flags=re.UNICODE)
+    candidate = " ".join(candidate.split()).strip(" -/.")
+    # Availability boilerplate surrounds the subject. Removing these words
+    # inside it would corrupt names such as "capital requirements for banks".
+    words = candidate.split()
+    start, end = 0, len(words)
+    while start < end and _AVAILABILITY_FILLER_RE.fullmatch(words[start]):
+        start += 1
+    while end > start and _AVAILABILITY_FILLER_RE.fullmatch(words[end - 1]):
+        end -= 1
+    topic = " ".join(words[start:end])
+    for index, identifier in enumerate(identifiers):
+        topic = topic.replace(f"__availability_identifier_{index}__", identifier)
+    return topic.lower() or None
 
 
 @dataclass(frozen=True, slots=True)

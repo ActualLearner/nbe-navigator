@@ -16,6 +16,7 @@ facet on discovery date; that distinction is intentional and documented.
 from __future__ import annotations
 
 import calendar
+import re
 from dataclasses import dataclass, field
 
 from django.db.models import Q
@@ -187,9 +188,14 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
     if plan.availability_topic:
         # Availability must not treat every document in a category as proof
         # that a specifically requested subject exists.
+        # A literal filename also needs an exact match: "March.pdf" does not
+        # establish the existence of "OtherMarch.pdf" (or vice versa).
+        lookup = (
+            "iexact" if re.search(r"\.\w+$", plan.availability_topic) else "icontains"
+        )
         matching_topic = Document.objects.filter(
-            Q(title__icontains=plan.availability_topic)
-            | Q(filename__icontains=plan.availability_topic)
+            Q(**{f"title__{lookup}": plan.availability_topic})
+            | Q(**{f"filename__{lookup}": plan.availability_topic})
         )
         if matching_topic.exists():
             queryset = queryset.filter(id__in=matching_topic.values("id"))
