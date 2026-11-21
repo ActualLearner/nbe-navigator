@@ -214,6 +214,8 @@ class RagChatBot:
         group_by_document: bool = False,
         source_urls: list[str] | None = None,
     ) -> list:
+        if source_urls is not None and not source_urls:
+            return []
         docs = await self.vector_store.asearch(
             query, k=RETRIEVAL_K, source_urls=source_urls
         )
@@ -332,8 +334,10 @@ class RagChatBot:
             standalone = await self._standalone_question(question, history)
             group_by_doc = plan.intent == "list" and not structured
             source_urls = None
-            if pinned_urls:
+            if plan.explicit_document_ids:
                 source_urls = pinned_urls
+            elif plan.wants_availability:
+                source_urls = structured.source_urls() if structured else []
             elif (
                 structured
                 and structured.matched_documents
@@ -506,7 +510,27 @@ class RagChatBot:
             )
 
             done_event: dict[str, object]
-            if not plan.topic_text and structured:
+            if plan.explicit_document_ids and structured and structured.is_empty:
+                result = AnswerResult(
+                    answer=(
+                        "The referenced document is no longer available, so I "
+                        "can't verify an answer within its scope."
+                    ),
+                    source_urls=[],
+                    came_from_structured_facts=True,
+                )
+                yield {
+                    "done": True,
+                    "result": result,
+                    "session_name": None,
+                    "documents": [],
+                    "document_tag_ids": [],
+                }
+                return
+
+            if structured and (
+                not plan.topic_text or (plan.availability_topic and structured.is_empty)
+            ):
                 result = AnswerResult(
                     answer=structured.as_answer_block(),
                     source_urls=self._merge_sources(structured, docs),

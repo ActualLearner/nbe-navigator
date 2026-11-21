@@ -16,6 +16,7 @@ facet on discovery date; that distinction is intentional and documented.
 from __future__ import annotations
 
 import calendar
+import re
 from dataclasses import dataclass, field
 
 from django.db.models import Q
@@ -80,7 +81,10 @@ class StructuredContext:
                     f" — {doc.publication_label}" if doc.publication_label else ""
                 )
                 cat_part = f" [{doc.category}]" if doc.category else ""
-                lines.append(f"  * {doc.title}{cat_part}{date_part} ({doc.source_url})")
+                lines.append(
+                    f"  * {doc.title}{cat_part}{date_part} "
+                    f"(document id {doc.id}; {doc.source_url})"
+                )
         elif self.total_count == 0:
             lines.append("- No documents in the collection match this request.")
         return lines
@@ -181,10 +185,23 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
         # Topic discovery: semantic handles it.
         pass
 
-    # Exact title matching could be added here if plan had exact_title
-    # But issue says "support exact title/filename matching".
-    # I'll check if topic_text matches any title exactly!
-    if plan.topic_text:
+    if plan.availability_topic:
+        # Availability must not treat every document in a category as proof
+        # that a specifically requested subject exists.
+        # A literal filename also needs an exact match: "March.pdf" does not
+        # establish the existence of "OtherMarch.pdf" (or vice versa).
+        lookup = (
+            "iexact" if re.search(r"\.\w+$", plan.availability_topic) else "icontains"
+        )
+        matching_topic = Document.objects.filter(
+            Q(**{f"title__{lookup}": plan.availability_topic})
+            | Q(**{f"filename__{lookup}": plan.availability_topic})
+        )
+        if matching_topic.exists():
+            queryset = queryset.filter(id__in=matching_topic.values("id"))
+        else:
+            queryset = queryset.none()
+    elif plan.topic_text:
         exact_match = Document.objects.filter(
             Q(title__iexact=plan.topic_text) | Q(filename__iexact=plan.topic_text)
         )
@@ -202,11 +219,11 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
         queryset = queryset.filter(upload_year__isnull=False)
 
     limit = MAX_LISTED_DOCUMENTS
-    if plan.temporal_selection in ("latest", "earliest"):
+    if plan.intent == "comparison":
+        limit = 2
+    elif plan.temporal_selection in ("latest", "earliest"):
         limit = 1
     elif plan.temporal_selection == "top_n":
-        limit = 2
-    elif plan.intent == "comparison":
         limit = 2
 
     ordered = queryset.order_by(*sort_base)[:limit]

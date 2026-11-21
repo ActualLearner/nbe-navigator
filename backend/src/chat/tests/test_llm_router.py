@@ -10,6 +10,7 @@ from unittest.mock import patch
 from chat.services import llm_router
 from chat.services.llm_router import RouterError, llm_build_plan
 from chat.services.question_signals import build_plan
+from chat.services.structured_retrieval import build_structured_context
 from core.prompts import AIMessage
 from django.test import TestCase, override_settings
 from documents.tests import factories
@@ -65,6 +66,103 @@ class LLMRouterAdapterTests(TestCase):
         self.assertTrue(plan.wants_count)
         self.assertEqual(plan.categories, ("Directives",))
         self.assertIsNone(plan.topic_text)
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_build_plan_recovers_named_availability_topic(self):
+        raw = _payload(
+            intents=["availability"],
+            categories=["Directives"],
+            is_content_question=False,
+        )
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            plan = build_plan("Do you have the Space Laser directive?")
+
+        self.assertIsNone(plan.topic_text)
+        self.assertEqual(plan.availability_topic, "space laser")
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_build_plan_availability_preserves_structured_question_filters(self):
+        directive = factories.create_document(
+            filename="fx.pdf",
+            title="Foreign Exchange Directive",
+            category="Directives",
+            source_url="https://nbe.gov.et/fx.pdf",
+            upload_year=2024,
+            upload_month=3,
+        )
+        annual_report = factories.create_document(
+            filename="March.pdf",
+            title="Economic Review",
+            category="Annual Report",
+            source_url="https://nbe.gov.et/annual.pdf",
+        )
+        for question, category, content, windows, topic, expected_ids in (
+            (
+                "Do you have a directive about foreign exchange, "
+                "and explain its requirements?",
+                "Directives",
+                True,
+                [],
+                "foreign exchange",
+                [directive.id],
+            ),
+            (
+                "Do you have any directives released in March 2024?",
+                "Directives",
+                False,
+                [
+                    {
+                        "label": "March 2024",
+                        "start_year": 2024,
+                        "start_month": 3,
+                        "end_year": 2024,
+                        "end_month": 3,
+                    }
+                ],
+                None,
+                [directive.id],
+            ),
+            (
+                "Do you have any annual reports?",
+                "Annual Report",
+                False,
+                [],
+                None,
+                [annual_report.id],
+            ),
+            (
+                "Do you have MAR-2024.pdf?",
+                None,
+                False,
+                [],
+                "mar-2024.pdf",
+                [],
+            ),
+            (
+                "Do you have March.pdf?",
+                None,
+                False,
+                [],
+                "march.pdf",
+                [annual_report.id],
+            ),
+        ):
+            with self.subTest(question=question):
+                raw = _payload(
+                    intents=["availability"],
+                    categories=[category] if category else [],
+                    is_content_question=content,
+                    date_windows=windows,
+                )
+                with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+                    plan = build_plan(question)
+                ctx = build_structured_context(plan)
+
+                self.assertEqual(plan.availability_topic, topic)
+                self.assertEqual(ctx.total_count, len(expected_ids))
+                self.assertEqual(
+                    [doc.id for doc in ctx.matched_documents], expected_ids
+                )
 
     @override_settings(ROUTER_MODE="llm")
     def test_multiple_intents_and_date_windows(self):

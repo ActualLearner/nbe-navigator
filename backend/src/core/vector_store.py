@@ -85,8 +85,10 @@ class ProductionVectorAdapter:
         metadata_filter: dict | None = None,
     ) -> list[Chunk]:
         """Scoped similarity search."""
+        if source_urls is not None and not source_urls:
+            return []
         flt: dict | None = None
-        if source_urls:
+        if source_urls is not None:
             flt = {"source_url": {"$in": list(source_urls)}}
         if metadata_filter:
             flt = {**(flt or {}), **metadata_filter}
@@ -151,7 +153,9 @@ class DummyVectorAdapter:
         Substring match on the query; scope filters apply inside the search
         and fail closed — a scope matching nothing yields an empty result.
         """
-        allowed_urls = set(source_urls) if source_urls else None
+        if source_urls is not None and not source_urls:
+            return []
+        allowed_urls = set(source_urls) if source_urls is not None else None
         out: list[Chunk] = []
         for docs in self._store.values():
             for d in docs:

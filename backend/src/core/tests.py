@@ -105,6 +105,10 @@ class ScopedSearchTests(TestCase):
         )
         self.assertEqual(results, [])
 
+    def test_dummy_empty_scope_is_not_an_unscoped_search(self):
+        results = async_to_sync(self.dummy.asearch)("chunk", source_urls=[])
+        self.assertEqual(results, [])
+
     def test_dummy_metadata_filter_via_source_slug(self):
         results = async_to_sync(self.dummy.asearch)(
             "chunk", metadata_filter=metadata_source_filter("nbe")
@@ -166,6 +170,15 @@ class ScopedSearchTests(TestCase):
         async_to_sync(adapter.asearch)("query")
 
         self.assertIsNone(store.calls[0]["filter"])
+
+    def test_production_empty_scope_skips_similarity_search(self):
+        store = RecordingStore()
+        adapter = ProductionVectorAdapter(store)
+
+        results = async_to_sync(adapter.asearch)("query", source_urls=[])
+
+        self.assertEqual(results, [])
+        self.assertEqual(store.calls, [])
 
 
 class ProviderSelectionTests(TestCase):

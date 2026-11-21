@@ -91,6 +91,45 @@ class OrchestratorWiringTests(TransactionTestCase):
         self.assertNotIn("STRUCTURED DOCUMENT FACTS", result.answer)
         self.assertIn("Total matching documents", result.answer)
 
+    def test_named_availability_does_not_add_unrelated_semantic_matches(self):
+        unrelated = OrchestratorContentPathTests._make_doc(
+            "https://nbe.gov.et/files/decoy.pdf", "space laser is an unrelated phrase"
+        )
+        adapter = FakeVectorAdapter([unrelated])
+        bot = RagChatBot(adapter, FakeLLMClient(["No exact title match."]))
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "Do you have a document about Space Laser?", history=[]
+                )
+            )
+        )
+
+        self.assertTrue(events[-1]["done"])
+        self.assertEqual(adapter.calls, [])
+        self.assertEqual(events[-1]["result"].source_urls, [])
+
+    def test_named_availability_with_content_miss_is_deterministic(self):
+        llm = FakeLLMClient(["Unsafe unsupported answer"])
+        adapter = FakeVectorAdapter()
+        bot = RagChatBot(adapter, llm)
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "Do you have a document about Space Laser, "
+                    "and explain its requirements?",
+                    history=[],
+                )
+            )
+        )
+
+        self.assertIn("No documents", events[-1]["result"].answer)
+        self.assertTrue(events[-1]["result"].came_from_structured_facts)
+        self.assertEqual(llm._call_count, 0)
+        self.assertEqual(adapter.calls, [])
+
 
 # ── Content-question reaches retrieval without crashing (fix #38 Bug B) ──────
 
@@ -222,6 +261,30 @@ class OrchestratorContentPathTests(TransactionTestCase):
         self.assertIn("https://nbe.gov.et/files/pinned.pdf", result.source_urls)
         self.assertNotIn("https://nbe.gov.et/files/other.pdf", result.source_urls)
         self.assertEqual([d["id"] for d in done["documents"]], [pinned.id])
+
+    def test_stale_conversation_pin_does_not_fall_back_to_global_search(self):
+        decoy = self._make_doc("https://nbe.gov.et/files/decoy.pdf", "capital rules")
+        llm = FakeLLMClient(["Unsafe fallback answer"])
+        adapter = FakeVectorAdapter([decoy])
+        bot = RagChatBot(adapter, llm)
+
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "What does it say about capital requirements?",
+                    history=[],
+                    fallback_document_ids=(987654321,),
+                )
+            )
+        )
+        done = events[-1]
+
+        self.assertTrue(done["done"])
+        self.assertIn("no longer available", done["result"].answer)
+        self.assertEqual(done["result"].source_urls, [])
+        self.assertEqual(done["documents"], [])
+        self.assertEqual(llm._call_count, 0)
+        self.assertEqual(adapter.calls, [])
 
     def test_scoped_search_matching_nothing_stays_empty(self):
         """A pinned document with no embedded chunks yields an honest empty
