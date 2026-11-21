@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, FileText, Library } from 'lucide-react'
-import { recentDocuments } from '../../data/documents'
+import { allDocuments } from '../../data/documents'
 import './document-atlas.css'
 
 // Low-resolution first-page previews, rendered from these official source PDFs.
@@ -42,7 +42,17 @@ function DocumentCover({ document }) {
 }
 
 export default function DocumentAtlas() {
-  const documents = recentDocuments.slice(0, PLACEMENTS.length)
+  const documents = useMemo(() => {
+    // Keep the reviewed PDF previews when the build fetches newer publications.
+    // Resolve current metadata and IDs by source URL rather than snapshot order.
+    const covered = Object.keys(COVERS)
+      .map(url => allDocuments.find(document => document.source_url === url))
+      .filter(Boolean)
+    const remaining = allDocuments
+      .filter(document => !COVERS[document.source_url])
+      .sort((a, b) => String(b.publication_date || '').localeCompare(String(a.publication_date || '')))
+    return [...covered, ...remaining].slice(0, PLACEMENTS.length)
+  }, [])
   const [selected, setSelected] = useState(0)
   const sceneRef = useRef(null)
   const document = documents[selected]
@@ -65,7 +75,7 @@ export default function DocumentAtlas() {
     <figure className="document-atlas research-enter" style={{ '--entry-delay': '90ms' }}>
       {document ? (
         <>
-          <div className="atlas-scene" role="group" aria-label="Recent publications" ref={sceneRef} onPointerMove={followPointer} onPointerLeave={resetPointer}>
+          <div className="atlas-scene" role="group" aria-label="Featured publications" ref={sceneRef} onPointerMove={followPointer} onPointerLeave={resetPointer}>
             <div className="atlas-map">
               <svg className="atlas-paths" viewBox="0 0 500 500" fill="none" aria-hidden="true">
                 {documents.map((item, index) => (
@@ -104,7 +114,7 @@ export default function DocumentAtlas() {
           </div>
 
           <figcaption id="atlas-caption" className="sr-only">
-            Recent official publications. Open a page to read the document.
+            Official publications. Open a page to read the document.
           </figcaption>
         </>
       ) : (
