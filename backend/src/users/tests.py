@@ -38,7 +38,11 @@ class SupabaseJWTAuthenticationTests(TestCase):
     def test_falls_back_to_supabase_user_endpoint(self, mock_get, _mock_jwks):
         user_id = uuid.uuid4()
         response = Mock(status_code=200)
-        response.json.return_value = {"id": str(user_id), "email": "auth@example.com"}
+        response.json.return_value = {
+            "id": str(user_id),
+            "email": "auth@example.com",
+            "is_anonymous": True,
+        }
         mock_get.return_value = response
 
         request = self.factory.get("/api/documents/", HTTP_AUTHORIZATION="Bearer token")
@@ -47,6 +51,7 @@ class SupabaseJWTAuthenticationTests(TestCase):
         self.assertEqual(token, "token")
         self.assertEqual(user.supabase_id, user_id)
         self.assertEqual(user.email, "auth@example.com")
+        self.assertTrue(user.auth_is_anonymous)
         mock_get.assert_called_once()
 
     @patch("users.authentication._decode_token")

@@ -7,7 +7,8 @@ from asgiref.sync import sync_to_async
 from core.prompts import AIMessage, BaseMessage, HumanMessage
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db.models import Count
+from django.db import transaction
+from django.db.models import Count, F
 from django.http import StreamingHttpResponse
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
@@ -52,6 +53,35 @@ def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
         else:
             result.append(AIMessage(content=msg.content))
     return result
+
+
+@sync_to_async
+def _persist_ai_reply(
+    session_id,
+    user_id,
+    answer,
+    source_urls,
+    answer_document_ids,
+    duration_ms,
+    count_for_guest,
+):
+    """Save a completed reply and its lifetime guest usage atomically."""
+    with transaction.atomic():
+        message = ChatMessage.objects.create(
+            session_id=session_id,
+            role=ChatMessage.Role.AI,
+            content=answer,
+            source_urls=source_urls,
+            answer_document_ids=answer_document_ids,
+            duration_ms=duration_ms,
+        )
+        if count_for_guest:
+            from users.models import User
+
+            User.objects.filter(pk=user_id).update(
+                guest_messages_used=F("guest_messages_used") + 1
+            )
+        return message
 
 
 # ── Session ViewSet ───────────────────────────────────────────────────────────
@@ -243,18 +273,14 @@ class ChatEndpoint(AsyncAPIView):
             )
 
         # ── 3. Guest quota — before any LLM work (fail fast, no cost) ────────
-        # Anonymous (guest) users get GUEST_MESSAGE_LIMIT assistant replies
-        # lifetime, counted from persisted AI messages across their sessions;
-        # signed-in users are unlimited. A per-request DB count is the source
-        # of truth (deterministic boundary) and is race-tolerant enough for a
-        # single user.
+        # Anonymous (guest) users get GUEST_MESSAGE_LIMIT completed assistant
+        # replies lifetime. The persisted counter survives deleting chat
+        # content; signed-in users are unlimited.
         guest_limit = getattr(settings, "GUEST_MESSAGE_LIMIT", 5)
         is_guest = bool(getattr(request.user, "auth_is_anonymous", False))
         guest_replies_used = 0
         if is_guest and guest_limit:
-            guest_replies_used = await ChatMessage.objects.filter(
-                session__user=request.user, role=ChatMessage.Role.AI
-            ).acount()
+            guest_replies_used = request.user.guest_messages_used
             if guest_replies_used >= guest_limit:
                 return Response(
                     {
@@ -378,12 +404,14 @@ class ChatEndpoint(AsyncAPIView):
                         if document_tag_ids
                         else [d["id"] for d in documents] if documents else []
                     )
-                    ai_message = await session.messages.acreate(
-                        role=ChatMessage.Role.AI,
-                        content=answer,
-                        source_urls=source_urls,
-                        answer_document_ids=answer_document_ids,
-                        duration_ms=int((time.monotonic() - started_at) * 1000),
+                    ai_message = await _persist_ai_reply(
+                        session.id,
+                        request.user.id,
+                        answer,
+                        source_urls,
+                        answer_document_ids,
+                        int((time.monotonic() - started_at) * 1000),
+                        is_guest,
                     )
 
                     if session_name:

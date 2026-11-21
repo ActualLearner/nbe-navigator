@@ -17,6 +17,7 @@ import secrets
 from datetime import timedelta
 
 from chat.models import ChatSession, ChatTransferToken
+from django.db import transaction
 from django.utils import timezone
 
 TRANSFER_TOKEN_TTL_MINUTES = 15
@@ -39,6 +40,7 @@ def mint_transfer_token(anonymous_user) -> str:
     return raw_token
 
 
+@transaction.atomic
 def claim_transfer_token(raw_token: str, permanent_user) -> int:
     """Redeem ``raw_token``: move the guest's data to ``permanent_user``.
 
@@ -66,5 +68,11 @@ def claim_transfer_token(raw_token: str, permanent_user) -> int:
     # Saved documents ride along — same owner, same rationale.
     from documents.models import SavedDocument
 
+    duplicate_document_ids = SavedDocument.objects.filter(user=permanent_user).values(
+        "document_id"
+    )
+    SavedDocument.objects.filter(
+        user=guest, document_id__in=duplicate_document_ids
+    ).delete()
     SavedDocument.objects.filter(user=guest).update(user=permanent_user)
     return moved_sessions
