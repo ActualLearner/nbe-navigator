@@ -266,6 +266,15 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 
 # Absolute site origin used to build links inside alert emails (#78/#79).
 SITE_URL = os.environ.get("SITE_URL", "https://birrai.tech").rstrip("/")
+# Unsubscribe endpoints are served by Django, not the separately hosted SPA.
+BACKEND_URL = os.environ.get(
+    "BACKEND_URL",
+    (
+        "http://localhost:8000"
+        if DEBUG
+        else "https://birr-ai-api-eu-98896651617d.herokuapp.com"
+    ),
+).rstrip("/")
 
 # Configure logging to stdout for 12-factor compatibility
 LOG_LEVEL = "DEBUG" if DEBUG else "INFO"

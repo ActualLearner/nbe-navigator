@@ -43,3 +43,5 @@ startup.
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated allowed hosts. |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Comma-separated CORS origins. |
 | `VECTOR_ADAPTER` | (unset) | Set to `dummy` to use the in-memory vector store in tests. |
+| `SITE_URL` | `https://birrai.tech` | Frontend origin for document and account links in alert emails. |
+| `BACKEND_URL` | `https://birr-ai-api-eu-98896651617d.herokuapp.com` (`http://localhost:8000` with `DEBUG=True`) | Public Django origin for human and one-click email unsubscribe links. Set when the backend host changes. |

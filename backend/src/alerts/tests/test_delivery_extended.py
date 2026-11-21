@@ -19,6 +19,7 @@ def _user(email: str) -> User:
 @override_settings(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     SITE_URL="https://birrai.tech",
+    BACKEND_URL="https://api.example.com",
 )
 class WatchlistAndOutboxDeliveryTests(TestCase):
     def setUp(self):
@@ -86,7 +87,7 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
 
         # Verify tokenized one-click unsubscribe headers and link
         expected_unsub = (
-            f"https://birrai.tech/api/alerts/unsubscribe/{sub.unsubscribe_token}/"
+            f"https://api.example.com/api/alerts/unsubscribe/{sub.unsubscribe_token}/"
         )
         self.assertIn(f"<{expected_unsub}>", msg.extra_headers["List-Unsubscribe"])
         self.assertIn(expected_unsub, msg.body)

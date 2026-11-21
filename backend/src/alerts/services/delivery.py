@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 
 from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
+from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -117,23 +118,26 @@ def _drop_unsubscribed_deliveries() -> int:
     return stale.delete()[0]
 
 
-def process_alert_deliveries() -> dict:
-    """Send every due alert delivery; returns observable counters (PRD §12)."""
-    created = _create_pending_deliveries()
-    dropped = _drop_unsubscribed_deliveries()
+def _deliver_claimed(delivery: AlertDelivery) -> str | None:
+    """Claim before sending, including when a competing iterator is stale.
 
-    sent = failed = 0
-    due = AlertDelivery.objects.filter(status__in=["pending", "failed"]).select_related(
-        "event",
-        "event__source",
-        "event__document",
-        "event__amended_document",
-        "user",
-    )
-
+    The claim and final state commit together: a process interruption rolls
+    back the claim rather than stranding a row in ``sending``. The conditional
+    UPDATE takes a row lock until commit, so another processor waits and then
+    observes the final state. SMTP acceptance and database commit still cannot
+    form one atomic operation; this prevents overlapping sends, not that crash
+    window.
+    """
     from alerts.services.mailer import send_document_alert
 
-    for delivery in due.iterator():
+    with transaction.atomic():
+        claimed = AlertDelivery.objects.filter(
+            pk=delivery.pk,
+            status__in=[AlertDelivery.Status.PENDING, AlertDelivery.Status.FAILED],
+        ).update(status=AlertDelivery.Status.SENDING)
+        if not claimed:
+            return None
+
         matching = (
             _matching_subscriptions(delivery.event).filter(user=delivery.user).first()
         )
@@ -149,7 +153,7 @@ def process_alert_deliveries() -> dict:
 
         if matching is None and not is_watched:
             delivery.delete()
-            continue
+            return "dropped"
 
         if matching is not None:
             # User opted into email alerts: send via mailer with valid unsubscribe token
@@ -160,25 +164,39 @@ def process_alert_deliveries() -> dict:
                 delivery.status = AlertDelivery.Status.SENT
                 delivery.sent_at = timezone.now()
                 delivery.error = ""
-                sent += 1
             except Exception as exc:
                 logger.warning("Alert delivery %s failed: %s", delivery.pk, exc)
                 delivery.status = AlertDelivery.Status.FAILED
                 delivery.error = str(exc)[:500]
-                failed += 1
         else:
             # User only watches the document (in-app alert, no email subscription):
             # Do NOT send email (D12). Mark as delivered for the in-app inbox/bell.
             delivery.status = AlertDelivery.Status.SENT
             delivery.sent_at = timezone.now()
             delivery.error = ""
-            sent += 1
 
         delivery.save(update_fields=["status", "sent_at", "error"])
+        return delivery.status
 
-    return {
-        "created": created,
-        "sent": sent,
-        "failed": failed,
-        "dropped": dropped,
+
+def process_alert_deliveries() -> dict:
+    """Send every due alert delivery; returns observable counters (PRD §12)."""
+    result = {
+        "created": _create_pending_deliveries(),
+        "sent": 0,
+        "failed": 0,
+        "dropped": _drop_unsubscribed_deliveries(),
     }
+    due = AlertDelivery.objects.filter(status__in=["pending", "failed"]).select_related(
+        "event",
+        "event__source",
+        "event__document",
+        "event__amended_document",
+        "user",
+    )
+    for delivery in due.iterator():
+        outcome = _deliver_claimed(delivery)
+        if outcome:
+            result[outcome] += 1
+
+    return result

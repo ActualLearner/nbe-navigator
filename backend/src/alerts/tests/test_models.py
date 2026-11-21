@@ -96,7 +96,7 @@ class AlertDeliveryTests(TestCase):
 
     def test_status_choices(self):
         self.assertEqual(
-            set(AlertDelivery.Status.values), {"pending", "sent", "failed"}
+            set(AlertDelivery.Status.values), {"pending", "sending", "sent", "failed"}
         )
 
     def test_delivery_idempotent_on_event_user(self):

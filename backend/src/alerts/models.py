@@ -146,10 +146,12 @@ class AlertDelivery(models.Model):
 
     Idempotent on (event, user). ``sent`` deliveries are never re-sent;
     ``failed`` ones retry on subsequent runs of the delivery command.
+    ``sending`` is a transactional claim, committed only as a final status.
     """
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
+        SENDING = "sending", "Sending"
         SENT = "sent", "Sent"
         FAILED = "failed", "Failed"
 
