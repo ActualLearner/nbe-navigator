@@ -28,6 +28,7 @@ def _event(**doc_kwargs) -> AlertEvent:
 @override_settings(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     SITE_URL="https://birrai.tech",
+    BACKEND_URL="https://api.example.com",
 )
 class ProcessAlertDeliveriesTests(TestCase):
     def setUp(self):
@@ -68,7 +69,7 @@ class ProcessAlertDeliveriesTests(TestCase):
         message = mail.outbox[0]
         detail_url = f"https://birrai.tech/documents/{doc.id}/"
         unsubscribe_url = (
-            f"https://birrai.tech/api/alerts/unsubscribe/{sub.unsubscribe_token}/"
+            f"https://api.example.com/api/alerts/unsubscribe/{sub.unsubscribe_token}/"
         )
         html = message.alternatives[0][0]
         for fragment in (
@@ -147,6 +148,50 @@ class ProcessAlertDeliveriesTests(TestCase):
         self.assertEqual(first["sent"], 1)
         self.assertEqual(second["sent"], 0)
         self.assertEqual(len(mail.outbox), sent_count_first)
+
+    def test_overlapping_processor_cannot_send_claimed_delivery(self):
+        subscriber = _user("overlap@example.com")
+        AlertSubscription.objects.create(user=subscriber, source=self.nbe)
+        event = _event(source=self.nbe, source_url="https://example.com/overlap.pdf")
+        overlapping_results = []
+        calls = []
+
+        def overlapping_send(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                self.assertEqual(
+                    AlertDelivery.objects.get(event=event).status,
+                    AlertDelivery.Status.SENDING,
+                )
+                overlapping_results.append(process_alert_deliveries())
+
+        with patch(
+            "alerts.services.mailer.send_document_alert", side_effect=overlapping_send
+        ):
+            result = process_alert_deliveries()
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(overlapping_results[0]["sent"], 0)
+        self.assertEqual(
+            AlertDelivery.objects.get(event=event).status, AlertDelivery.Status.SENT
+        )
+
+    def test_interrupted_processor_does_not_strand_claim(self):
+        subscriber = _user("interrupt@example.com")
+        AlertSubscription.objects.create(user=subscriber, source=self.nbe)
+        event = _event(source=self.nbe, source_url="https://example.com/interrupt.pdf")
+
+        with patch(
+            "alerts.services.mailer.send_document_alert", side_effect=KeyboardInterrupt
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                process_alert_deliveries()
+
+        self.assertEqual(
+            AlertDelivery.objects.get(event=event).status, AlertDelivery.Status.PENDING
+        )
+        self.assertEqual(process_alert_deliveries()["sent"], 1)
 
     def test_failed_send_is_recorded_and_retried_next_run(self):
         subscriber = _user("retry@example.com")

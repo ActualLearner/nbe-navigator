@@ -9,6 +9,7 @@ import logging
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
+from django.urls import reverse
 
 logger = logging.getLogger(__name__)
 
@@ -18,9 +19,8 @@ def document_detail_url(document) -> str:
 
 
 def unsubscribe_url(subscription) -> str:
-    return (
-        f"{settings.SITE_URL}/api/alerts/unsubscribe/{subscription.unsubscribe_token}/"
-    )
+    path = reverse("alert-unsubscribe", args=[subscription.unsubscribe_token])
+    return f"{settings.BACKEND_URL}{path}"
 
 
 def render_alert_email(document, subscription) -> dict:

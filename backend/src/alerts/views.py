@@ -49,7 +49,7 @@ class SubscriptionDeleteView(APIView):
 
 
 class UnsubscribeView(APIView):
-    """One-click unsubscribe (#79): token-bearing GET, no login required.
+    """Human GET and RFC 8058 one-click POST, without login or CSRF.
 
     Tokens are single-purpose — deleting the subscription destroys its token,
     so a spent link can never unsubscribe anything twice.
@@ -58,19 +58,25 @@ class UnsubscribeView(APIView):
     # Bearer-auth is deliberately off: email links are clicked logged out.
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = []
 
     def get(self, request, token: str):
         subscription = AlertSubscription.objects.filter(unsubscribe_token=token).first()
         if subscription is None:
             return render(request, "alerts/unsubscribe_invalid.html", status=404)
         user_pk = subscription.user_id
-        subscription.delete()
+        AlertSubscription.objects.filter(user_id=user_pk).delete()
         logger.info("Alert unsubscribe via token for user %s", user_pk)
         return render(
             request,
             "alerts/unsubscribe_done.html",
             {"preferences_url": f"{settings.SITE_URL}/account"},
         )
+
+    def post(self, request, token: str):
+        if request.data.get("List-Unsubscribe") != "One-Click":
+            return Response(status=status.HTTP_400_BAD_REQUEST)
+        return self.get(request, token)
 
 
 class WatchlistListCreateView(APIView):
