@@ -122,6 +122,7 @@ def _decode_token_with_supabase_auth(token: str) -> dict | None:
         "sub": str(user_id),
         "email": _email_from_user_payload(payload),
         "aud": payload.get("aud", "authenticated"),
+        "is_anonymous": bool(payload.get("is_anonymous", False)),
     }
 
 

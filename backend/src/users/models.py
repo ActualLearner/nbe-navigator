@@ -34,6 +34,10 @@ class User(models.Model):
         choices=Tier.choices,
         default=Tier.FREE,
     )
+    # Guest lifetime chat usage must survive deletion of chat messages/sessions.
+    # The authoritative guest identity still comes from the verified Supabase
+    # claim on each request; this counter stores completed replies only.
+    guest_messages_used = models.PositiveIntegerField(default=0)
     preferred_home = models.CharField(
         max_length=20,
         choices=[("chat", "Chat"), ("documents", "Documents")],

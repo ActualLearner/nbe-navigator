@@ -33,6 +33,8 @@ class GuestQuotaTests(TransactionTestCase):
                 role=ChatMessage.Role.AI,
                 content=f"reply {i}",
             )
+        self.user.guest_messages_used += count
+        self.user.save(update_fields=["guest_messages_used"])
 
     def _ask_with_mocked_bot(self, content="hello"):
         with patch("chat.views.RagChatBot.create") as mock_create:
@@ -74,6 +76,8 @@ class GuestQuotaTests(TransactionTestCase):
         self._seed_replies(4)
         status_code, body = self._ask_with_mocked_bot()
         self.assertEqual(status_code, 201)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.guest_messages_used, 5)
 
     def test_guest_at_quota_gets_429_with_code(self):
         _guest(self.user)
@@ -99,6 +103,27 @@ class GuestQuotaTests(TransactionTestCase):
                 session=self.session, role=ChatMessage.Role.HUMAN
             ).exists()
         )
+
+    def test_deleting_replies_does_not_restore_guest_quota(self):
+        _guest(self.user)
+        self._seed_replies(5)
+        ChatMessage.objects.filter(
+            session=self.session, role=ChatMessage.Role.AI
+        ).delete()
+
+        status_code, _ = self._ask_with_mocked_bot()
+
+        self.assertEqual(status_code, 429)
+
+    def test_deleting_session_does_not_restore_guest_quota(self):
+        _guest(self.user)
+        self._seed_replies(5)
+        self.session.delete()
+        self.session = ChatSession.objects.create(user=self.user)
+
+        status_code, _ = self._ask_with_mocked_bot()
+
+        self.assertEqual(status_code, 429)
 
     def test_signed_in_user_is_not_quoted(self):
         signed_in = User.objects.create(

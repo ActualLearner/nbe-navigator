@@ -90,6 +90,28 @@ class TransferClaimViewTests(TransactionTestCase):
         token = ChatTransferToken.objects.get(anonymous_user=self.guest)
         self.assertIsNotNone(token.used_at)
 
+    def test_claim_merges_duplicate_saved_documents(self):
+        SavedDocument.objects.create(
+            user=self.permanent,
+            document=self.saved.document,
+            note="Existing bookmark",
+        )
+        raw = self._mint()
+
+        response = self._claim(raw)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            SavedDocument.objects.filter(
+                user=self.permanent, document=self.saved.document
+            ).count(),
+            1,
+        )
+        self.assertFalse(SavedDocument.objects.filter(user=self.guest).exists())
+        self.assertIsNotNone(
+            ChatTransferToken.objects.get(anonymous_user=self.guest).used_at
+        )
+
     def test_token_is_single_use(self):
         raw = self._mint()
         self.assertEqual(self._claim(raw).status_code, 200)
