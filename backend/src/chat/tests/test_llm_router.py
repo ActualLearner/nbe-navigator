@@ -67,6 +67,19 @@ class LLMRouterAdapterTests(TestCase):
         self.assertIsNone(plan.topic_text)
 
     @override_settings(ROUTER_MODE="llm")
+    def test_build_plan_recovers_named_availability_topic(self):
+        raw = _payload(
+            intents=["availability"],
+            categories=["Directives"],
+            is_content_question=False,
+        )
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            plan = build_plan("Do you have the Space Laser directive?")
+
+        self.assertIsNone(plan.topic_text)
+        self.assertEqual(plan.availability_topic, "space laser")
+
+    @override_settings(ROUTER_MODE="llm")
     def test_multiple_intents_and_date_windows(self):
         raw = _payload(
             intents=["list", "count"],

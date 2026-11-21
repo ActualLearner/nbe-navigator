@@ -61,6 +61,57 @@ class StructuredRetrievalTests(TestCase):
         self.assertEqual([d.id for d in ctx.matched_documents], [picked.id])
         self.assertEqual(ctx.source_urls(), [picked.source_url])
 
+    def test_named_availability_does_not_return_category_decoys(self):
+        self._make(title="FX Directive A", category="Directives")
+        self._make(title="FX Directive B", category="Directives")
+
+        plan = build_plan("Do you have the Space Laser directive?", today=_TODAY)
+        ctx = build_structured_context(plan)
+
+        self.assertEqual(plan.availability_topic, "space laser")
+        self.assertEqual(ctx.total_count, 0)
+        self.assertEqual(ctx.matched_documents, ())
+
+    def test_generic_category_availability_keeps_category_matches(self):
+        self._make(title="FX Directive A", category="Directives")
+        self._make(title="FX Directive B", category="Directives")
+
+        plan = build_plan("Do you have any directives?", today=_TODAY)
+        ctx = build_structured_context(plan)
+
+        self.assertIsNone(plan.availability_topic)
+        self.assertEqual(ctx.total_count, 2)
+
+    def test_named_availability_matches_document_title(self):
+        document = self._make(title="Space Laser Directive", category="Directives")
+
+        ctx = build_structured_context(
+            build_plan("Do you have the Space Laser directive?", today=_TODAY)
+        )
+
+        self.assertEqual(ctx.total_count, 1)
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
+
+    def test_structured_facts_include_document_ids_for_inline_tags(self):
+        document = self._make(title="Tagged Directive", category="Directives")
+        ctx = build_structured_context(build_plan("List all directives", today=_TODAY))
+
+        self.assertIn(f"document id {document.id}", ctx.as_prompt_block().lower())
+
+    def test_latest_comparison_returns_two_documents(self):
+        older = self._make(title="Older", upload_year=2025, upload_month=1)
+        latest = self._make(title="Latest", upload_year=2026, upload_month=1)
+        self._make(title="Oldest", upload_year=2024, upload_month=1)
+
+        ctx = build_structured_context(
+            build_plan("Compare the latest two directives", today=_TODAY)
+        )
+
+        self.assertEqual(ctx.total_count, 3)
+        self.assertEqual(
+            [doc.id for doc in ctx.matched_documents], [latest.id, older.id]
+        )
+
 
 class MultiWindowRetrievalTests(TestCase):
     """D21: the plan may carry several date windows; retrieval unions them."""

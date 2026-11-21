@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
@@ -74,6 +74,18 @@ _CONVERSATIONAL_REFERENT_RE = re.compile(
     re.I,
 )
 
+_AVAILABILITY_FILLER_RE = re.compile(
+    r"\b(?:do|you|we|have|has|got|is|are|there|can|i|find|get|carry|"
+    r"available|any|some|the|a|an|please|in|your|collection|"
+    r"document|documents|file|files|publication|publications|"
+    r"directive|directives|regulation|regulations|proclamation|proclamations|"
+    r"guideline|guidelines|circular|circulars|notice|notices|form|forms|"
+    r"report|reports|bulletin|bulletins|latest|newest|recent|earliest|oldest|"
+    r"last|past|this|previous|month|quarter|year|released|published|from|"
+    r"about|regarding|on|of|for|with)\b",
+    re.I,
+)
+
 
 def _term_pattern(term: str) -> re.Pattern[str]:
     """Word-boundary pattern for a category name or alias string.
@@ -101,6 +113,21 @@ def _detect_categories(text: str) -> tuple[str, ...]:
             if name not in found:
                 found.append(name)
     return tuple(found)
+
+
+def _availability_topic(text: str, categories: tuple[str, ...]) -> str | None:
+    """Extract a subject while leaving category-only availability unscoped."""
+    candidate = _AVAILABILITY_FILLER_RE.sub(" ", text or "")
+    candidate = _YEAR_RE.sub(" ", candidate)
+    category_names = set(categories or _detect_categories(text or ""))
+    for entry in active_category_vocab():
+        if entry["name"] not in category_names:
+            continue
+        for term in (entry["name"], *entry.get("aliases", [])):
+            candidate = _term_pattern(term).sub(" ", candidate)
+    candidate = re.sub(r"[^\w\s/-]", " ", candidate, flags=re.UNICODE)
+    candidate = " ".join(candidate.split()).strip(" -/")
+    return candidate.lower() or None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +199,7 @@ class QueryPlan:
     categories: tuple[str, ...]
     date_windows: tuple[DateWindow, ...] = ()
     topic_text: str | None = None
+    availability_topic: str | None = None
     explicit_document_ids: tuple[int, ...] = ()
     conversation_scope: bool = False
     wants_count: bool = False
@@ -214,7 +242,13 @@ def build_plan(
         from .llm_router import RouterError, llm_build_plan
 
         try:
-            return llm_build_plan(question, explicit_document_ids=explicit_document_ids)
+            plan = llm_build_plan(question, explicit_document_ids=explicit_document_ids)
+            if plan.wants_availability:
+                return replace(
+                    plan,
+                    availability_topic=_availability_topic(question, plan.categories),
+                )
+            return plan
         except RouterError as exc:
             logger.warning("router fallback: %s", exc)
         except Exception as exc:  # provider SDKs raise assorted types
@@ -287,6 +321,9 @@ def build_regex_plan(
         categories=categories,
         date_windows=(date_window,) if date_window else (),
         topic_text=text if is_content else None,
+        availability_topic=(
+            _availability_topic(text, categories) if wants_availability else None
+        ),
         explicit_document_ids=tuple(explicit_document_ids),
         conversation_scope=(
             bool(explicit_document_ids)
