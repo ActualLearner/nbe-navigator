@@ -19,6 +19,7 @@ from documents.connectors.base import (
 )
 from documents.models import Document, Source
 from documents.services.embedder import embed_document
+from documents.services.embedding_lock import embedding_run_lock
 from documents.services.errors import DailyQuotaError
 from documents.services.extractor import extract_pdf_to_text
 from documents.services.html_harvester import harvest_html_page
@@ -228,6 +229,15 @@ def embed_pending_documents(source=None) -> tuple[int, int]:
     ``source`` optionally scopes the pass to one Source (used by ``sync_docs``
     when recording per-source run counts); None means all sources.
     """
+    with embedding_run_lock() as acquired:
+        if not acquired:
+            logger.info("Another embedding pass is active; skipping this pass.")
+            return 0, 0
+        return _embed_pending_documents(source=source)
+
+
+def _embed_pending_documents(source=None) -> tuple[int, int]:
+    """Run only after acquiring the shared embedding-stage lock."""
     embed_ok = embed_err = 0
 
     # iterator(): each row carries the full extracted markdown, so loading the

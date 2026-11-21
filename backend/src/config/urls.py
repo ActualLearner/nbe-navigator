@@ -96,11 +96,11 @@ def trigger_embed(request):
         return err
     from documents.services.etl import (
         embed_pending_documents,
-        summarize_embedded_documents,
+        summarize_pending_documents,
     )
 
     embed_ok, embed_err = embed_pending_documents()
-    summary_ok, summary_err = summarize_embedded_documents()
+    summary_ok, summary_err = summarize_pending_documents()
     return JsonResponse(
         {
             "status": "done",
