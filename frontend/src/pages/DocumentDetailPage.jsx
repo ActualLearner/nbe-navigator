@@ -56,8 +56,12 @@ function MetaCell({ label, value, mono }) {
 }
 
 export default function DocumentDetailPage() {
-  const { user } = useAuth()
   const { documentId } = useParams()
+  return <DocumentDetail key={documentId} documentId={documentId} />
+}
+
+function DocumentDetail({ documentId }) {
+  const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   // Seed from the build-time snapshot so the prerendered HTML (and the first
@@ -72,9 +76,11 @@ export default function DocumentDetailPage() {
   const [question, setQuestion] = useState('')
   const [markdownLoading, setMarkdownLoading] = useState(false)
   const markdownRequested = useRef(false)
+  const activeRef = useRef(true)
 
   useEffect(() => {
     let alive = true
+    activeRef.current = true
     markdownRequested.current = false
     if (!seed) setLoading(true)
     setError('')
@@ -86,7 +92,7 @@ export default function DocumentDetailPage() {
         if (alive && !seed) setError(getErrorMessage(err, 'Could not load this document.'))
       })
       .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false }
+    return () => { alive = false; activeRef.current = false }
   }, [documentId, seed])
 
   // Funnel analytics: one document_opened event per loaded document. Waits
@@ -104,12 +110,13 @@ export default function DocumentDetailPage() {
     markdownRequested.current = true
     setMarkdownLoading(true)
     api.documents.get(documentId, { includeMarkdown: true })
-      .then(data => setDoc(prev => ({ ...prev, ...data })))
+      .then(data => { if (activeRef.current) setDoc(prev => ({ ...prev, ...data })) })
       .catch(err => {
+        if (!activeRef.current) return
         markdownRequested.current = false
         toast.error(getErrorMessage(err, 'Could not load the extracted text.'))
       })
-      .finally(() => setMarkdownLoading(false))
+      .finally(() => { if (activeRef.current) setMarkdownLoading(false) })
   }
 
   async function toggleSave() {
