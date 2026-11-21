@@ -65,6 +65,47 @@ curl https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/?deep=1
 
 Expect `{"status": "ok", "database": "ok"}`. Check `heroku releases` shows the release phase task succeeded.
 
+### One-time guarded quota migration (#204)
+
+`chat.0009_ratelimitcounter_window_kind` changes counter identities. Its
+post-migration rows are incompatible with the old application's counter
+lookups and inserts. The release script and the Docker entrypoint's migration
+path therefore run `guard_rate_limit_migration` **before any migration**. If
+0009 is pending, deployment fails closed unless an operator explicitly sets
+`RATE_LIMIT_MIGRATION_DRAINED=true`. A failed guard leaves the database and the
+currently running release unchanged. Once 0009 is applied, this confirmation
+is no longer needed for later releases.
+
+This flag records an operator's confirmation; it does not stop traffic or
+drain processes. Do not set it merely to bypass a failed automatic deployment.
+An operator must perform this maintenance deployment explicitly:
+
+1. Pause automatic deployments and scheduling while arranging the maintenance
+   window. Enable maintenance mode on every backend serving this database,
+   scale its web processes to zero, and wait for old web processes to exit.
+   Stop or drain one-off jobs and any other old application processes using
+   the same database. Confirm no old writer remains before continuing.
+2. Only after the drain, set `RATE_LIMIT_MIGRATION_DRAINED=true` for the backend
+   release environment and deploy this version. Keep web processes at zero
+   and maintenance mode enabled while the release runs migration 0009.
+   Initial installations with no old writers also require this explicit
+   confirmation before their first migration.
+3. Verify the release succeeded and `python src/manage.py showmigrations chat`
+   reports 0009 applied. If it failed, keep traffic stopped and investigate;
+   do not start old code against a partially changed schema.
+4. Unset `RATE_LIMIT_MIGRATION_DRAINED`, start the new web release, and verify
+   it boots successfully. Resume traffic and scheduling, then check the deep
+   health endpoint and a chat request. Restore automatic deployments.
+
+**Rollback of this change also requires stopped writers.** Enter maintenance,
+scale web processes to zero, and stop/drain one-offs as above. With this
+version's migration files still available, inspect the migration plan and
+run `python src/manage.py migrate chat 0008_chattransfertoken` before restoring
+the old application release. The reverse migration conservatively combines
+colliding counts without resetting usage. Confirm the reverse migration
+succeeded, restore the old code, then resume web traffic and scheduling.
+`heroku releases:rollback` alone does not reverse the database migration.
+
 ### 5. Harvest scheduling (D7, final)
 
 **Heroku Scheduler runs the pipeline hourly** as a one-off Basic dyno: `python src/manage.py sync_docs --all --trigger scheduler` (~$2–3/mo within the student credit). Configured in Dashboard → birr-ai-api-eu → Scheduler — the one piece of Heroku with no CLI/API.
@@ -101,4 +142,4 @@ GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl
 
 ## Rollback
 
-Repoint `VITE_API_URL` at the Render URL and redeploy Vercel — until Render services are deleted, rollback is one env var + redeploy. After Render deletion, rollback is `heroku releases:rollback <v>` for backend regressions.
+Repoint `VITE_API_URL` at the Render URL and redeploy Vercel — until Render services are deleted, rollback is one env var + redeploy. After Render deletion, rollback is `heroku releases:rollback <v>` for backend regressions. For the quota-counter identity change (#204), first follow the guarded maintenance rollback above; restoring old application code against migration 0009 is unsafe.
