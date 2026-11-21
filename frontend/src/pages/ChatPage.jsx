@@ -148,20 +148,26 @@ export default function ChatPage() {
   useEffect(() => {
     if (!activeId) {
       setMessages([])
+      setLoading(false)
       return
     }
     if (skipNextLoadRef.current === activeId) {
       skipNextLoadRef.current = null
+      setLoading(false)
       return
     }
+    let alive = true
+    setMessages([])
     setLoading(true)
     api.sessions.get(activeId)
-      .then(data => setMessages(data.messages || []))
+      .then(data => { if (alive) setMessages(data.messages || []) })
       .catch(error => {
+        if (!alive) return
         console.error(error)
         navigate('/chat', { replace: true })
       })
-      .finally(() => setLoading(false))
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
   }, [activeId, navigate])
 
   useEffect(() => {
