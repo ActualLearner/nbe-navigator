@@ -64,7 +64,7 @@ class ChatMessage(models.Model):
 class RateLimitCounter(models.Model):
     """Per-user, per-action spend in fixed UTC windows (D36, #143).
 
-    One row per (user, action, window_start); the count is spent with an
+    One row per (user, action, window_kind, window_start); count is spent with an
     atomic conditional ``UPDATE ... WHERE count < limit`` so concurrent
     requests can never overshoot the limit. Fixed windows (day/minute) keep
     the 429 reset time trivially stateable. Browsing/index/search are never
@@ -77,14 +77,22 @@ class RateLimitCounter(models.Model):
         related_name="rate_limit_counters",
     )
     action = models.CharField(max_length=32)
+    window_kind = models.CharField(
+        max_length=10,
+        choices=[("per_day", "Per day"), ("per_minute", "Per minute")],
+    )
     window_start = models.DateTimeField()
     count = models.PositiveIntegerField(default=0)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "action", "window_start"],
-                name="chat_ratelimit_unique_user_action_window",
+                fields=["user", "action", "window_kind", "window_start"],
+                name="chat_ratelimit_unique_window",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(window_kind__in=["per_day", "per_minute"]),
+                name="chat_ratelimit_valid_window_kind",
             ),
         ]
         indexes = [
@@ -96,7 +104,7 @@ class RateLimitCounter(models.Model):
 
     def __str__(self) -> str:
         return (
-            f"{self.user_id} {self.action} "
+            f"{self.user_id} {self.action} {self.window_kind} "
             f"@{self.window_start:%Y-%m-%d %H:%M} ×{self.count}"
         )
 

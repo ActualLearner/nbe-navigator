@@ -39,6 +39,49 @@ class EnforceQuotaServiceTests(TransactionTestCase):
         )
         self.assertEqual(minute.count, 1)
 
+    def test_midnight_allows_the_configured_number_of_requests(self):
+        midnight = NOW.replace(hour=0, minute=0, second=1, microsecond=0)
+
+        enforce_chat_message_quota(self.user, now=midnight)
+        enforce_chat_message_quota(self.user, now=midnight)
+
+        counters = RateLimitCounter.objects.filter(user=self.user)
+        self.assertEqual(counters.count(), 2)
+        self.assertEqual(sorted(counters.values_list("count", flat=True)), [2, 2])
+        with self.assertRaises(RateLimitExceeded) as ctx:
+            enforce_chat_message_quota(self.user, now=midnight)
+        self.assertEqual(ctx.exception.kind, "per_day")
+
+    @override_settings(
+        RATE_LIMITS={"free": {"chat_message": {"per_day": 3, "per_minute": 1}}}
+    )
+    def test_midnight_burst_refunds_only_daily_and_next_minute_resets(self):
+        midnight = NOW.replace(hour=0, minute=0, second=1, microsecond=0)
+        enforce_chat_message_quota(self.user, now=midnight)
+
+        with self.assertRaises(RateLimitExceeded) as ctx:
+            enforce_chat_message_quota(self.user, now=midnight)
+        self.assertEqual(ctx.exception.kind, "per_minute")
+        self.assertEqual(ctx.exception.reset_at, midnight.replace(minute=1, second=0))
+        self.assertEqual(
+            sorted(
+                RateLimitCounter.objects.filter(user=self.user).values_list(
+                    "count", flat=True
+                )
+            ),
+            [1, 1],
+        )
+
+        enforce_chat_message_quota(self.user, now=midnight.replace(minute=1))
+        self.assertEqual(
+            sorted(
+                RateLimitCounter.objects.filter(user=self.user).values_list(
+                    "count", flat=True
+                )
+            ),
+            [1, 1, 2],
+        )
+
     @override_settings(
         RATE_LIMITS={"free": {"chat_message": {"per_day": 2, "per_minute": 2}}}
     )
@@ -80,6 +123,7 @@ class EnforceQuotaServiceTests(TransactionTestCase):
         RateLimitCounter.objects.create(
             user=self.user,
             action="chat_message",
+            window_kind="per_minute",
             window_start=NOW.replace(second=0, microsecond=0),
             count=1,
         )

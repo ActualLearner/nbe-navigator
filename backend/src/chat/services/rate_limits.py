@@ -78,10 +78,18 @@ def _spend(user, action: str, kind: str, limit: int, now: datetime) -> None:
     assert limit >= 1, f"{action}.{kind} limit must be >= 1, got {limit}"
     start = _window_start(now, kind)
     RateLimitCounter.objects.get_or_create(
-        user=user, action=action, window_start=start, defaults={"count": 0}
+        user=user,
+        action=action,
+        window_kind=kind,
+        window_start=start,
+        defaults={"count": 0},
     )
     updated = RateLimitCounter.objects.filter(
-        user=user, action=action, window_start=start, count__lt=limit
+        user=user,
+        action=action,
+        window_kind=kind,
+        window_start=start,
+        count__lt=limit,
     ).update(count=F("count") + 1)
     if not updated:
         raise RateLimitExceeded(
@@ -93,7 +101,11 @@ def _refund(user, action: str, kind: str, now: datetime) -> None:
     """Undo a spend (best-effort) when a later window's check fails."""
     start = _window_start(now, kind)
     RateLimitCounter.objects.filter(
-        user=user, action=action, window_start=start, count__gt=0
+        user=user,
+        action=action,
+        window_kind=kind,
+        window_start=start,
+        count__gt=0,
     ).update(count=F("count") - 1)
 
 
