@@ -11,9 +11,10 @@ import asyncio
 import logging
 import re
 
+from django.conf import settings
+
 from core.llm import GroqClient
 from core.prompts import PromptTemplate
-from django.conf import settings
 from documents.services.token_utils import estimate_tokens
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ CONTENT_THRESHOLD = 200
 MAX_RETRIES = 2
 
 _LEAKED_PREFIX_RE = re.compile(
-    r"^here is (?:an? )?\d+(?:\s*[-–]\s*\d+)?\s*-?\s*"  # noqa: E501 — keep pattern whole
+    r"^here is (?:an? )?\d+(?:\s*[-–]\s*\d+)?\s*-?\s*"
     r"sentence summary of the document:\s*",
     re.IGNORECASE,
 )

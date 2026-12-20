@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import logging
 
-from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
+
+from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
 
 logger = logging.getLogger(__name__)
 

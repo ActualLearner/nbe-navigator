@@ -12,6 +12,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.test import TestCase
+
 from documents.connectors import get_connector
 from documents.connectors.ecma import ECMA_CATEGORY_VOCAB, ECMA_PDF_SEEDS, EcmaConnector
 from documents.models import Document, Source

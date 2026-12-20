@@ -10,9 +10,10 @@ from __future__ import annotations
 import logging
 import re
 
-from alerts.models import AlertEvent
 from django.db import transaction
 from django.db.models import Q
+
+from alerts.models import AlertEvent
 from documents.models import Source
 
 logger = logging.getLogger(__name__)

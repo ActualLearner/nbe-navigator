@@ -1,7 +1,8 @@
 """One plan builder: question in, complete plan out."""
 
-from chat.services.question_signals import build_plan
 from django.test import TestCase
+
+from chat.services.question_signals import build_plan
 from documents.models import Source
 from documents.tests import factories
 

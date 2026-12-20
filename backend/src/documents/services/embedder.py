@@ -5,6 +5,7 @@ import logging
 import re as _re
 
 from asgiref.sync import sync_to_async
+
 from core.document import Chunk
 from core.splitter import RecursiveCharacterTextSplitter
 from core.vector_store import VectorAdapter, get_vector_store

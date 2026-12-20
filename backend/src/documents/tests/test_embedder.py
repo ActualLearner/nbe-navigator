@@ -6,8 +6,9 @@ patching, no environment mutation.
 """
 
 from asgiref.sync import async_to_sync
-from core.vector_store import DummyVectorAdapter
 from django.test import TestCase
+
+from core.vector_store import DummyVectorAdapter
 from documents.services.embedder import embed_document
 from documents.tests.factories import create_document
 

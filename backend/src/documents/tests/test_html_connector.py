@@ -1,6 +1,7 @@
 """NBE informational HTML pages connector (#70, D3)."""
 
 from django.test import TestCase
+
 from documents.connectors import (
     CONNECTOR_REGISTRY,
     active_connectors,

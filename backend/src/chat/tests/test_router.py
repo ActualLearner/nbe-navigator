@@ -1,8 +1,9 @@
 from datetime import date
 
+from django.test import TestCase
+
 from chat.acceptance.questions import CATALOGUE
 from chat.services.question_signals import build_plan
-from django.test import TestCase
 from documents.tests import factories
 
 # Map a catalogue output_type to the plan.intent(s) that satisfy it. "scoped"

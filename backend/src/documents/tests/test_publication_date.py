@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.test import SimpleTestCase, TestCase
+
 from documents.serializers import DocumentSerializer
 from documents.services import etl
 from documents.services.extractor import markdown_has_content

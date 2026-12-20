@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import requests
+
 from alerts.services.events import (
     detect_and_record_amendments,
     record_new_document_event,

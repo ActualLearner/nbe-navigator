@@ -1,11 +1,12 @@
 import uuid
 
-from alerts.models import AlertSubscription
-from alerts.services.mailer import unsubscribe_url
 from django.test import TestCase, override_settings
 from django.urls import resolve
-from documents.tests.factories import source
 from rest_framework.test import APIClient
+
+from alerts.models import AlertSubscription
+from alerts.services.mailer import unsubscribe_url
+from documents.tests.factories import source
 from users.models import User
 
 

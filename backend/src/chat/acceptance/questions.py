@@ -1,6 +1,6 @@
 import enum
 from dataclasses import dataclass, field
-from typing import Literal, Optional
+from typing import Literal
 
 
 class CapabilityClass(enum.Enum):
@@ -23,7 +23,7 @@ class AcceptanceQuestion:
     capability_class: CapabilityClass
     expected_route: Literal["structured", "semantic", "hybrid", "structural_only"]
     expected_categories: list[str] = field(default_factory=list)
-    expected_selection: Optional[Literal["latest", "earliest"]] = None
+    expected_selection: Literal["latest", "earliest"] | None = None
     requires_scope: bool = False
     output_type: Literal[
         "count", "availability", "list", "fact", "summary", "comparison", "scoped"
@@ -317,8 +317,7 @@ CATALOGUE = [
     AcceptanceQuestion(
         id="q36",
         text=(
-            "What are the minimum capital requirements for "
-            "payment instrument issuers?"
+            "What are the minimum capital requirements for payment instrument issuers?"
         ),
         capability_class=CapabilityClass.TARGETED_FACT,
         expected_route="semantic",

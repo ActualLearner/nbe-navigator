@@ -1,9 +1,10 @@
 import uuid
 
-from alerts.models import WatchlistEntry
 from django.test import TestCase
-from documents.tests.factories import create_document, source
 from rest_framework.test import APIClient
+
+from alerts.models import WatchlistEntry
+from documents.tests.factories import create_document, source
 from users.models import User
 
 

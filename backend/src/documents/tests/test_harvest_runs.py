@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import TestCase
+
 from documents.models import HarvestRun
 from documents.services.pdf_harvester import HarvestSummary
 from documents.tests.factories import seed_sources, source
@@ -85,14 +86,16 @@ class SyncDocsHarvestRunTests(TestCase):
         self.assertEqual(run.trigger, "scheduler")
 
     def test_embed_and_summarize_stages_update_run_counts(self):
-        with patch(
-            HARVEST,
-            return_value=HarvestSummary(
-                pages_visited=1, pdf_links_found=2, documents_created=2, extracted=2
+        with (
+            patch(
+                HARVEST,
+                return_value=HarvestSummary(
+                    pages_visited=1, pdf_links_found=2, documents_created=2, extracted=2
+                ),
             ),
-        ), patch(EMBED, return_value=(5, 1)) as mock_embed, patch(
-            SUMMARIZE, return_value=(3, 0)
-        ) as mock_summarize:
+            patch(EMBED, return_value=(5, 1)) as mock_embed,
+            patch(SUMMARIZE, return_value=(3, 0)) as mock_summarize,
+        ):
             call_command("sync_docs", "--source", "nbe", "--stage", "all")
 
         mock_embed.assert_called_once()
@@ -112,9 +115,11 @@ class SyncDocsHarvestRunTests(TestCase):
         """
         nbe = source("nbe")
         source("esx")
-        with patch(HARVEST, return_value=HarvestSummary()), patch(
-            EMBED, return_value=(0, 0)
-        ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
+        with (
+            patch(HARVEST, return_value=HarvestSummary()),
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize,
+        ):
             call_command("sync_docs", "--source", "nbe", "--stage", "all")
 
         mock_embed.assert_called_once_with(source=nbe)
@@ -124,13 +129,14 @@ class SyncDocsHarvestRunTests(TestCase):
         """--all embeds/summarizes each source with its own source scoping."""
         from documents.connectors import CONNECTOR_REGISTRY
 
-        with patch.dict(
-            CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
-        ), patch(HARVEST, return_value=HarvestSummary()), patch(
-            EMBED, return_value=(0, 0)
-        ) as mock_embed, patch(
-            SUMMARIZE, return_value=(0, 0)
-        ) as mock_summarize:
+        with (
+            patch.dict(
+                CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
+            ),
+            patch(HARVEST, return_value=HarvestSummary()),
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize,
+        ):
             call_command("sync_docs", "--all")
 
         embed_sources = {c.kwargs["source"].slug for c in mock_embed.call_args_list}
@@ -153,12 +159,13 @@ class SyncDocsHarvestRunTests(TestCase):
 
         from documents.connectors import CONNECTOR_REGISTRY
 
-        with patch.dict(
-            CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
-        ), patch(HARVEST, side_effect=fake_harvest), patch(
-            EMBED, return_value=(0, 0)
-        ), patch(
-            SUMMARIZE, return_value=(0, 0)
+        with (
+            patch.dict(
+                CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
+            ),
+            patch(HARVEST, side_effect=fake_harvest),
+            patch(EMBED, return_value=(0, 0)),
+            patch(SUMMARIZE, return_value=(0, 0)),
         ):
             call_command("sync_docs", "--all")
 
@@ -172,9 +179,11 @@ class SyncDocsHarvestRunTests(TestCase):
         self.assertEqual(esx_run.new_documents, 1)
 
     def test_every_invocation_produces_per_source_runs(self):
-        with patch(HARVEST, return_value=HarvestSummary()), patch(
-            EMBED, return_value=(0, 0)
-        ), patch(SUMMARIZE, return_value=(0, 0)):
+        with (
+            patch(HARVEST, return_value=HarvestSummary()),
+            patch(EMBED, return_value=(0, 0)),
+            patch(SUMMARIZE, return_value=(0, 0)),
+        ):
             call_command("sync_docs", "--source", "nbe")
 
         self.assertEqual(HarvestRun.objects.filter(source=source("nbe")).count(), 1)

@@ -6,11 +6,12 @@ import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
-from alerts.models import AlertDelivery, AlertEvent, AlertSubscription
-from alerts.services.delivery import process_alert_deliveries
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
+
+from alerts.models import AlertDelivery, AlertEvent, AlertSubscription
+from alerts.services.delivery import process_alert_deliveries
 from documents.tests.factories import create_document, source
 from users.models import User
 

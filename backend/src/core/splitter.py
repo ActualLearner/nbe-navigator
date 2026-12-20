@@ -7,7 +7,8 @@ matching the character splitting and whitespace stripping semantics.
 from __future__ import annotations
 
 import re
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from core.document import Chunk
 

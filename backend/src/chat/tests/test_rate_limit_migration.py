@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
+
 from users.tests import create_test_user
 
 
@@ -21,7 +22,7 @@ class RateLimitWindowMigrationTests(TransactionTestCase):
         user = create_test_user(email="migration@example.com")
         old_apps = self._migrate(self.old_target)
         OldCounter = old_apps.get_model("chat", "RateLimitCounter")
-        midnight = datetime(2026, 11, 21, tzinfo=timezone.utc)
+        midnight = datetime(2026, 11, 21, tzinfo=UTC)
         minute = midnight.replace(hour=12, minute=34)
         for start, count in ((midnight, 7), (minute, 2)):
             OldCounter.objects.create(

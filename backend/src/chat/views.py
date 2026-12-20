@@ -4,7 +4,6 @@ import time
 
 from adrf.views import APIView as AsyncAPIView
 from asgiref.sync import sync_to_async
-from core.prompts import AIMessage, BaseMessage, HumanMessage
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
@@ -14,6 +13,8 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from core.prompts import AIMessage, BaseMessage, HumanMessage
 
 from .models import ChatMessage, ChatSession
 from .serializers import (
@@ -308,8 +309,7 @@ class ChatEndpoint(AsyncAPIView):
                 code = "rate_limited_daily"
             else:
                 detail = (
-                    "You're sending messages too quickly. Wait a moment "
-                    "and try again."
+                    "You're sending messages too quickly. Wait a moment and try again."
                 )
                 code = "rate_limited_burst"
             return Response(
@@ -402,7 +402,9 @@ class ChatEndpoint(AsyncAPIView):
                     answer_document_ids = (
                         list(document_tag_ids)
                         if document_tag_ids
-                        else [d["id"] for d in documents] if documents else []
+                        else [d["id"] for d in documents]
+                        if documents
+                        else []
                     )
                     ai_message = await _persist_ai_reply(
                         session.id,

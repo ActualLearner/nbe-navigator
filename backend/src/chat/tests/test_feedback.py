@@ -2,9 +2,10 @@
 
 import uuid
 
-from chat.models import ChatMessage, ChatSession
 from django.test import TestCase
 from rest_framework.test import APIClient
+
+from chat.models import ChatMessage, ChatSession
 from users.models import User
 
 

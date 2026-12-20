@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.test import TestCase
+
 from documents.connectors import DiscoveredItem, get_connectors
 from documents.connectors.mor import MOR_CATEGORY_VOCAB, MoRConnector
 

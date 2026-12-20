@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from django.test import TestCase
+
 from documents.connectors import base as connectors_base
 from documents.connectors.base import SF_PAGED_PARAM, PdfSeed, WordPressConnector
 from documents.connectors.nbe import NBE_PDF_SEEDS, NbePdfConnector

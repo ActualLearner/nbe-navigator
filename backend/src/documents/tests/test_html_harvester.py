@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import requests
 from django.test import TestCase
+
 from documents.services.html_harvester import (
     MIN_EXTRACT_CHARS,
     extract_markdown,
@@ -193,9 +194,7 @@ customers are advised to settle their outstanding matters directly with
 the appointed liquidator at the head office in Addis Ababa.</p>
 </main>
 </body></html>
-""" % (
-        (AMHARIC_BLOCK + " ") * 8
-    )
+""" % ((AMHARIC_BLOCK + " ") * 8)
 
     ALL_AMHARIC_PAGE = """
 <html><body>
@@ -203,9 +202,7 @@ the appointed liquidator at the head office in Addis Ababa.</p>
 <p>%s</p>
 </main>
 </body></html>
-""" % (
-        (AMHARIC_BLOCK + " ") * 8
-    )
+""" % ((AMHARIC_BLOCK + " ") * 8)
 
     def _doc(self):
         return create_document(

@@ -15,6 +15,7 @@ from typing import Final
 
 import requests
 import trafilatura
+
 from documents.connectors.base import DEFAULT_TIMEOUT_SECONDS
 from documents.models import Document
 from documents.services.html_to_markdown import html_to_markdown

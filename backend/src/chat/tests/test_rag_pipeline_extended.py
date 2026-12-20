@@ -1,10 +1,11 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.test import TransactionTestCase
+
 from chat.services.rag_chain import RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import GeminiClient, GroqClient
 from core.prompts import AIMessage, HumanMessage
-from django.test import TransactionTestCase
 
 from .helpers import drain as _drain
 from .test_orchestrator import FakeVectorAdapter

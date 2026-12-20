@@ -1,11 +1,12 @@
 import uuid
 from unittest.mock import patch
 
+from django.core import mail
+from django.test import TestCase, override_settings
+
 from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
 from alerts.services.delivery import process_alert_deliveries
 from alerts.services.events import detect_and_record_amendments
-from django.core import mail
-from django.test import TestCase, override_settings
 from documents.connectors.base import DiscoveredItem
 from documents.services.pdf_harvester import register_document
 from documents.tests.factories import create_document, source
@@ -172,11 +173,14 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
             dummy_path = Path(_f.name)
         self.addCleanup(lambda: dummy_path.unlink(missing_ok=True))
 
-        with patch(
-            "documents.services.etl.download_pdf_to_file", return_value=dummy_path
-        ), patch(
-            "documents.services.etl.extract_pdf_to_text",
-            return_value="English text content for SBB/85/2023.",
+        with (
+            patch(
+                "documents.services.etl.download_pdf_to_file", return_value=dummy_path
+            ),
+            patch(
+                "documents.services.etl.extract_pdf_to_text",
+                return_value="English text content for SBB/85/2023.",
+            ),
         ):
             summary = harvest_source(MockAmendmentConnector())
 
@@ -484,17 +488,22 @@ class WatchlistAndOutboxDeliveryTests(TestCase):
         NEW_HASH = "new_hash_abc123"
         FAKE_MARKDOWN = "A" * 300  # > MIN_EXTRACT_CHARS
 
-        with patch(
-            "documents.services.html_harvester.fetch_page_html",
-            return_value="<html><body>Updated content</body></html>",
-        ), patch(
-            "documents.services.html_harvester.extract_markdown",
-            return_value=FAKE_MARKDOWN,
-        ), patch(
-            "documents.services.html_harvester.content_hash",
-            return_value=NEW_HASH,
-        ), patch(
-            "documents.services.etl.persist_extracted_markdown",
+        with (
+            patch(
+                "documents.services.html_harvester.fetch_page_html",
+                return_value="<html><body>Updated content</body></html>",
+            ),
+            patch(
+                "documents.services.html_harvester.extract_markdown",
+                return_value=FAKE_MARKDOWN,
+            ),
+            patch(
+                "documents.services.html_harvester.content_hash",
+                return_value=NEW_HASH,
+            ),
+            patch(
+                "documents.services.etl.persist_extracted_markdown",
+            ),
         ):
             from documents.services.html_harvester import harvest_html_page
 

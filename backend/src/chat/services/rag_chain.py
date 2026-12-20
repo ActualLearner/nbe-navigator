@@ -25,6 +25,7 @@ from typing import Any
 
 import sentry_sdk
 from asgiref.sync import sync_to_async
+
 from core.llm import GroqClient
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
@@ -158,7 +159,7 @@ class RagChatBot:
         cls,
         model_name: str | None = None,
         temperature: float | None = None,
-    ) -> "RagChatBot":
+    ) -> RagChatBot:
         """Async factory — the only correct way to instantiate RagChatBot."""
         from django.conf import settings
 

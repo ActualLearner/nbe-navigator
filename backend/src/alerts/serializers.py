@@ -1,5 +1,6 @@
-from documents.models import Document, Source
 from rest_framework import serializers
+
+from documents.models import Document, Source
 
 from .models import AlertDelivery, AlertSubscription, WatchlistEntry
 

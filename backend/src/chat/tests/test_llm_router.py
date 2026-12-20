@@ -7,12 +7,13 @@ import json
 from datetime import date
 from unittest.mock import patch
 
+from django.test import TestCase, override_settings
+
 from chat.services import llm_router
 from chat.services.llm_router import RouterError, llm_build_plan
 from chat.services.question_signals import build_plan
 from chat.services.structured_retrieval import build_structured_context
 from core.prompts import AIMessage
-from django.test import TestCase, override_settings
 from documents.tests import factories
 
 from .helpers import TODAY as _TODAY

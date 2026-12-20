@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timezone
-from typing import ClassVar, Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from typing import ClassVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
+
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     DiscoveredItem,
@@ -127,7 +129,7 @@ def _row_update_date(anchor) -> tuple[int | None, int | None]:
     cell = row.find("td", class_="__dt_col_update_date") if row is not None else None
     raw_order = cell.get("data-order") if cell is not None else None
     try:
-        updated = datetime.fromtimestamp(int(raw_order), tz=timezone.utc)
+        updated = datetime.fromtimestamp(int(raw_order), tz=UTC)
     except (TypeError, ValueError, OSError, OverflowError):
         return None, None
     return updated.year, updated.month

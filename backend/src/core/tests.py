@@ -6,6 +6,9 @@ seam; adapter-kind selection tests use ``override_settings`` +
 """
 
 from asgiref.sync import async_to_sync
+from django.core.exceptions import ImproperlyConfigured
+from django.test import TestCase, override_settings
+
 from core.document import Chunk as LCDocument
 from core.vector_store import (
     DummyVectorAdapter,
@@ -15,8 +18,6 @@ from core.vector_store import (
     metadata_source_filter,
     reset_vector_provider,
 )
-from django.core.exceptions import ImproperlyConfigured
-from django.test import TestCase, override_settings
 
 
 def _doc(text: str, source: str, source_url: str) -> LCDocument:
@@ -429,8 +430,9 @@ class PgVectorStoreSchemaTests(TestCase):
 
 class LLMClientTests(TestCase):
     def test_gemini_client_defaults_to_gemini_model_not_groq(self):
-        from core.llm import GeminiClient
         from django.conf import settings
+
+        from core.llm import GeminiClient
 
         with self.settings(GROQ_MODEL="groq-llama-custom-model"):
             client = GeminiClient()

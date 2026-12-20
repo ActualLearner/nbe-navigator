@@ -1,8 +1,9 @@
 import uuid
 
-from alerts.models import AlertDelivery, AlertEvent, AlertSubscription
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+
+from alerts.models import AlertDelivery, AlertEvent, AlertSubscription
 from documents.tests.factories import create_document, source
 from users.models import User
 

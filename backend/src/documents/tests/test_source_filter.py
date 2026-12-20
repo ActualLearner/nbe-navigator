@@ -1,4 +1,6 @@
 from django.test import TestCase
+from rest_framework.test import APIRequestFactory
+
 from documents.models import Document
 from documents.tests.factories import create_document, seed_sources, source
 from documents.views import (
@@ -6,7 +8,6 @@ from documents.views import (
     DocumentIndexView,
     SourceCategoryGroupsView,
 )
-from rest_framework.test import APIRequestFactory
 
 
 def get_index(**params):

@@ -5,6 +5,7 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
+
 from documents.connectors import CONNECTOR_REGISTRY
 from documents.connectors.mor import MoRConnector
 from documents.services.pdf_harvester import HarvestSummary
@@ -52,9 +53,11 @@ class SyncDocsSelectionTests(TestCase):
             call_command("sync_docs", "--source", "nope")
 
     def test_stage_harvest_only_runs_harvest(self):
-        with patch(HARVEST, return_value=HarvestSummary()) as mock_harvest, patch(
-            EMBED, return_value=(0, 0)
-        ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
+        with (
+            patch(HARVEST, return_value=HarvestSummary()) as mock_harvest,
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize,
+        ):
             call_command("sync_docs", "--source", "nbe", "--stage", "harvest")
 
         # nbe registers two connectors (PDF listings + HTML pages, #70).
@@ -63,9 +66,11 @@ class SyncDocsSelectionTests(TestCase):
         mock_summarize.assert_not_called()
 
     def test_stage_embed_only_runs_embed(self):
-        with patch(HARVEST, return_value=HarvestSummary()) as mock_harvest, patch(
-            EMBED, return_value=(0, 0)
-        ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
+        with (
+            patch(HARVEST, return_value=HarvestSummary()) as mock_harvest,
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize,
+        ):
             call_command("sync_docs", "--source", "nbe", "--stage", "embed")
 
         mock_harvest.assert_not_called()
@@ -73,9 +78,11 @@ class SyncDocsSelectionTests(TestCase):
         mock_summarize.assert_not_called()
 
     def test_default_stage_runs_all(self):
-        with patch(HARVEST, return_value=HarvestSummary()) as mock_harvest, patch(
-            EMBED, return_value=(0, 0)
-        ) as mock_embed, patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize:
+        with (
+            patch(HARVEST, return_value=HarvestSummary()) as mock_harvest,
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)) as mock_summarize,
+        ):
             call_command("sync_docs", "--source", "nbe")
 
         # Both nbe connectors (PDF + HTML pages) harvest; embed/summarize
@@ -92,15 +99,16 @@ class SyncDocsAllTests(TestCase):
 
     def test_all_runs_connectors_concurrently(self):
         """--all harvests every active, registered source through a pool."""
-        with patch.dict(
-            CONNECTOR_REGISTRY,
-            {"esx": (_EsxConnector,), "mor": (MoRConnector,)},
-        ), patch(
-            HARVEST, return_value=HarvestSummary(pages_visited=1)
-        ) as mock_harvest, patch(
-            EMBED, return_value=(0, 0)
-        ), patch(
-            SUMMARIZE, return_value=(0, 0)
+        with (
+            patch.dict(
+                CONNECTOR_REGISTRY,
+                {"esx": (_EsxConnector,), "mor": (MoRConnector,)},
+            ),
+            patch(
+                HARVEST, return_value=HarvestSummary(pages_visited=1)
+            ) as mock_harvest,
+            patch(EMBED, return_value=(0, 0)),
+            patch(SUMMARIZE, return_value=(0, 0)),
         ):
             call_command("sync_docs", "--all")
 
@@ -117,13 +125,14 @@ class SyncDocsAllTests(TestCase):
                 raise RuntimeError("nbe exploded")
             return HarvestSummary(pages_visited=2, documents_created=1)
 
-        with patch.dict(
-            CONNECTOR_REGISTRY,
-            {"esx": (_EsxConnector,), "mor": (MoRConnector,)},
-        ), patch(HARVEST, side_effect=fake_harvest), patch(
-            EMBED, return_value=(0, 0)
-        ), patch(
-            SUMMARIZE, return_value=(0, 0)
+        with (
+            patch.dict(
+                CONNECTOR_REGISTRY,
+                {"esx": (_EsxConnector,), "mor": (MoRConnector,)},
+            ),
+            patch(HARVEST, side_effect=fake_harvest),
+            patch(EMBED, return_value=(0, 0)),
+            patch(SUMMARIZE, return_value=(0, 0)),
         ):
             call_command("sync_docs", "--all")
 

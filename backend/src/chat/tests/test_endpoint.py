@@ -1,11 +1,12 @@
 """HTTP contract of the SSE chat endpoint (auth, ownership, streaming)."""
 
 from asgiref.sync import async_to_sync
+from django.test import TransactionTestCase
+from rest_framework.test import APIClient
+
 from chat.models import ChatMessage, ChatSession
 from chat.services.rag_chain import AnswerResult
-from django.test import TransactionTestCase
 from documents.tests.factories import create_document
-from rest_framework.test import APIClient
 from users.models import User
 
 

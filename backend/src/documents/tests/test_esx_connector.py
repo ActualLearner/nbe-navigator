@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
+
 from documents.connectors import get_connector
 from documents.connectors.base import PdfSeed
 from documents.connectors.esx import ESX_CATEGORY_VOCAB, ESX_PDF_SEEDS, ESXConnector

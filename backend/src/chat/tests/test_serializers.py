@@ -2,9 +2,10 @@
 
 import uuid
 
+from django.test import TestCase
+
 from chat.models import ChatMessage, ChatSession
 from chat.serializers import MessageSerializer
-from django.test import TestCase
 from users.models import User
 
 

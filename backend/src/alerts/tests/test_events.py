@@ -5,9 +5,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from unittest.mock import patch
 
+from django.test import TestCase
+
 from alerts.models import AlertEvent
 from alerts.services.events import record_new_document_event
-from django.test import TestCase
 from documents.connectors.base import DiscoveredItem
 from documents.connectors.nbe import NbePdfConnector
 from documents.models import Source

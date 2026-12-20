@@ -4,8 +4,9 @@ Run after sync (e.g. from the scheduler entrypoint or manually). Idempotent:
 re-running never double-sends; failed deliveries retry on the next run.
 """
 
-from alerts.services.delivery import process_alert_deliveries
 from django.core.management.base import BaseCommand
+
+from alerts.services.delivery import process_alert_deliveries
 
 
 class Command(BaseCommand):
