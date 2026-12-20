@@ -1,7 +1,8 @@
 """Per-tier rate limiting on LLM-costing endpoints (D36, #143)."""
 
-from datetime import datetime
-from datetime import timezone as dt_timezone
+from datetime import UTC, datetime
+
+from django.test import TransactionTestCase, override_settings
 
 from chat.models import RateLimitCounter
 from chat.services.rate_limits import (
@@ -9,11 +10,10 @@ from chat.services.rate_limits import (
     enforce_action_quota,
     enforce_chat_message_quota,
 )
-from django.test import TransactionTestCase, override_settings
 from users.tests import create_test_user as make_user
 
 # Fixed "now" inside a day, for deterministic window assertions.
-NOW = datetime(2026, 9, 10, 15, 30, 17, tzinfo=dt_timezone.utc)
+NOW = datetime(2026, 9, 10, 15, 30, 17, tzinfo=UTC)
 
 
 @override_settings(
@@ -96,14 +96,14 @@ class EnforceQuotaServiceTests(TransactionTestCase):
         self.assertEqual(ctx.exception.limit, 2)
         self.assertEqual(
             ctx.exception.reset_at,
-            datetime(2026, 9, 11, 0, 0, tzinfo=dt_timezone.utc),
+            datetime(2026, 9, 11, 0, 0, tzinfo=UTC),
         )
 
     @override_settings(
         RATE_LIMITS={"free": {"chat_message": {"per_day": 2, "per_minute": 2}}}
     )
     def test_day_rollover_resets_the_allowance(self):
-        next_day = datetime(2026, 9, 11, 0, 0, 1, tzinfo=dt_timezone.utc)
+        next_day = datetime(2026, 9, 11, 0, 0, 1, tzinfo=UTC)
         enforce_chat_message_quota(self.user, now=NOW)
         enforce_chat_message_quota(self.user, now=NOW)
 
@@ -162,8 +162,9 @@ class _EndpointTestBase(TransactionTestCase):
     """Shared scaffolding: an authenticated user asking through a mocked bot."""
 
     def setUp(self):
-        from chat.models import ChatSession
         from rest_framework.test import APIClient
+
+        from chat.models import ChatSession
 
         self.user = make_user(email=f"{type(self).__name__}@example.com")
         self.session = ChatSession.objects.create(user=self.user, name="RL")
@@ -250,8 +251,9 @@ class EndpointRateLimitTests(_EndpointTestBase):
         RATE_LIMITS={"free": {"chat_message": {"per_day": 1, "per_minute": 1}}}
     )
     def test_browsing_is_never_rate_limited(self):
-        from documents.views import DocumentIndexView
         from rest_framework.test import APIRequestFactory
+
+        from documents.views import DocumentIndexView
 
         # Max out every counter for this user...
         enforce_chat_message_quota(self.user, now=NOW)

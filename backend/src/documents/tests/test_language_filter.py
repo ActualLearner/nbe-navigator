@@ -6,6 +6,7 @@ acceptance criteria ("unit tests with real-shaped fixtures").
 """
 
 from django.test import TestCase
+
 from documents.services.language_filter import (
     NON_ENGLISH_RATIO,
     ethiopic_ratio,

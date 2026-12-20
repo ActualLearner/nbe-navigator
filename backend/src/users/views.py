@@ -1,8 +1,9 @@
 import logging
 
-from documents.models import SavedDocument
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from documents.models import SavedDocument
 
 from .serializers import AccountSerializer
 

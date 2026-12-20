@@ -5,6 +5,7 @@ import logging
 import re as _re
 
 from asgiref.sync import sync_to_async
+
 from core.document import Chunk
 from core.splitter import RecursiveCharacterTextSplitter
 from core.vector_store import VectorAdapter, get_vector_store
@@ -48,7 +49,7 @@ async def _embed_batch(
                 "requests per day",
             ]
             if any(k.lower() in err_str.lower() for k in quota_indicators):
-                raise DailyQuotaError(err_str)
+                raise DailyQuotaError(err_str) from exc
             if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
                 if attempt == max_retries:
                     raise

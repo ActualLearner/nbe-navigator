@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, call, patch
 
 from django.db import connection
 from django.test import SimpleTestCase, TransactionTestCase
+
 from documents.services.embedding_lock import EMBEDDING_LOCK_KEY, embedding_run_lock
 
 

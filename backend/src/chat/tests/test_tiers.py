@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
+
 from users.models import User
 from users.tests import create_test_user as make_user
 
@@ -57,8 +58,9 @@ class TierSerializerTests(TestCase):
 class EndpointModelSelectionTests(TestCase):
     def test_ask_endpoint_creates_bot_with_tier_model(self):
         from asgiref.sync import async_to_sync
-        from chat.models import ChatSession
         from rest_framework.test import APIClient
+
+        from chat.models import ChatSession
 
         user = make_user()
         session = ChatSession.objects.create(user=user, name="Tiers")

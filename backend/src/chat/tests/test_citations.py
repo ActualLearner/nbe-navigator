@@ -2,8 +2,9 @@
 
 from types import SimpleNamespace
 
-from chat.services.rag_chain import RagChatBot
 from django.test import SimpleTestCase
+
+from chat.services.rag_chain import RagChatBot
 
 
 class CollectSourceUrlsTests(SimpleTestCase):

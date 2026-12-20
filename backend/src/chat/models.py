@@ -15,7 +15,7 @@ class ChatSession(models.Model):
         blank=True,
         db_index=True,
     )
-    name = models.CharField(max_length=225, blank=True, null=True)
+    name = models.CharField(max_length=225, blank=True, null=True)  # noqa: DJ001  # NULL = not yet titled
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -45,7 +45,7 @@ class ChatMessage(models.Model):
     documents_context = models.JSONField(default=list, blank=True)
     answer_document_ids = models.JSONField(default=list, blank=True)
     # None = no feedback yet. "up"/"down" once the user has rated the message.
-    feedback = models.CharField(
+    feedback = models.CharField(  # noqa: DJ001  # NULL = not rated
         max_length=4,
         choices=Feedback.choices,
         null=True,

@@ -1,11 +1,12 @@
 import uuid
 from datetime import timedelta
 
-from alerts.models import AlertDelivery, AlertEvent
 from django.test import TestCase
 from django.utils import timezone
-from documents.tests.factories import create_document, source
 from rest_framework.test import APIClient
+
+from alerts.models import AlertDelivery, AlertEvent
+from documents.tests.factories import create_document, source
 from users.models import User
 
 
@@ -178,8 +179,9 @@ class AlertInboxApiTests(TestCase):
         # not be visited — this keeps per-run work bounded to recent activity.
         from datetime import timedelta
 
-        from alerts.services.delivery import _create_pending_deliveries
         from django.utils import timezone
+
+        from alerts.services.delivery import _create_pending_deliveries
 
         # Back-date both events to 40 days ago (outside 30-day lookback)
         old_time = timezone.now() - timedelta(days=40)

@@ -92,7 +92,7 @@ class PgVectorStore:
         ids: list[str] = []
         async with conn:
             async with conn.cursor() as cur:
-                for doc, emb in zip(docs, embeddings):
+                for doc, emb in zip(docs, embeddings, strict=True):
                     raw_id = doc.metadata.get("id")
                     if raw_id:
                         try:

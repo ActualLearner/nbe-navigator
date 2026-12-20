@@ -2,9 +2,10 @@
 (#145, prd-v2 §8)."""
 
 from django.test import TransactionTestCase
-from organizations.models import Membership, Organization
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from organizations.models import Membership, Organization
 from users.tests import create_test_user as make_user
 
 

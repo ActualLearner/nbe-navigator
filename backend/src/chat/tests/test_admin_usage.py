@@ -2,10 +2,11 @@
 
 import uuid
 
-from chat.models import ChatMessage, ChatSession
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+
+from chat.models import ChatMessage, ChatSession
 
 # The admin site authenticates against Django's own user model, not the
 # app-level users.User profile table.

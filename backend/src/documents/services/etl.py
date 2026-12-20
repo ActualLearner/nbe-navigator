@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import requests
+
 from alerts.services.events import (
     detect_and_record_amendments,
     record_new_document_event,
@@ -99,7 +100,7 @@ def persist_extracted_markdown(
     return result
 
 
-def harvest_source(connector: Connector) -> HarvestSummary:
+def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # baseline 2026-12; split when next changed
     """Run one source connector's harvest: discover, register, download, extract.
 
     Discovery stats (pages visited, page errors) come from the connector;

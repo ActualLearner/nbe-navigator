@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
+
 from documents.services import etl
 from documents.services.summarizer import (
     ELISION_MARKER,

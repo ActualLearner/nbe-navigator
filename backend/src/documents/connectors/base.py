@@ -12,13 +12,15 @@ import logging
 import re
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Iterable, NamedTuple
+from typing import ClassVar, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
 
 import requests
 from bs4 import BeautifulSoup
+
 from documents.models import Document, Source
 
 logger = logging.getLogger(__name__)
@@ -106,7 +108,7 @@ TLS_EXCEPTION_HOSTS = ("www.mor.gov.et",)
 class HarvestSession(requests.Session):
     """Session applying per-host TLS exceptions during harvest downloads."""
 
-    def request(self, method, url, **kwargs):  # noqa: D102
+    def request(self, method, url, **kwargs):
         if any(host in url for host in TLS_EXCEPTION_HOSTS):
             kwargs.setdefault("verify", False)
         return super().request(method, url, **kwargs)
@@ -117,7 +119,7 @@ def build_requests_session() -> requests.Session:
     session.headers.update(
         {
             "User-Agent": (
-                "nbe-navigator/1.0 " "(+https://github.com/your-username/nbe-navigator)"
+                "nbe-navigator/1.0 (+https://github.com/your-username/nbe-navigator)"
             )
         }
     )

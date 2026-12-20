@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase, TransactionTestCase
+
 from documents.connectors.base import DiscoveredItem
 from documents.connectors.nbe import NbePdfConnector
 from documents.services import etl
@@ -494,10 +495,14 @@ class EnglishOnlyExtractionTests(TestCase):
         pdf_path = Path(temp_file.name)
         temp_file.close()
 
-        with patch("documents.services.etl.time.sleep"), patch(
-            "documents.services.etl.download_pdf_to_file",
-            return_value=pdf_path,
-        ), patch.object(etl, "extract_pdf_to_text", return_value=extracted_markdown):
+        with (
+            patch("documents.services.etl.time.sleep"),
+            patch(
+                "documents.services.etl.download_pdf_to_file",
+                return_value=pdf_path,
+            ),
+            patch.object(etl, "extract_pdf_to_text", return_value=extracted_markdown),
+        ):
             summary = etl.harvest_source(_DiscoveringConnector([discovered]))
 
         document = nbe.documents.get(source_url=discovered.source_url)

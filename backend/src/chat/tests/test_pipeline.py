@@ -5,10 +5,11 @@ came-from-structured-facts flag) — no environment mutation, no patching of
 internals.
 """
 
+from django.test import TransactionTestCase
+
 from chat.services.rag_chain import RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
-from django.test import TransactionTestCase
 from documents.tests.factories import create_document
 
 from .helpers import drain as _drain

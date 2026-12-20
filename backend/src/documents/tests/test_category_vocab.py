@@ -8,6 +8,7 @@ on; aliases are synonym phrases chat's question signals must also recognize.
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
+
 from documents.connectors.ecma import ECMA_CATEGORY_VOCAB
 from documents.connectors.esx import ESX_CATEGORY_VOCAB
 from documents.connectors.mor import MOR_CATEGORY_VOCAB

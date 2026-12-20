@@ -2,14 +2,15 @@
 
 from datetime import timedelta
 
-from chat.models import ChatSession, ChatTransferToken
-from chat.services.transfer import claim_transfer_token, mint_transfer_token
 from django.test import TransactionTestCase
 from django.utils import timezone
-from documents.models import SavedDocument
-from documents.tests.factories import create_document
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from chat.models import ChatSession, ChatTransferToken
+from chat.services.transfer import claim_transfer_token, mint_transfer_token
+from documents.models import SavedDocument
+from documents.tests.factories import create_document
 from users.tests import create_test_user as make_user
 
 

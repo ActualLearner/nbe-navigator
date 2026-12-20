@@ -157,14 +157,14 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
             # only signal (used by guest-quota enforcement, issue #133).
             user.auth_is_anonymous = bool(claims.get("is_anonymous", False))
             return (user, token)
-        except Exception:
+        except Exception as exc:
             logger.exception(
                 "Failed to upsert user from JWT claims (sub=%s)",
                 claims.get("sub", "unknown"),
             )
             raise AuthenticationFailed(
                 "An error occurred during authentication. Please try again."
-            )
+            ) from exc
 
     def authenticate_header(self, request):
         return "Bearer"

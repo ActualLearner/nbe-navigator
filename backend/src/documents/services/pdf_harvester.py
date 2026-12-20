@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+
 from documents.connectors.base import (
     DEFAULT_TIMEOUT_SECONDS,
     DiscoveredItem,

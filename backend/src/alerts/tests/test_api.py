@@ -1,9 +1,10 @@
 import uuid
 
-from alerts.models import AlertSubscription
 from django.test import TestCase
-from documents.tests.factories import source
 from rest_framework.test import APIClient
+
+from alerts.models import AlertSubscription
+from documents.tests.factories import source
 from users.models import User
 
 

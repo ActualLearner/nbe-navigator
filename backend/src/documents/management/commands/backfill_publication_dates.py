@@ -7,6 +7,7 @@ instead of a wall of empty page headings.
 """
 
 from django.core.management.base import BaseCommand
+
 from documents.models import Document
 from documents.services.extractor import markdown_has_content
 from documents.services.publication_date import parse_publication_date

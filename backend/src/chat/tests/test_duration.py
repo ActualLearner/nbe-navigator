@@ -3,10 +3,11 @@
 import uuid
 
 from asgiref.sync import async_to_sync
-from chat.models import ChatMessage, ChatSession
-from chat.services.rag_chain import AnswerResult
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
+
+from chat.models import ChatMessage, ChatSession
+from chat.services.rag_chain import AnswerResult
 from users.models import User
 
 

@@ -1,8 +1,9 @@
 import asyncio
 import logging
 
-from core.vector_store import get_vector_provider
 from django.core.management.base import BaseCommand
+
+from core.vector_store import get_vector_provider
 
 logger = logging.getLogger(__name__)
 

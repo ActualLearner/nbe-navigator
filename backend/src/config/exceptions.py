@@ -30,8 +30,7 @@ def readable_exception_handler(exc, context):
             {
                 "detail": "Internal server error.",
                 "user_message": (
-                    "The server had trouble processing that request. "
-                    "Please try again."
+                    "The server had trouble processing that request. Please try again."
                 ),
             },
             status=500,

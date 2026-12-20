@@ -6,8 +6,6 @@ These are intentionally light-weight. For production accuracy, replace
 
 from __future__ import annotations
 
-from typing import List
-
 
 def estimate_tokens(text: str) -> int:
     """Rough token estimate: 1 token ≈ 4 characters.
@@ -22,7 +20,7 @@ def estimate_tokens(text: str) -> int:
 
 def split_text_by_token_limit(
     text: str, max_tokens: int, overlap_tokens: int = 50
-) -> List[str]:
+) -> list[str]:
     """Split `text` into chunks that estimate <= `max_tokens` tokens.
 
     This uses a simple paragraph/character fallback split. It preserves
@@ -32,7 +30,7 @@ def split_text_by_token_limit(
         return [text]
 
     paragraphs = [p for p in text.split("\n\n") if p.strip()]
-    chunks: List[str] = []
+    chunks: list[str] = []
     current = ""
 
     def tokens_of(s: str) -> int:
@@ -56,7 +54,7 @@ def split_text_by_token_limit(
         chunks.append(current.strip())
 
     # Final pass: ensure none exceed limit; if they do, split by character
-    safe_chunks: List[str] = []
+    safe_chunks: list[str] = []
     for c in chunks:
         if estimate_tokens(c) <= max_tokens:
             safe_chunks.append(c)
@@ -68,7 +66,7 @@ def split_text_by_token_limit(
 
     # Add small overlap between consecutive chunks
     if overlap_tokens > 0 and len(safe_chunks) > 1:
-        overlapped: List[str] = []
+        overlapped: list[str] = []
         for i, s in enumerate(safe_chunks):
             if i == 0:
                 overlapped.append(s)

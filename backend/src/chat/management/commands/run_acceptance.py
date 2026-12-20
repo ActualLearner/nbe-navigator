@@ -1,8 +1,9 @@
 import json
 
+from django.core.management.base import BaseCommand
+
 from chat.acceptance.questions import CATALOGUE
 from chat.services.question_signals import build_plan
-from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):

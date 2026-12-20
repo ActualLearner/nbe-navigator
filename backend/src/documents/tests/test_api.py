@@ -2,10 +2,11 @@ import uuid
 
 from django.db import IntegrityError
 from django.test import TestCase
+from rest_framework.test import APIRequestFactory, force_authenticate
+
 from documents.models import Document
 from documents.tests.factories import create_document, seed_sources, source
 from documents.views import DocumentDetailView, DocumentIndexView, SourceListView
-from rest_framework.test import APIRequestFactory, force_authenticate
 from users.models import User
 
 
@@ -307,6 +308,7 @@ class DocumentIndexSavedFilterTests(TestCase):
         import uuid as _uuid
 
         from rest_framework.test import APIClient
+
         from users.models import User
 
         user = User.objects.create(supabase_id=_uuid.uuid4(), email="saver@example.com")

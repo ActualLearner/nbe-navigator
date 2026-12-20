@@ -7,11 +7,12 @@ LangChain's ChatGroq and GenericFakeChatModel.
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
-from typing import Any, Sequence
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
+
+from django.conf import settings
 
 from core.prompts import AIMessage
-from django.conf import settings
 
 
 class LLMClient:

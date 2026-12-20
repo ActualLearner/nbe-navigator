@@ -12,7 +12,7 @@ import re
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 
-def html_to_markdown(html: str) -> str:
+def html_to_markdown(html: str) -> str:  # noqa: C901  # baseline 2026-12; split when next changed
     """Convert an HTML string to clean GitHub-Flavored Markdown."""
     if not html or not html.strip():
         return ""
@@ -31,7 +31,7 @@ def html_to_markdown(html: str) -> str:
         code_blocks.append(f"\n\n```\n{code_text.strip()}\n```\n\n")
         pre.replace_with(soup.new_string(f"___CODE_BLOCK_{idx}___"))
 
-    def process_node(
+    def process_node(  # noqa: C901  # baseline 2026-12; split when next changed
         node, list_depth: int = 0, list_type: str | None = None, list_index: int = 1
     ) -> str:
         if isinstance(node, NavigableString):

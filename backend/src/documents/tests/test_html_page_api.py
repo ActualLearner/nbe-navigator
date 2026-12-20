@@ -3,8 +3,9 @@
 import uuid
 
 from django.test import TestCase
-from documents.tests.factories import create_document
 from rest_framework.test import APIRequestFactory, force_authenticate
+
+from documents.tests.factories import create_document
 from users.models import User
 
 

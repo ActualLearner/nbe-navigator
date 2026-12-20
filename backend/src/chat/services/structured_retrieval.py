@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 
 from django.db.models import Q
+
 from documents.models import Document
 
 from .question_signals import DateWindow, QueryPlan
@@ -74,7 +75,7 @@ class StructuredContext:
         if self.matched_documents:
             shown = len(self.matched_documents)
             lines.append(
-                f"- Showing {shown} of {self.total_count} " f"(most recent first):"
+                f"- Showing {shown} of {self.total_count} (most recent first):"
             )
             for doc in self.matched_documents:
                 date_part = (

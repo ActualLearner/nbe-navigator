@@ -6,10 +6,11 @@ displayed/persisted text, parses the ids, drops unknown ones, and caps them
 at 20. No marker may ever reach the user.
 """
 
+from django.test import TestCase, TransactionTestCase
+
 from chat.services.rag_chain import RagChatBot, extract_document_tags
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
-from django.test import TestCase, TransactionTestCase
 from documents.tests.factories import create_document, seed_sources
 
 from .helpers import drain as _drain

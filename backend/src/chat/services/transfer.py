@@ -16,9 +16,10 @@ import hashlib
 import secrets
 from datetime import timedelta
 
-from chat.models import ChatSession, ChatTransferToken
 from django.db import transaction
 from django.utils import timezone
+
+from chat.models import ChatSession, ChatTransferToken
 
 TRANSFER_TOKEN_TTL_MINUTES = 15
 

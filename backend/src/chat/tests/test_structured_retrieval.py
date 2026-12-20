@@ -2,9 +2,10 @@
 
 import uuid
 
+from django.test import TestCase
+
 from chat.services.question_signals import build_plan
 from chat.services.structured_retrieval import build_structured_context
-from django.test import TestCase
 from documents.tests.factories import create_document
 
 from .helpers import TODAY as _TODAY

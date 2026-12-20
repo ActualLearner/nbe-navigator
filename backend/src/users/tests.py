@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 
 from django.test import RequestFactory, TestCase, override_settings
 from rest_framework.exceptions import AuthenticationFailed
+
 from users.authentication import _REJECTED, SupabaseJWTAuthentication
 from users.models import User
 
@@ -105,6 +106,7 @@ class SupabaseJWTAuthenticationTests(TestCase):
     @override_settings(SUPABASE_URL="https://example.supabase.co")
     def test_jwks_expired_token_returns_rejected_sentinel(self):
         import jwt as pyjwt
+
         from users.authentication import _decode_token_with_jwks
 
         with patch("users.authentication._get_jwks_client") as mock_client:
@@ -116,6 +118,7 @@ class SupabaseJWTAuthenticationTests(TestCase):
     @override_settings(SUPABASE_URL="https://example.supabase.co")
     def test_jwks_unavailable_returns_none_for_fallback(self):
         import jwt as pyjwt
+
         from users.authentication import _decode_token_with_jwks
 
         with patch("users.authentication._get_jwks_client") as mock_client:

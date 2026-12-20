@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from datetime import timezone as dt_timezone
+from datetime import UTC, datetime, timedelta
 
-from chat.models import RateLimitCounter
 from django.conf import settings
 from django.db.models import F
 from django.utils import timezone
+
+from chat.models import RateLimitCounter
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class RateLimitExceeded(Exception):
 
 def _window_start(now: datetime, kind: str) -> datetime:
     """Start of the fixed UTC window containing ``now``."""
-    now = now.astimezone(dt_timezone.utc)
+    now = now.astimezone(UTC)
     if kind == "per_day":
         return now.replace(hour=0, minute=0, second=0, microsecond=0)
     if kind == "per_minute":
