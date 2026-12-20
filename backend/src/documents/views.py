@@ -258,9 +258,9 @@ class DocumentIndexView(APIView):
         # html_page documents are chat-retrieval-only (D3, #70): never in the
         # index, facets, or stats — and the detail endpoint 404s for them.
         queryset = _with_publication_parts(
-            Document.objects.exclude(
-                doc_kind=Document.DocKind.HTML_PAGE
-            ).select_related("source")
+            Document.objects.without_text()
+            .exclude(doc_kind=Document.DocKind.HTML_PAGE)
+            .select_related("source")
         )
 
         if query:
@@ -457,10 +457,13 @@ class DocumentDetailView(APIView):
     # Public read (see DocumentIndexView). Saving still requires auth below.
     permission_classes = [AllowAny]
 
-    def get_object(self, pk: int):
+    def get_object(self, pk: int, *, include_markdown: bool):
+        documents = Document.objects.all()
+        if not include_markdown:
+            documents = documents.without_text()
         try:
             return (
-                Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE)
+                documents.exclude(doc_kind=Document.DocKind.HTML_PAGE)
                 .select_related("source")
                 .get(pk=pk)
             )
@@ -468,7 +471,6 @@ class DocumentDetailView(APIView):
             raise NotFound("Document not found.") from exc
 
     def get(self, request, pk: int):
-        document = self.get_object(pk)
         include_markdown = str(
             request.query_params.get("include_markdown", "")
         ).lower() in {
@@ -476,6 +478,7 @@ class DocumentDetailView(APIView):
             "true",
             "yes",
         }
+        document = self.get_object(pk, include_markdown=include_markdown)
         serializer_class = (
             DocumentDetailSerializer if include_markdown else DocumentSerializer
         )
@@ -489,7 +492,8 @@ class DocumentDetailView(APIView):
 class SavedDocumentListView(APIView):
     def get(self, request):
         queryset = (
-            Document.objects.filter(saved_by__user=request.user)
+            Document.objects.without_text()
+            .filter(saved_by__user=request.user)
             .order_by("-saved_by__created_at", "title")
             .distinct()
         )
@@ -514,7 +518,7 @@ class SavedDocumentListView(APIView):
 class SavedDocumentToggleView(APIView):
     def _document(self, pk: int):
         try:
-            return Document.objects.get(pk=pk)
+            return Document.objects.without_text().get(pk=pk)
         except Document.DoesNotExist as exc:
             raise NotFound("Document not found.") from exc
 

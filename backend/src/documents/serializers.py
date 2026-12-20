@@ -2,7 +2,7 @@ from urllib.parse import urlparse
 
 from rest_framework import serializers
 
-from .models import Document, Source
+from .models import TEXT_FIELD, Document, Source
 
 
 def _filename_from_url(url: str) -> str:
@@ -80,6 +80,14 @@ class DocumentSerializer(serializers.ModelSerializer):
         return bool((obj.summary or "").strip())
 
     def get_has_extracted_text(self, obj) -> bool:
+        if TEXT_FIELD in obj.get_deferred_fields():
+            # Never lazily load the full text to answer a yes/no question.
+            if not hasattr(obj, "has_text"):
+                raise RuntimeError(
+                    "Document loaded with deferred text but without has_text; "
+                    "query it via Document.objects.without_text()."
+                )
+            return bool(obj.has_text)
         return bool((obj.extracted_markdown or "").strip())
 
     def _saved_lookup(self):

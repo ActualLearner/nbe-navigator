@@ -84,6 +84,7 @@ class WatchlistListCreateView(APIView):
         entries = (
             WatchlistEntry.objects.filter(user=request.user)
             .select_related("document", "document__source")
+            .defer("document__extracted_markdown")
             .order_by("-created_at")
         )
         serializer = WatchlistEntrySerializer(entries, many=True)
@@ -118,6 +119,7 @@ class InboxListView(APIView):
         qs = (
             AlertDelivery.objects.filter(user=request.user)
             .select_related("event", "event__document", "event__source")
+            .defer("event__document__extracted_markdown")
             .order_by("-id")
         )
         unread_only = request.query_params.get("unread", "").lower() in ("true", "1")

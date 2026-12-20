@@ -1,4 +1,24 @@
 from django.db import models
+from django.db.models import BooleanField, ExpressionWrapper, Q, Value
+from django.db.models.functions import Coalesce
+
+# The full extracted text is ~90% of a documents row. Metadata paths (lists,
+# registration, alerts) must never load it: the hourly sync and the library
+# list pulling it is what overran the database egress quota in Dec 2026.
+TEXT_FIELD = "extracted_markdown"
+
+
+class DocumentQuerySet(models.QuerySet):
+    def without_text(self):
+        """Defer the extracted text; annotate ``has_text`` computed in SQL."""
+        # Any non-whitespace character, matching Python's str.strip() check
+        # (SQL TRIM only strips spaces).
+        has_text = ExpressionWrapper(
+            Q(**{f"{TEXT_FIELD}__regex": r"\S"}), output_field=BooleanField()
+        )
+        return self.defer(TEXT_FIELD).annotate(
+            has_text=Coalesce(has_text, Value(False))
+        )
 
 
 class Source(models.Model):
@@ -112,6 +132,8 @@ class Document(models.Model):
     summary = models.TextField(blank=True, null=True)  # noqa: DJ001  # NULL = not summarized
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = DocumentQuerySet.as_manager()
 
     class Meta:
         indexes = [

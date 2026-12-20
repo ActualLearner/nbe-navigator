@@ -104,7 +104,8 @@ def detect_and_record_amendments(document) -> list[AlertEvent]:
     codes = DIRECTIVE_CODE_RE.findall(f"{title} {filename}")
     for code in codes:
         candidates = (
-            Document.objects.filter(source_id=document.source_id)
+            Document.objects.without_text()
+            .filter(source_id=document.source_id)
             .exclude(pk=document.pk)
             .filter(
                 Q(title__icontains=code)
@@ -156,7 +157,8 @@ def detect_and_record_amendments(document) -> list[AlertEvent]:
         ]
         if len(phrase) >= 5 and specific:
             candidates = (
-                Document.objects.filter(source_id=document.source_id)
+                Document.objects.without_text()
+                .filter(source_id=document.source_id)
                 .exclude(pk=document.pk)
                 .filter(title__icontains=phrase)
             )

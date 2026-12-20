@@ -115,6 +115,14 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
     pending: list[PendingItem] = []
     pending_html: list[PendingItem] = []
     seen_urls: set[str] = set()
+    # extracted_markdown semantics: NULL = never extracted, "" = extraction
+    # attempted but the PDF has no text layer (scanned). One URL-only query
+    # replaces reading each document's full text to make that decision.
+    attempted_urls = set(
+        Document.objects.filter(
+            source=source, extracted_markdown__isnull=False
+        ).values_list("source_url", flat=True)
+    )
     for item in connector.discover():
         # A document can surface on several seed categories or detail pages;
         # register each source_url once per run.
@@ -137,11 +145,9 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
             )
             continue
 
-        # extracted_markdown semantics: NULL = never extracted, "" = extraction
-        # attempted but the PDF has no text layer (scanned). Both embedded and
-        # already-attempted documents are skipped so scanned PDFs aren't
-        # re-downloaded on every nightly run.
-        if document.embedded or document.extracted_markdown is not None:
+        # Embedded and already-attempted documents are skipped so scanned PDFs
+        # aren't re-downloaded on every run.
+        if document.embedded or item.source_url in attempted_urls:
             summary.duplicates_skipped += 1
             continue
 
