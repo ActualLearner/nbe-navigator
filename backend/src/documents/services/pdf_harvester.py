@@ -38,6 +38,8 @@ class HarvestSummary:
     # Documents flagged english_extracted=False by the language filter
     # (#69, D4/D5): >90% Ethiopic, excluded from embedding.
     non_english: int = 0
+    # Downloads skipped because the document is inside its fetch backoff.
+    backed_off: int = 0
     errors: list[str] = field(default_factory=list)
 
 

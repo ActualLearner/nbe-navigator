@@ -229,6 +229,8 @@ class EcmaConnector(WordPressConnector):
             for item in new_items:
                 seen_urls.add(item.source_url)
             yield from new_items
+            if not self.page_has_news(item.source_url for item in new_items):
+                break  # quick sync: newest-first listing, the rest is known
         else:
             logger.warning(
                 "Reached max_pages=%d while harvesting %s; stopping.",

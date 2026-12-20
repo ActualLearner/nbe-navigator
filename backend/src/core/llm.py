@@ -15,6 +15,19 @@ from django.conf import settings
 from core.prompts import AIMessage
 
 
+class ProviderAuthError(RuntimeError):
+    """The provider rejected our credentials (401/403). Retrying cannot help."""
+
+
+def is_auth_error(exc: BaseException) -> bool:
+    """True for SDK errors meaning the API key is missing, invalid or expired."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if status in (401, 403):
+        return True
+    text = str(exc).lower()
+    return "invalid api key" in text or "invalid_api_key" in text
+
+
 class LLMClient:
     """Base interface / implementation for LLM calls."""
 

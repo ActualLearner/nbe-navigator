@@ -5,14 +5,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
+from django.db.models import BooleanField, ExpressionWrapper, F, Q
+from django.utils import timezone
 
 from alerts.services.events import (
     detect_and_record_amendments,
     record_new_document_event,
 )
+from core.llm import ProviderAuthError
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
@@ -100,8 +104,34 @@ def persist_extracted_markdown(
     return result
 
 
-def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # baseline 2026-12; split when next changed
+# Failed downloads wait 1h, 2h, 4h, ... capped at a week before the next try.
+FETCH_BACKOFF_BASE = timedelta(hours=1)
+FETCH_BACKOFF_MAX = timedelta(days=7)
+
+
+def fetch_backoff(failures: int) -> timedelta:
+    if failures <= 0:
+        return timedelta(0)
+    return min(FETCH_BACKOFF_BASE * (2 ** min(failures - 1, 16)), FETCH_BACKOFF_MAX)
+
+
+def _record_fetch_failure(document: Document) -> None:
+    Document.objects.filter(pk=document.pk).update(
+        fetch_failures=F("fetch_failures") + 1
+    )
+    failures = Document.objects.values_list("fetch_failures", flat=True).get(
+        pk=document.pk
+    )
+    Document.objects.filter(pk=document.pk).update(
+        next_fetch_at=timezone.now() + fetch_backoff(failures)
+    )
+
+
+def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSummary:  # noqa: C901  # baseline 2026-12; split when next changed
     """Run one source connector's harvest: discover, register, download, extract.
+
+    ``quick`` (hourly sync) stops discovery at already-registered documents and
+    skips informational HTML pages; a full sync (daily) walks everything.
 
     Discovery stats (pages visited, page errors) come from the connector;
     registration and download/extract stats are collected here. One broken
@@ -115,14 +145,31 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
     pending: list[PendingItem] = []
     pending_html: list[PendingItem] = []
     seen_urls: set[str] = set()
-    # extracted_markdown semantics: NULL = never extracted, "" = extraction
-    # attempted but the PDF has no text layer (scanned). One URL-only query
-    # replaces reading each document's full text to make that decision.
-    attempted_urls = set(
-        Document.objects.filter(
-            source=source, extracted_markdown__isnull=False
-        ).values_list("source_url", flat=True)
-    )
+    # One metadata-only query answers, per known document: is it registered,
+    # was extraction attempted (extracted_markdown NULL = never, "" = tried
+    # but no text layer), and is its download inside a fetch backoff?
+    known_urls: set[str] = set()
+    attempted_urls: set[str] = set()
+    backoff_until: dict[str, datetime] = {}
+    for url, page, attempted, next_fetch_at in Document.objects.filter(
+        source=source
+    ).values_list(
+        "source_url",
+        "source_page",
+        ExpressionWrapper(
+            Q(extracted_markdown__isnull=False), output_field=BooleanField()
+        ),
+        "next_fetch_at",
+    ):
+        known_urls.add(url)
+        if page:
+            known_urls.add(page)
+        if attempted:
+            attempted_urls.add(url)
+        if next_fetch_at:
+            backoff_until[url] = next_fetch_at
+    connector.prepare(quick=quick, known_urls=known_urls)
+    now = timezone.now()
     for item in connector.discover():
         # A document can surface on several seed categories or detail pages;
         # register each source_url once per run.
@@ -138,7 +185,9 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
             _record_alert_event(document)
 
         if item.doc_kind == Document.DocKind.HTML_PAGE:
-            # HTML pages are hash-checked on every run (D3): they change in
+            if quick:
+                continue  # informational pages change rarely; full sync checks
+            # HTML pages are hash-checked on every full run (D3): they change in
             # place, so the PDF "already extracted" skip must not apply.
             pending_html.append(
                 PendingItem(document=document, item=item, is_new=created)
@@ -149,6 +198,10 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
         # aren't re-downloaded on every run.
         if document.embedded or item.source_url in attempted_urls:
             summary.duplicates_skipped += 1
+            continue
+        retry_at = backoff_until.get(item.source_url)
+        if retry_at and retry_at > now:
+            summary.backed_off += 1
             continue
 
         pending.append(PendingItem(document=document, item=item))
@@ -203,10 +256,12 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
                 "Failed to download PDF %s", item.item.source_url, exc_info=True
             )
             summary.errors.append(f"{item.item.source_url}: {exc}")
+            _record_fetch_failure(document)
             continue
         except Exception:
             logger.exception("Failed to download PDF %s", item.item.source_url)
             summary.errors.append(f"{item.item.source_url}: download failed")
+            _record_fetch_failure(document)
             continue
 
         try:
@@ -215,10 +270,14 @@ def harvest_source(connector: Connector) -> HarvestSummary:  # noqa: C901  # bas
         except Exception:
             logger.exception("Error extracting %s", document.filename)
             summary.errors.append(f"{document.source_url}: extraction failed")
+            _record_fetch_failure(document)
             continue
 
         result = persist_extracted_markdown(
             document, markdown_text, listing_date=item.item.listing_date
+        )
+        Document.objects.filter(pk=document.pk).update(
+            fetch_failures=0, next_fetch_at=None
         )
         if not result.is_english:
             summary.non_english += 1
@@ -311,14 +370,24 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
             continue
         try:
             summary = asyncio.run(generate_summary(doc.extracted_markdown))
-            if summary:
-                Document.objects.filter(pk=doc.pk).update(summary=summary)
-                logger.info("Generated summary for %s", doc.filename)
-                summaries_created += 1
-            else:
-                summary_errors += 1
+        except ProviderAuthError:
+            # An expired or invalid key fails every document identically;
+            # stop instead of paying retries and backoff for each one.
+            logger.error(
+                "Summarizer credentials rejected; stopping the summary pass. "
+                "Renew GROQ_API_KEY."
+            )
+            summary_errors += 1
+            break
         except Exception:
             logger.exception("Error generating summary for %s", doc.filename)
+            summary_errors += 1
+            continue
+        if summary:
+            Document.objects.filter(pk=doc.pk).update(summary=summary)
+            logger.info("Generated summary for %s", doc.filename)
+            summaries_created += 1
+        else:
             summary_errors += 1
 
     return summaries_created, summary_errors
