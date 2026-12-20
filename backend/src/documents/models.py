@@ -61,6 +61,11 @@ class HarvestRun(models.Model):
         MANUAL = "manual", "Manual"
         CLI = "cli", "CLI"
 
+    class Mode(models.TextChoices):
+        # Quick: hourly, stops at known documents. Full: daily reconcile.
+        QUICK = "quick", "Quick"
+        FULL = "full", "Full"
+
     source = models.ForeignKey(
         Source,
         on_delete=models.PROTECT,
@@ -71,6 +76,7 @@ class HarvestRun(models.Model):
         choices=Trigger.choices,
         default=Trigger.CLI,
     )
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.FULL)
     started_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     discovered = models.PositiveIntegerField(default=0)
@@ -123,6 +129,10 @@ class Document(models.Model):
     # change in place; a re-harvest skips re-embedding unless this changes.
     content_hash = models.CharField(max_length=64, null=True, blank=True)  # noqa: DJ001  # NULL = never hashed
     embedded = models.BooleanField(default=False)
+    # Fetch backoff: consecutive failed downloads, and when to try again.
+    # Dead links cost one request per backoff window instead of every run.
+    fetch_failures = models.PositiveSmallIntegerField(default=0)
+    next_fetch_at = models.DateTimeField(null=True, blank=True)
     # English-only extraction (#69, D4/D5): False when the extracted text is
     # >90% Ethiopic. Those documents are excluded from embedding but remain
     # listed in the index. Default True keeps the pre-D4 corpus embeddable.

@@ -119,7 +119,7 @@ class SyncDocsAllTests(TestCase):
         """A connector that raises must not prevent other sources from syncing."""
         results = {"calls": []}
 
-        def fake_harvest(connector):
+        def fake_harvest(connector, **kwargs):
             results["calls"].append(connector.slug)
             if connector.slug == "nbe":
                 raise RuntimeError("nbe exploded")

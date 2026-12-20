@@ -1,25 +1,47 @@
-# ETL: Nightly NBE Document Sync
+# ETL: document sync
 
-Status: accepted implementation.
-
-This document defines the production ingestion path used by NBE Navigator. The
-pipeline is intentionally synchronous and single-process. A nightly GitHub
-Actions workflow calls one Django management command:
+Heroku Scheduler runs one Django management command every hour:
 
 ```bash
 python src/manage.py sync_docs --all --trigger scheduler
 ```
 
 `--all` harvests every active source connector concurrently (one source failing
-never blocks the others), then the command runs the remaining stages in order:
+never blocks the others), then runs the remaining stages in order. Every
+invocation writes one `HarvestRun` row per source (started/finished, mode,
+per-stage counts, truncated errors, trigger), visible in the Django admin.
 
-Every invocation writes one `HarvestRun` row per source (started/finished,
-per-stage counts, truncated errors, triggering mode) so scheduled runs are
-observable in the Django admin.
+1. **Harvest**: discover, register, download and extract new documents.
+2. **Embed**: chunk extracted Markdown and write vectors.
+3. **Summarize**: plain-language summaries.
+4. **Alerts**: send due alert deliveries (never fails the sync).
 
-1. Harvest and extract PDFs from configured NBE seed pages.
-2. Embed extracted Markdown into pgvector using Gemini embeddings.
-3. Summarize embedded documents with the configured LLM.
+### Quick and full sync
+
+`--mode auto` (the default for `--trigger scheduler`) runs a **full** sync for a
+source that has had none in 24 hours, otherwise a **quick** one. CLI runs default
+to `full`; force either with `--mode quick|full`.
+
+| | Quick (hourly) | Full (daily) |
+|---|---|---|
+| Listing pages | stops at the first page whose links are all registered (listings are newest-first) | walks every page |
+| `/files/<slug>/` detail pages | skipped when already registered | re-read |
+| Informational HTML pages | skipped | hash-checked |
+
+Both modes skip documents that are embedded or already extracted (`extracted_markdown`
+not NULL; `""` means no text layer), and neither reads document text to decide:
+metadata paths use `Document.objects.without_text()`.
+
+### Fetch backoff
+
+A failed download or extraction increments `Document.fetch_failures` and sets
+`next_fetch_at` to now + 1h, 2h, 4h, … capped at 7 days. Documents inside their
+window are counted as `backed_off` and skipped. A success resets both.
+
+### Provider failures
+
+If the summarizer's key is rejected (401/403), the summary pass stops after the
+first document and logs `Renew GROQ_API_KEY` instead of retrying every document.
 
 There is no Celery, Redis, broker, async orchestration layer, or background
 worker service in the MVP.

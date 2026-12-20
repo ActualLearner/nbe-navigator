@@ -14,11 +14,16 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+
+# --mode auto runs a full sync when a source has had none for this long,
+# otherwise a quick one. The hourly scheduler thus does one full pass a day.
+FULL_SYNC_INTERVAL = timedelta(hours=24)
 
 # Keep run records readable in the admin; a runaway connector must not fill
 # the errors column with megabytes of text.
@@ -35,9 +40,9 @@ def _truncate_errors(text: str, limit: int = ERRORS_LIMIT) -> str:
 
 class Command(BaseCommand):
     help = (
-        "Run the document ETL pipeline: harvest, embed, summarize. "
+        "Run the document ETL pipeline: harvest, embed, summarize, send alerts. "
         "Select sources with --source <slug>[,slug] or --all; select stages "
-        "with --stage harvest|embed|summarize|all (default all)."
+        "with --stage harvest|embed|summarize|alerts|all (default all)."
     )
 
     def add_arguments(self, parser):
@@ -52,9 +57,19 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--stage",
-            choices=["harvest", "embed", "summarize", "all"],
+            choices=["harvest", "embed", "summarize", "alerts", "all"],
             default="all",
             help="Pipeline stages to run (default: all).",
+        )
+        parser.add_argument(
+            "--mode",
+            choices=["quick", "full", "auto"],
+            default=None,
+            help=(
+                "quick: stop at known documents; full: walk every listing; "
+                "auto: full if the source had no full sync in 24h. Default: "
+                "auto for --trigger scheduler, otherwise full."
+            ),
         )
         parser.add_argument(
             "--trigger",
@@ -69,6 +84,9 @@ class Command(BaseCommand):
 
         stage = options["stage"]
         trigger = options["trigger"]
+        requested_mode = options["mode"] or (
+            "auto" if trigger == HarvestRun.Trigger.SCHEDULER else "full"
+        )
 
         if options["all"]:
             connectors = active_connectors()
@@ -86,8 +104,11 @@ class Command(BaseCommand):
         runs: dict[str, HarvestRun] = {}
         for connector in connectors:
             if connector.slug not in runs:
+                source = connector.source
                 runs[connector.slug] = HarvestRun.objects.create(
-                    source=connector.source, trigger=trigger
+                    source=source,
+                    trigger=trigger,
+                    mode=_resolve_mode(requested_mode, source),
                 )
 
         try:
@@ -97,6 +118,8 @@ class Command(BaseCommand):
                 self._run_embed(runs)
             if stage in ("summarize", "all"):
                 self._run_summarize(runs)
+            if stage in ("alerts", "all"):
+                self._run_alerts()
         finally:
             now = timezone.now()
             for run in runs.values():
@@ -116,7 +139,9 @@ class Command(BaseCommand):
         if concurrent and len(connectors) > 1:
             with ThreadPoolExecutor(max_workers=len(connectors)) as executor:
                 futures = {
-                    executor.submit(self._harvest_one, connector): connector
+                    executor.submit(
+                        self._harvest_one, connector, _is_quick(runs[connector.slug])
+                    ): connector
                     for connector in connectors
                 }
                 for future in as_completed(futures):
@@ -125,9 +150,10 @@ class Command(BaseCommand):
             return
 
         for connector in connectors:
-            self._record(connector, runs[connector.slug], self._harvest_one(connector))
+            run = runs[connector.slug]
+            self._record(connector, run, self._harvest_one(connector, _is_quick(run)))
 
-    def _harvest_one(self, connector):
+    def _harvest_one(self, connector, quick: bool):
         """Run one connector's harvest; return (summary, error) — never raise.
 
         Returns ``(None, error_text)`` when the connector raised, so the
@@ -138,7 +164,7 @@ class Command(BaseCommand):
         from documents.services.etl import harvest_source
 
         try:
-            return harvest_source(connector), None
+            return harvest_source(connector, quick=quick), None
         except Exception as exc:
             logger.exception("Harvest failed for source %s", connector.slug)
             return None, str(exc)
@@ -171,10 +197,11 @@ class Command(BaseCommand):
             ]
         )
         self.stdout.write(
-            f"  {connector.slug}: pages={summary.pages_visited} "
+            f"  {connector.slug} ({run.mode}): pages={summary.pages_visited} "
             f"created={summary.documents_created} "
             f"extracted={summary.extracted} "
             f"skipped={summary.duplicates_skipped} "
+            f"backed_off={summary.backed_off} "
             f"non_english={summary.non_english} errors={len(summary.errors)}"
         )
         for err in summary.errors:
@@ -201,3 +228,33 @@ class Command(BaseCommand):
             run.failed += summary_err
             run.save(update_fields=["summarized", "failed"])
             self.stdout.write(f"  {slug}: summaries={summary_ok} errors={summary_err}")
+
+    def _run_alerts(self):
+        from alerts.services.delivery import process_alert_deliveries
+
+        self.stdout.write("=== Stage 4: Alerts ===")
+        try:
+            counts = process_alert_deliveries()
+        except Exception:
+            # Alert delivery must never fail the sync that fed it.
+            logger.exception("Alert delivery pass failed")
+            self.stdout.write("  FAILED (see logs)")
+            return
+        self.stdout.write("  " + " ".join(f"{k}={v}" for k, v in counts.items()))
+
+
+def _resolve_mode(requested: str, source) -> str:
+    from documents.models import HarvestRun
+
+    if requested != "auto":
+        return requested
+    recent_full = HarvestRun.objects.filter(
+        source=source,
+        mode=HarvestRun.Mode.FULL,
+        finished_at__gte=timezone.now() - FULL_SYNC_INTERVAL,
+    ).exists()
+    return HarvestRun.Mode.QUICK if recent_full else HarvestRun.Mode.FULL
+
+
+def _is_quick(run) -> bool:
+    return run.mode == "quick"

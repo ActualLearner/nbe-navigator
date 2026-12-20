@@ -13,7 +13,7 @@ import re
 
 from django.conf import settings
 
-from core.llm import GroqClient
+from core.llm import GroqClient, ProviderAuthError, is_auth_error
 from core.prompts import PromptTemplate
 from documents.services.token_utils import estimate_tokens
 
@@ -137,6 +137,8 @@ async def generate_summary(markdown: str) -> str | None:
             return _strip_leaked_prefix(summary)
 
         except Exception as exc:
+            if is_auth_error(exc):
+                raise ProviderAuthError(str(exc)) from exc
             if "413" in str(exc) or "Payload Too Large" in str(exc):
                 budget = max(budget // 2, MIN_INPUT_TOKENS)
                 markdown = fit_to_token_budget(markdown, budget)

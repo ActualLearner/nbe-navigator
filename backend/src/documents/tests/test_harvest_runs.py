@@ -149,7 +149,7 @@ class SyncDocsHarvestRunTests(TestCase):
     def test_connector_failure_captured_without_blocking_other_sources(self):
         results = {"calls": []}
 
-        def fake_harvest(connector):
+        def fake_harvest(connector, **kwargs):
             results["calls"].append(connector.slug)
             if connector.slug == "nbe":
                 raise RuntimeError("nbe exploded")

@@ -262,6 +262,23 @@ class Connector(ABC):
         self.timeout = timeout
         self.pages_visited = 0
         self.errors: list[str] = []
+        # Quick sync (hourly) stops walking a listing at the first page with
+        # nothing unknown and skips detail pages of registered documents. Full
+        # sync (daily) walks everything to reconcile. See prepare().
+        self.quick = False
+        self.known_urls: frozenset[str] = frozenset()
+
+    def prepare(self, *, quick: bool, known_urls: set[str]) -> None:
+        """Tell discovery what is already registered (source_url and source_page)."""
+        self.quick = quick
+        self.known_urls = frozenset(known_urls)
+
+    def is_known(self, url: str) -> bool:
+        return self.quick and url in self.known_urls
+
+    def page_has_news(self, urls: Iterable[str]) -> bool:
+        """In quick mode, False once every link on a listing page is registered."""
+        return not self.quick or any(url not in self.known_urls for url in urls)
 
     @property
     def source(self) -> Source:
@@ -429,6 +446,12 @@ class WordPressConnector(Connector):
                 # An empty category, or a non-paginated page re-serving the
                 # same content for ?sf_paged=N — nothing more to discover.
                 break
+            page_urls = [pdf.source_url for pdf in page_direct]
+            page_urls += [detail_url for detail_url, _ in page_detail]
+            if not self.page_has_news(page_urls):
+                # Quick sync: listings are newest-first, so a fully known page
+                # means everything after it is known too (full sync verifies).
+                break
         else:
             logger.warning(
                 "Reached max_pages=%d while harvesting %s; stopping.",
@@ -438,6 +461,10 @@ class WordPressConnector(Connector):
             self.errors.append(f"{seed.url}: hit max_pages={self.max_pages} cap")
 
         for detail_url, link_text in detail_pages:
+            if self.is_known(detail_url):
+                # Registered from this detail page before; quick sync skips the
+                # 1.5 s fetch. Full sync re-reads it in case the file changed.
+                continue
             self.pages_visited += 1
             pdf = pdf_from_detail_page(
                 detail_url,
