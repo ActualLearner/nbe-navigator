@@ -3,6 +3,14 @@ from datetime import timezone
 from django.db import migrations, models
 
 
+def _flush_deferred_checks(schema_editor):
+    # PostgreSQL defers FK checks to commit. Rows written here would leave
+    # pending trigger events, and the AddConstraint that follows in the same
+    # transaction fails with "cannot ALTER TABLE ... pending trigger events".
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+
 def separate_windows(apps, schema_editor):
     Counter = apps.get_model("chat", "RateLimitCounter")
     counters = Counter.objects.using(schema_editor.connection.alias)
@@ -21,6 +29,7 @@ def separate_windows(apps, schema_editor):
             )
         else:
             counters.filter(pk=counter.pk).update(window_kind="per_minute")
+    _flush_deferred_checks(schema_editor)
 
 
 def combine_windows(apps, schema_editor):
@@ -37,6 +46,7 @@ def combine_windows(apps, schema_editor):
             # A rollback restores the legacy identity without resetting usage.
             counters.filter(pk=daily.pk).update(count=max(daily.count, counter.count))
             counters.filter(pk=counter.pk).delete()
+    _flush_deferred_checks(schema_editor)
 
 
 class Migration(migrations.Migration):

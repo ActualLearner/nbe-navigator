@@ -8,6 +8,8 @@ public documents of Ethiopia's financial and tax regulators. Django/DRF backend 
 
 ## Verify (run before saying done; paste the output in the PR)
 
+CI (`.github/workflows/ci.yml`) runs exactly these; the single required check is the `CI` job.
+
 - Backend tests: `cd backend/src && python manage.py test` (one app: `python manage.py test documents`).
   Local Postgres + pgvector: `docker compose up -d postgres`.
 - Migrations: `cd backend/src && python manage.py makemigrations --check --dry-run`
