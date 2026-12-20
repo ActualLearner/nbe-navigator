@@ -68,7 +68,7 @@ jobs:
         run: python src/manage.py makemigrations --check --dry-run
 
       - name: Tests
-        run: python src/manage.py test --verbosity=2
+        run: python manage.py test --verbosity=2
         working-directory: backend/src
 
   frontend:
