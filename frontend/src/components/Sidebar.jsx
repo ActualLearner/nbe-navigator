@@ -112,7 +112,7 @@ export default function Sidebar({
         {!loading &&
           groups.map((group) => (
             <div key={group.label}>
-              <p className="px-2 pb-1 pt-3 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              <p className="px-2 pb-1 pt-3 text-xs text-muted-foreground">
                 {group.label}
               </p>
               {group.items.map((session) => {
@@ -146,7 +146,7 @@ export default function Sidebar({
                           }}
                           className={cn(
                             'flex h-9 w-full items-center truncate rounded-md px-3 pr-9 text-left text-sm transition-colors',
-                            isActive ? 'font-medium text-accent-foreground' : 'text-muted-foreground'
+                            isActive ? 'font-normal text-accent-foreground' : 'text-muted-foreground'
                           )}
                         >
                           <span className="truncate">{session.name || 'Untitled session'}</span>

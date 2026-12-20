@@ -22,7 +22,7 @@ const LEGAL_LINKS = [
 function LinkColumn({ overline, links }) {
   return (
     <nav aria-label={overline}>
-      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {overline}
       </p>
       <ul className="mt-3.5 space-y-2.5">
@@ -54,7 +54,7 @@ export default function Footer() {
           </p>
           <a
             href="mailto:support@birrai.tech"
-            className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-primary transition-colors hover:underline"
+            className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-normal text-primary transition-colors hover:underline"
           >
             <Mail className="h-3.5 w-3.5" aria-hidden="true" />
             support@birrai.tech
@@ -66,7 +66,7 @@ export default function Footer() {
 
         {/* Retention CTA — alerts are the feature that keeps users current */}
         <div className="bg-card h-fit rounded-xl border p-5">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">
+          <p className="text-xs text-primary">
             Stay current
           </p>
           <p className="mt-2.5 text-[13px] leading-relaxed text-muted-foreground">

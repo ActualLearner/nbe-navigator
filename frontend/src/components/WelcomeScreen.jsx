@@ -48,13 +48,13 @@ export default function WelcomeScreen({ onSend, user, profileName = '', sending 
               onClick={() => handlePrompt(text)}
               disabled={promptPending}
               aria-busy={isPending}
-              className="group flex flex-col gap-1.5 rounded-lg border bg-card px-3.5 py-3 text-left transition-all hover:border-primary/40 hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-border disabled:hover:bg-card"
+              className="group flex flex-col gap-1.5 rounded-lg border bg-card px-3.5 py-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-border disabled:hover:bg-card"
             >
-              <span className="flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+              <span className="flex items-center gap-2 text-xs text-primary">
                 {isPending && <Loader2 className="h-3 w-3 animate-spin" />}
                 {kind}
               </span>
-              <span className="text-[13px] font-medium leading-snug">{text}</span>
+              <span className="text-[13px] font-normal leading-snug">{text}</span>
             </button>
           )
         })}

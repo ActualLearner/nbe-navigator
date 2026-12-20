@@ -16,22 +16,22 @@
 @layer base {
   :root {
     --background: 36 50% 96%;
-    --foreground: 24 30% 13%;
+    --foreground: 24 12% 27%;
 
     --card: 43 100% 99%;
-    --card-foreground: 24 30% 13%;
+    --card-foreground: 24 12% 27%;
 
     --popover: 43 100% 99%;
-    --popover-foreground: 24 30% 13%;
+    --popover-foreground: 24 12% 27%;
 
     --primary: 19 61% 43%;
     --primary-foreground: 30 100% 97%;
 
     --secondary: 36 37% 91%;
-    --secondary-foreground: 24 30% 16%;
+    --secondary-foreground: 24 12% 27%;
 
     --muted: 36 37% 92%;
-    --muted-foreground: 27 13% 48%;
+    --muted-foreground: 24 8% 40%;
 
     --accent: 22 48% 89%;
     --accent-foreground: 19 61% 33%;
@@ -48,7 +48,7 @@
     --input: 36 35% 84%;
     --ring: 19 61% 43%;
 
-    --radius: 0.625rem;
+    --radius: 0.75rem;
 
     /* The research hero uses quieter ink on the existing warm surfaces. */
     --research-foreground: 24 12% 27%;
@@ -59,13 +59,13 @@
 
   .dark {
     --background: 23 19% 8%;
-    --foreground: 33 33% 89%;
+    --foreground: 33 21% 84%;
 
     --card: 24 20% 11%;
-    --card-foreground: 33 33% 89%;
+    --card-foreground: 33 21% 84%;
 
     --popover: 24 20% 11%;
-    --popover-foreground: 33 33% 89%;
+    --popover-foreground: 33 21% 84%;
 
     --primary: 19 59% 57%;
     --primary-foreground: 22 65% 8%;
@@ -74,7 +74,7 @@
     --secondary-foreground: 33 33% 85%;
 
     --muted: 25 17% 14%;
-    --muted-foreground: 30 12% 60%;
+    --muted-foreground: 30 12% 66%;
 
     --accent: 21 25% 19%;
     --accent-foreground: 21 60% 72%;
@@ -106,10 +106,18 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Display treatment: Space Grotesk for headings, DM Sans for body. */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Space Grotesk', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+    font-weight: 400;
+    letter-spacing: -0.035em;
+  }
+
+  th, b, strong { font-weight: inherit; }
+
+  /* Shared with the approved hero: lighter display type, readable body ink. */
   .font-display {
     font-family: 'Space Grotesk', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-    @apply font-semibold tracking-tight;
+    @apply font-normal tracking-tight;
   }
 
   ::selection {
@@ -153,9 +161,9 @@
     animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
-  /* Tabular mono digits for animated counters — width never jitters. */
+  /* Tabular digits keep animated counters stable in the shared body face. */
   .stat-digits {
-    @apply font-mono;
+    @apply font-sans;
     font-variant-numeric: tabular-nums;
   }
 }

@@ -12,7 +12,7 @@ function Legal({ overline, title, children }) {
       <AppTopbar user={user} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="container max-w-3xl py-10 pb-16">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">{overline}</p>
+          <p className="text-[11px] text-primary">{overline}</p>
           <h1 className="font-display mt-2 text-3xl">{title}</h1>
           <p className="mt-2 text-xs text-muted-foreground">Last updated: {UPDATED}</p>
           <div className="mt-8 space-y-8">{children}</div>

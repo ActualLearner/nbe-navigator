@@ -94,7 +94,7 @@ function FactsWall() {
       <div className="container grid grid-cols-2 gap-8 py-10 md:grid-cols-4 md:gap-12 md:py-12">
         {facts.map(({ ref, fallback, label }) => (
           <div key={label} className="flex flex-col items-center text-center">
-            <span ref={ref} className="stat-digits text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
+            <span ref={ref} className="stat-digits text-2xl font-normal tracking-tight tabular-nums sm:text-3xl">
               {fallback}
             </span>
             <span className="mt-1.5 text-xs text-muted-foreground">{label}</span>
@@ -122,8 +122,8 @@ function TickerList({ hidden }) {
       aria-hidden={hidden || undefined}
     >
       {TICKER_ITEMS.map(([ref, title], index) => (
-        <li key={`${ref}-${index}`} className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-          <b className="font-medium text-primary">{ref}</b> {title}
+        <li key={`${ref}-${index}`} className="whitespace-nowrap text-xs text-muted-foreground">
+          <b className="font-normal text-primary">{ref}</b> {title}
         </li>
       ))}
     </ul>
@@ -147,8 +147,8 @@ function Ticker() {
 function SectionHead({ overline, title, text, center = false, className = '' }) {
   return (
     <div className={cn(center && 'text-center', 'mb-14 max-w-lg md:mb-20', center && 'mx-auto', className)}>
-      <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">{overline}</p>
-      <h2 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{title}</h2>
+      <p className="mb-3 text-xs font-normal text-muted-foreground">{overline}</p>
+      <h2 className="text-2xl font-normal leading-tight tracking-tight sm:text-3xl">{title}</h2>
       {text && (
         <p className={cn('mt-4 text-sm leading-relaxed text-muted-foreground md:text-base', !center && 'max-w-xl')}>
           {text}
@@ -299,10 +299,10 @@ export default function LandingPage() {
                   )}
                 >
                   <div className="mb-3 flex items-center gap-3">
-                    <span className="border-border/40 bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums">
+                    <span className="border-border/40 bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-md border text-[10px] font-normal tabular-nums">
                       {number}
                     </span>
-                    <h3 className="text-sm font-semibold">{title}</h3>
+                    <h3 className="text-sm font-normal">{title}</h3>
                   </div>
                   <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>
                   <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -328,7 +328,7 @@ export default function LandingPage() {
                     <div className="border-border/50 bg-muted/30 mb-3 flex size-12 items-center justify-center rounded-xl border transition-colors hover:text-foreground">
                       <Icon className="size-5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
                     </div>
-                    <h3 className="mb-1.5 text-sm font-semibold">{title}</h3>
+                    <h3 className="mb-1.5 text-sm font-normal">{title}</h3>
                     <p className="max-w-[220px] text-xs leading-relaxed text-muted-foreground">{text}</p>
                   </Reveal>
                 ))}
@@ -354,11 +354,11 @@ export default function LandingPage() {
                     <div className="border-border/50 bg-muted/30 text-muted-foreground flex size-16 items-center justify-center rounded-2xl border transition-colors hover:text-foreground">
                       <Icon className="size-6" strokeWidth={1.5} aria-hidden="true" />
                     </div>
-                    <div className="bg-foreground text-background absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full text-xs font-bold">
+                    <div className="bg-foreground text-background absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full text-xs font-normal">
                       {index + 1}
                     </div>
                   </div>
-                  <h3 className="mb-2 text-base font-semibold">{title}</h3>
+                  <h3 className="mb-2 text-base font-normal">{title}</h3>
                   <p className="max-w-[240px] text-sm leading-relaxed text-muted-foreground">{text}</p>
                 </Reveal>
               ))}
@@ -390,11 +390,11 @@ export default function LandingPage() {
                     to={`/documents/${id}`}
                     className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 border-t px-5 py-3.5 transition-colors first:border-t-0 hover:bg-secondary sm:grid-cols-[92px_1fr_auto]"
                   >
-                    <span className="font-mono text-xs text-muted-foreground">{date}</span>
+                    <span className="text-xs text-muted-foreground">{date}</span>
                     <span className="col-span-2 truncate text-sm sm:col-span-1">{title}</span>
                     <span
                       className={cn(
-                        'hidden rounded border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide sm:inline-flex',
+                        'hidden rounded border px-2 py-0.5 text-[10px] sm:inline-flex',
                         accent
                           ? 'border-primary/30 bg-primary/10 text-primary'
                           : 'text-muted-foreground'
@@ -406,7 +406,7 @@ export default function LandingPage() {
                 ))}
                 <Link
                   to="/documents"
-                  className="flex items-center gap-1.5 border-t px-5 py-3 font-mono text-[11px] uppercase tracking-wide text-primary transition-colors hover:bg-secondary"
+                  className="flex items-center gap-1.5 border-t px-5 py-3 text-[11px] text-primary transition-colors hover:bg-secondary"
                 >
                   All documents <ArrowRight className="h-3 w-3" />
                 </Link>
@@ -433,7 +433,7 @@ export default function LandingPage() {
             ብር
           </span>
           <Reveal className="relative z-10 mx-auto max-w-2xl text-center">
-            <h2 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl md:text-4xl">
+            <h2 className="text-2xl font-normal leading-tight tracking-tight sm:text-3xl md:text-4xl">
               Ready to explore the corpus?
               <br />
               <span className="bg-gradient-to-r from-primary via-[#e0821b] to-amber-400 bg-clip-text text-transparent">
