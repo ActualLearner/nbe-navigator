@@ -13,6 +13,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: pip install pre-commit==4.7.0
+      - run: pre-commit run --all-files --show-diff-on-failure
+
   backend:
     name: Backend
     runs-on: ubuntu-latest
@@ -55,14 +71,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.lock
-          pip install black==24.1.0 isort==5.13.0 flake8==6.1.0  # same pins as .pre-commit-config.yaml
-
-      - name: Format and lint
-        working-directory: .
-        run: |
-          black --check backend
-          isort --check-only backend
-          flake8 backend
 
       - name: Migrations are complete
         run: python src/manage.py makemigrations --check --dry-run
@@ -99,7 +107,7 @@ jobs:
     # The only required status check. Add new jobs to `needs`; never rename this job.
     name: CI
     if: always()
-    needs: [backend, frontend]
+    needs: [lint, backend, frontend]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed

@@ -1,0 +1,22 @@
+# Python tooling config. Ruff replaces black, isort and flake8. Pinned in
+# .pre-commit-config.yaml, which CI runs, so local and CI use the same version.
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src"]
+extend-exclude = ["src/*/migrations/*"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, DJ django,
+# C90 complexity, RUF100 stale-noqa. Widen deliberately; never select ALL.
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "C90", "RUF100"]
+ignore = [
+    "E501",  # line length is the formatter's job; long strings/URLs stay readable
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.isort]
+known-first-party = ["alerts", "chat", "config", "core", "documents", "organizations", "users"]
