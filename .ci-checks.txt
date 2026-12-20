@@ -1,7 +1,0 @@
-Backend — lint & tests	pass	1m0s	https://github.com/ActualLearner/nbe-navigator/actions/runs/34566654160/job/103160043713	
-Backend — lint & tests	pass	1m3s	https://github.com/ActualLearner/nbe-navigator/actions/runs/34566697932/job/103160172350	
-CodeRabbit	pass	0		Review rate limited
-Frontend — build	pass	31s	https://github.com/ActualLearner/nbe-navigator/actions/runs/34566654160/job/103160043891	
-Frontend — build	pass	33s	https://github.com/ActualLearner/nbe-navigator/actions/runs/34566697932/job/103160172201	
-Vercel	pass	0	https://vercel.com/actuallearners-projects/nbe-navigator/1Fy5g6ABTABZ7gcFDShqoFCNTibH	Deployment has completed
-Vercel Preview Comments	pass	0	https://vercel.com/github	
