@@ -26,14 +26,13 @@ const SIGNED_IN_NAV = [
 
 const PRIMARY_CTA = { to: '/chat', label: 'Get started' }
 
-// DM Mono uppercase destinations with an accent underline on the active route —
-// the one navbar used on every page so the chrome never shifts between surfaces.
+// Shared navigation follows the hero's quiet sentence-case type treatment.
 function destClass({ isActive }) {
   return cn(
-    'inline-flex h-14 items-center border-b-2 px-1 font-mono text-[11.5px] font-medium uppercase tracking-[0.12em] transition-colors',
+    'inline-flex h-14 items-center px-1 text-[13px] transition-colors',
     isActive
-      ? 'border-primary text-primary'
-      : 'border-transparent text-muted-foreground hover:text-foreground'
+      ? 'text-primary'
+      : 'text-muted-foreground hover:text-foreground'
   )
 }
 
@@ -83,7 +82,7 @@ function AccountMenu({ user }) {
           aria-label="Account menu"
         >
           {visiblySignedIn ? (
-            <span className="font-sans text-[11px] font-semibold">{initials}</span>
+            <span className="font-sans text-[11px] font-normal">{initials}</span>
           ) : (
             <UserCircle className="size-5" aria-hidden="true" />
           )}
@@ -93,7 +92,7 @@ function AccountMenu({ user }) {
         {visiblySignedIn && (
           <>
             <div className="px-2 py-1.5">
-              <p className="truncate text-sm font-medium">{displayName || 'Account'}</p>
+              <p className="truncate text-sm font-normal">{displayName || 'Account'}</p>
               <p className="truncate text-xs text-muted-foreground">
                 {user.email}
               </p>
@@ -193,7 +192,7 @@ export function AppNav({ user, className }) {
             ))}
             {!user && (
               <DropdownMenuItem asChild>
-                <Link to={PRIMARY_CTA.to} className="cursor-pointer font-medium">
+                <Link to={PRIMARY_CTA.to} className="cursor-pointer font-normal">
                   {PRIMARY_CTA.label}
                 </Link>
               </DropdownMenuItem>

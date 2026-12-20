@@ -1,64 +1,39 @@
-import { createContext, useContext, useState, useCallback, useEffect } from 'react'
-
+import { createContext, useContext, useMemo } from 'react'
+import { toast as sonnerToast, useSonner } from 'sonner'
 
 const ToastContext = createContext(null)
 
-// Global event bus for non-hook invocations: `toast.success('...')`
-const toastListeners = new Set()
-
+// Keep the app's existing facade; Sonner owns rendering, timing and dismissal.
 export const toast = (message, options = {}) => {
-  const id = options.id || Math.random().toString(36).slice(2, 9)
-  const item = {
-    id,
-    message,
-    type: options.type || 'info',
-    duration: options.duration !== undefined ? options.duration : 4000,
-  }
-  toastListeners.forEach((fn) => fn({ action: 'add', toast: item }))
-  return id
+  const { type = 'info', duration, ...rest } = options
+  const lifetime = type === 'error'
+    ? Infinity
+    : duration === undefined ? 4000 : duration > 0 ? duration : Infinity
+  const show = type === 'success' ? sonnerToast.success : type === 'error' ? sonnerToast.error : sonnerToast.info
+  return show(message, { ...rest, duration: lifetime })
 }
 
 toast.success = (message, options = {}) => toast(message, { ...options, type: 'success' })
 toast.error = (message, options = {}) => toast(message, { ...options, type: 'error' })
 toast.info = (message, options = {}) => toast(message, { ...options, type: 'info' })
-toast.dismiss = (id) => {
-  toastListeners.forEach((fn) => fn({ action: 'remove', id }))
-}
+toast.dismiss = (id) => sonnerToast.dismiss(id)
+
+const addToast = ({ message, ...options }) => toast(message, options)
 
 export function ToastProvider({ children }) {
-  const [toasts, setToasts] = useState([])
+  const { toasts } = useSonner()
+  const value = useMemo(() => ({
+    toasts: toasts.map(item => ({ ...item, message: item.title })),
+    addToast,
+    removeToast: toast.dismiss,
+    toast,
+  }), [toasts])
 
-  const removeToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id))
-  }, [])
-
-  const addToast = useCallback((newToast) => {
-    setToasts((prev) => [...prev, newToast])
-  }, [])
-
-  useEffect(() => {
-    const handleEvent = (event) => {
-      if (event.action === 'add') {
-        addToast(event.toast)
-      } else if (event.action === 'remove') {
-        removeToast(event.id)
-      }
-    }
-    toastListeners.add(handleEvent)
-    return () => toastListeners.delete(handleEvent)
-  }, [addToast, removeToast])
-
-  return (
-    <ToastContext.Provider value={{ toasts, addToast, removeToast, toast }}>
-      {children}
-    </ToastContext.Provider>
-  )
+  return <ToastContext.Provider value={value}>{children}</ToastContext.Provider>
 }
 
 export function useToastContext() {
-  const ctx = useContext(ToastContext)
-  if (!ctx) {
-    throw new Error('useToastContext must be used within a ToastProvider')
-  }
-  return ctx
+  const context = useContext(ToastContext)
+  if (!context) throw new Error('useToastContext must be used within a ToastProvider')
+  return context
 }

@@ -70,7 +70,14 @@ function buildRequestError(status, payload) {
   return error
 }
 
+// fetch() rejects with a TypeError whose text differs per browser
+// (Chrome, Firefox, Safari, React Native); never show those raw.
+const NETWORK_FAILURE = /failed to fetch|networkerror|load failed|network request failed/i
+
 export function getErrorMessage(error, fallback = 'We could not complete that request. Please try again.') {
+  if (error?.name === 'TypeError' && NETWORK_FAILURE.test(error.message || '')) {
+    return 'We couldn’t reach Birr AI. Check your connection and try again.'
+  }
   return error?.response?.user_message || error?.userMessage || error?.message || fallback
 }
 

@@ -2,25 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import {
-  ArrowUpRight, Copy, Download, Heart, Loader2,
+  ArrowRight, ArrowUpRight, Check, Copy, Heart, Loader2,
 } from 'lucide-react'
-import { toast } from '@/hooks/useToast'
 
 import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
-import Guilloche from '../components/brand/Guilloche'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { trackDocumentOpened } from '../lib/posthog'
 import { allDocuments, getDocumentById, documentDescription } from '../data/documents'
-import { formatPublicationLabel, urlWithoutProtocol } from '../lib/format'
+import { formatPublicationLabel, urlHost, urlWithoutProtocol } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import '../components/documents/document-detail.css'
 
 function formatTimestamp(value) {
   if (!value) return '—'
@@ -29,28 +26,30 @@ function formatTimestamp(value) {
   return date.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
+const FILE_NAME_EXTENSION = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|odt|ods|odp|rtf)$/i
+
+function publicationTitle(document) {
+  if (document?.display_title) return document.display_title
+  const title = document?.title || document?.filename || 'Untitled document'
+  if (!FILE_NAME_EXTENSION.test(title.trim())) return title
+  return title.trim().replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || title
+}
+
+function publicationDateLabel(document) {
+  if (document.publication_date) return formatPublicationLabel(document.publication_date, { style: 'long' })
+  return document.upload_year ? `Uploaded ${document.upload_year}` : 'Publication date unavailable'
+}
+
 const SUGGESTED_QUESTIONS = [
   'What does this document require?',
   'Who does this apply to?',
-  'What are the key obligations?',
-  'When did this take effect?',
 ]
 
-function Overline({ children, className }) {
+function PublicationFact({ label, children }) {
   return (
-    <p className={cn('font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground', className)}>
-      {children}
-    </p>
-  )
-}
-
-function MetaCell({ label, value, mono }) {
-  return (
-    <div className="bg-card px-4 py-3">
-      <dt className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{label}</dt>
-      <dd className={cn('mt-1.5 text-sm text-foreground', mono && 'truncate font-mono text-[11.5px]')}>
-        {value || '—'}
-      </dd>
+    <div className="publication-fact">
+      <dt>{label}</dt>
+      <dd>{children || 'Not available'}</dd>
     </div>
   )
 }
@@ -75,6 +74,11 @@ function DocumentDetail({ documentId }) {
   const [error, setError] = useState('')
   const [question, setQuestion] = useState('')
   const [markdownLoading, setMarkdownLoading] = useState(false)
+  const [markdownError, setMarkdownError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [copyError, setCopyError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const copyResetTimer = useRef(null)
   const markdownRequested = useRef(false)
   const activeRef = useRef(true)
 
@@ -92,7 +96,11 @@ function DocumentDetail({ documentId }) {
         if (alive && !seed) setError(getErrorMessage(err, 'Could not load this document.'))
       })
       .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false; activeRef.current = false }
+    return () => {
+      alive = false
+      activeRef.current = false
+      clearTimeout(copyResetTimer.current)
+    }
   }, [documentId, seed])
 
   // Funnel analytics: one document_opened event per loaded document. Waits
@@ -109,12 +117,13 @@ function DocumentDetail({ documentId }) {
     if (value !== 'text' || markdownRequested.current || doc?.extracted_markdown) return
     markdownRequested.current = true
     setMarkdownLoading(true)
+    setMarkdownError('')
     api.documents.get(documentId, { includeMarkdown: true })
       .then(data => { if (activeRef.current) setDoc(prev => ({ ...prev, ...data })) })
       .catch(err => {
         if (!activeRef.current) return
         markdownRequested.current = false
-        toast.error(getErrorMessage(err, 'Could not load the extracted text.'))
+        setMarkdownError(getErrorMessage(err, 'Could not load the extracted text.'))
       })
       .finally(() => { if (activeRef.current) setMarkdownLoading(false) })
   }
@@ -126,29 +135,36 @@ function DocumentDetail({ documentId }) {
       navigate('/auth', { state: { from: location.pathname } })
       return
     }
-    setSaving(true); setError('')
+    setSaving(true); setSaveError('')
     const wasSaved = doc.saved_by_current_user
     setDoc(prev => ({ ...prev, saved_by_current_user: !wasSaved }))
     try {
       const updated = wasSaved ? await api.documents.unsave(doc.id) : await api.documents.save(doc.id)
       setDoc(prev => ({ ...prev, ...updated, extracted_markdown: prev.extracted_markdown }))
-      toast.success(wasSaved ? 'Removed from saved documents.' : 'Document saved.')
     } catch (err) {
       setDoc(prev => ({ ...prev, saved_by_current_user: wasSaved }))
-      toast.error(getErrorMessage(err, 'Could not update saved document.'))
+      setSaveError(getErrorMessage(err, 'Could not update saved document.'))
     } finally {
       setSaving(false)
     }
   }
 
-  function copyLink() {
+  async function copyLink() {
     const url = `${window.location.origin}/documents/${documentId}`
-    navigator.clipboard.writeText(url)
-      .then(() => toast.success('Link copied to clipboard.'))
-      .catch(() => toast.error('Could not copy the link.'))
+    setCopyError('')
+    try {
+      await navigator.clipboard.writeText(url)
+      if (!activeRef.current) return
+      setCopied(true)
+      clearTimeout(copyResetTimer.current)
+      copyResetTimer.current = setTimeout(() => setCopied(false), 2000)
+    } catch {
+      if (activeRef.current) setCopyError('Could not copy the link. You can copy the page address from your browser.')
+    }
   }
 
-  const title = doc?.display_title || doc?.title || doc?.filename || 'Untitled document'
+  const title = publicationTitle(doc)
+  const originalFileName = doc?.filename || (FILE_NAME_EXTENSION.test((doc?.title || '').trim()) ? doc.title : null)
 
   function askAboutDoc(text) {
     const content = (text || '').trim()
@@ -168,6 +184,8 @@ function DocumentDetail({ documentId }) {
         .slice(0, 3)
     : []
 
+  const sourceHost = urlHost(doc?.source_url, 'official source')
+
   const jsonLd = doc && {
     '@context': 'https://schema.org',
     '@type': 'CreativeWork',
@@ -175,7 +193,7 @@ function DocumentDetail({ documentId }) {
     ...(doc.category ? { genre: doc.category } : {}),
     ...(doc.publication_date ? { datePublished: doc.publication_date } : {}),
     ...(doc.source_url ? { url: doc.source_url } : {}),
-    publisher: { '@type': 'Organization', name: 'National Bank of Ethiopia' },
+    publisher: { '@type': 'Organization', name: doc.source_name || sourceHost },
   }
 
   return (
@@ -189,241 +207,193 @@ function DocumentDetail({ documentId }) {
       />
       <AppTopbar user={user} />
 
-      {/* Scroll containment: page content scrolls below the navbar only. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-      {loading && !doc && (
-        <main className="container py-10">
-          <Skeleton className="h-48 w-full rounded-xl" />
-          <div className="mt-6 grid gap-6 min-[880px]:grid-cols-[1fr_300px]">
-            <Skeleton className="h-64 w-full rounded-xl" />
-            <Skeleton className="h-64 w-full rounded-xl" />
-          </div>
-        </main>
-      )}
+        {loading && !doc && (
+          <main className="publication-page" aria-label="Loading publication">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="mt-10 h-12 w-4/5" />
+            <Skeleton className="mt-3 h-12 w-3/5" />
+            <div className="mt-12 grid gap-10 min-[880px]:grid-cols-[1fr_250px]">
+              <Skeleton className="h-64 w-full" />
+              <Skeleton className="h-64 w-full" />
+            </div>
+          </main>
+        )}
 
-      {error && !doc && (
-        <main className="container py-10">
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
-        </main>
-      )}
+        {error && !doc && (
+          <main className="publication-page">
+            <Link to="/documents" className="publication-back">Document index</Link>
+            <h1 className="mt-10 font-display text-3xl">This document could not be loaded</h1>
+            <p className="mt-4 text-sm text-destructive" role="alert">{error}</p>
+            <Button asChild className="mt-6"><Link to="/documents">Return to the index</Link></Button>
+          </main>
+        )}
 
-      {doc && (
-        <>
-          <section className="relative overflow-hidden border-b bg-card/60">
-            <div className="bg-ledger" aria-hidden="true" />
-            <div className="container relative z-10 max-w-[1060px] py-8">
-              <nav aria-label="Breadcrumb" className="min-w-0 font-mono text-xs text-muted-foreground">
-                <Link to="/documents" className="transition-colors hover:text-primary">Documents</Link>
-                {doc.category && (
-                  <>
-                    <span className="mx-1.5">/</span>
-                    <Link
-                      to={`/documents?category=${encodeURIComponent(doc.category)}`}
-                      className="transition-colors hover:text-primary"
-                    >
-                      {doc.category}
-                    </Link>
-                  </>
-                )}
-                <span className="mx-1.5">/</span>
-                <span className="text-foreground/70">{doc.filename || `#${doc.id}`}</span>
-              </nav>
+        {doc && (
+          <main className="publication-page">
+            <nav aria-label="Breadcrumb" className="publication-breadcrumb">
+              <Link to="/documents">Document index</Link>
+              {doc.category && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <Link to={`/documents?category=${encodeURIComponent(doc.category)}`}>
+                    {doc.category}
+                  </Link>
+                </>
+              )}
+            </nav>
 
-              <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                {doc.category && (
-                  <Badge className="font-mono font-medium uppercase tracking-wide">{doc.category}</Badge>
-                )}
-                <Badge variant="outline" className="font-mono font-normal uppercase">{doc.file_type || 'file'}</Badge>
-                <Badge variant="outline" className="font-mono font-normal uppercase">{formatPublicationLabel(doc.publication_date, { style: 'long' })}</Badge>
-              </div>
-
-              <h1 className="mt-3 max-w-3xl font-display text-2xl leading-tight sm:text-3xl">{title}</h1>
-
-              <div className="mt-5 flex flex-wrap gap-2.5">
-                <Button
-                  asChild
-                  className="transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  <a href={doc.source_url} target="_blank" rel="noopener noreferrer">
-                    <Download className="h-4 w-4" />Download from nbe.gov.et
-                  </a>
-                </Button>
-                {doc.source_page && (
-                  <Button variant="outline" asChild>
-                    <a href={doc.source_page} target="_blank" rel="noopener noreferrer">
-                      <ArrowUpRight className="h-4 w-4" />View source page
+            <header className="publication-header">
+              <h1>{title}</h1>
+              <div className="publication-actions">
+                {doc.source_url && (
+                  <Button asChild>
+                    <a href={doc.source_url} target="_blank" rel="noopener noreferrer">
+                      Open on {sourceHost}<ArrowUpRight aria-hidden="true" />
                     </a>
                   </Button>
                 )}
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   onClick={toggleSave}
                   disabled={saving}
                   aria-pressed={Boolean(doc.saved_by_current_user)}
-                  className={cn(
-                    'min-w-[92px]', // 'Save' ↔ 'Saved' must not resize the row
-                    doc.saved_by_current_user && 'border-verdigris/50 text-verdigris hover:text-verdigris'
-                  )}
+                  className="min-w-[100px]"
                 >
-                  <Heart className={cn('h-4 w-4', doc.saved_by_current_user && 'fill-current')} />
+                  <Heart aria-hidden="true" className={cn(doc.saved_by_current_user && 'fill-current')} />
                   {doc.saved_by_current_user ? 'Saved' : 'Save'}
                 </Button>
                 <Button variant="ghost" onClick={copyLink}>
-                  <Copy className="h-4 w-4" />Copy link
+                  {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                  {copied ? 'Copied' : 'Copy link'}
                 </Button>
+                <span className="sr-only" role="status">{copied ? 'Link copied' : ''}</span>
               </div>
+              {saveError && (
+                <div className="publication-action-error">
+                  <p role="alert">{saveError}</p>
+                  <Button variant="secondary" size="sm" onClick={toggleSave} disabled={saving}>Try again</Button>
+                </div>
+              )}
+              {copyError && <p className="publication-copy-error" role="alert">{copyError}</p>}
+            </header>
 
-              <dl className="mt-6 grid max-w-[860px] grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border min-[880px]:grid-cols-5">
-                <MetaCell label="Published" value={formatPublicationLabel(doc.publication_date, { style: 'long' })} />
-                <MetaCell label="Category" value={doc.category || 'Uncategorized'} />
-                <MetaCell label="Institution" value={doc.source_name || '—'} />
-                <MetaCell label="First indexed" value={formatTimestamp(doc.created_at)} />
-                <MetaCell label="Source" value={urlWithoutProtocol(doc.source_url)} mono />
-              </dl>
-            </div>
-          </section>
-
-          <main className="container max-w-[1060px] py-8 pb-20">
-            <div className="grid gap-6 min-[880px]:grid-cols-[1fr_300px] min-[880px]:items-start">
-              <div className="min-w-0">
+            <div className="publication-layout">
+              <div className="publication-content">
                 <Tabs defaultValue="summary" onValueChange={handleTabChange}>
-                  <TabsList>
+                  <TabsList className="publication-tabs" aria-label="Document content">
                     <TabsTrigger value="summary">AI summary</TabsTrigger>
                     <TabsTrigger value="text">Extracted text</TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="summary" className="mt-4">
-                    <Card className="min-h-[180px]">
-                      <CardContent className="pt-6">
-                        <div className="mb-3 flex items-center justify-between gap-3">
-                          <h2 className="font-display text-lg">Summary</h2>
-                          {doc.summary && (
-                            <Badge variant="outline" className="shrink-0 font-mono font-normal uppercase tracking-wide">
-                              Generated
-                            </Badge>
-                          )}
-                        </div>
-                        {doc.summary ? (
-                          <p className="whitespace-pre-line text-[15px] leading-relaxed text-foreground/90">{doc.summary}</p>
-                        ) : (
-                          <p className="text-sm text-muted-foreground">
-                            Summary not yet generated — the nightly index run will produce one.
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
+                  <TabsContent value="summary" className="publication-tab-content">
+                    <h2 className="sr-only">Summary</h2>
+                    {doc.summary ? (
+                      <p className="publication-summary">{doc.summary}</p>
+                    ) : (
+                      <div className="publication-unavailable">
+                        <p>A summary is not available for this document yet.</p>
+                        <p>You can read the official publication or ask a question below.</p>
+                      </div>
+                    )}
                   </TabsContent>
 
-                  <TabsContent value="text" className="mt-4">
-                    <Card className="min-h-[180px]">
-                      <CardContent className="pt-6">
-                        {markdownLoading && (
-                          <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-                            <Loader2 className="h-4 w-4 animate-spin" />Loading extracted text…
-                          </div>
-                        )}
-                        {!markdownLoading && doc.extracted_markdown && (
-                          <div className="max-h-[32rem] overflow-y-auto rounded-lg border bg-muted/30 p-5">
-                            <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-display prose-p:leading-relaxed prose-a:text-primary">
-                              <ReactMarkdown>{doc.extracted_markdown}</ReactMarkdown>
-                            </div>
-                          </div>
-                        )}
-                        {!markdownLoading && !doc.extracted_markdown && (
-                          <p className="py-4 text-sm text-muted-foreground">
-                            No extracted text is available for this document yet. The official PDF remains the reference.
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
+                  <TabsContent value="text" className="publication-tab-content">
+                    {markdownLoading && (
+                      <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground" role="status">
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                        Loading extracted text…
+                      </div>
+                    )}
+                    {markdownError && !markdownLoading && (
+                      <div className="publication-text-error">
+                        <p role="alert">{markdownError}</p>
+                        <Button variant="secondary" size="sm" onClick={() => handleTabChange('text')}>Try again</Button>
+                      </div>
+                    )}
+                    {!markdownLoading && doc.extracted_markdown && (
+                      <div className="publication-extracted prose prose-sm max-w-none dark:prose-invert prose-headings:font-display prose-a:text-primary">
+                        <ReactMarkdown>{doc.extracted_markdown}</ReactMarkdown>
+                      </div>
+                    )}
+                    {!markdownLoading && !markdownError && !doc.extracted_markdown && (
+                      <div className="publication-unavailable">
+                        <p>Extracted text is not available for this document yet.</p>
+                        <p>The official publication remains the reference.</p>
+                      </div>
+                    )}
                   </TabsContent>
                 </Tabs>
 
-                <div className="mt-8">
-                  <Overline className="mb-3">Ask about this document</Overline>
-                  <div className="mb-3.5 grid gap-2.5 sm:grid-cols-2">
+                <section className="publication-ask" aria-labelledby="publication-ask-title">
+                  <h2 id="publication-ask-title">Ask about this document</h2>
+                  <form onSubmit={event => { event.preventDefault(); askAboutDoc(question) }}>
+                    <label htmlFor="publication-question" className="sr-only">Your question</label>
+                    <Input
+                      id="publication-question"
+                      value={question}
+                      onChange={event => setQuestion(event.target.value)}
+                      placeholder="What would you like to know?"
+                      aria-label="Ask about this document"
+                    />
+                    <Button type="submit" disabled={!question.trim()}>
+                      Ask<ArrowRight aria-hidden="true" />
+                    </Button>
+                  </form>
+                  <div className="publication-question-suggestions">
                     {SUGGESTED_QUESTIONS.map(text => (
-                      <button
-                        key={text}
-                        type="button"
-                        onClick={() => askAboutDoc(text)}
-                        className="rounded-lg border bg-card px-4 py-3 text-left text-[13.5px] text-foreground transition-colors hover:border-primary hover:text-primary"
-                      >
-                        {text}
+                      <button key={text} type="button" onClick={() => askAboutDoc(text)}>
+                        {text}<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     ))}
                   </div>
-                  <form
-                    className="flex items-center gap-2.5 rounded-xl border bg-card p-2 transition-colors focus-within:border-primary"
-                    onSubmit={event => { event.preventDefault(); askAboutDoc(question) }}
-                  >
-                    <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1.5 font-mono text-[11px] font-medium text-primary">
-                      ⌗ This document
-                    </span>
-                    <Input
-                      value={question}
-                      onChange={event => setQuestion(event.target.value)}
-                      placeholder={`Ask anything about ${doc.filename || 'this document'}…`}
-                      className="border-0 shadow-none focus-visible:ring-0"
-                      aria-label="Ask about this document"
-                    />
-                    <Button
-                      type="submit"
-                      disabled={!question.trim()}
-                      className="shrink-0 transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                    >
-                      Ask
-                    </Button>
-                  </form>
-                </div>
+                </section>
               </div>
 
-              <aside className="flex flex-col gap-4 min-[880px]:sticky min-[880px]:top-20">
-                <Card className="relative overflow-hidden border-primary/60 bg-accent">
-                  <Guilloche className="-right-20 -top-20 h-56 w-56 opacity-[0.14] dark:opacity-[0.18]" />
-                  <CardContent className="relative z-10 pt-5">
-                    <h3 className="font-display text-sm text-primary">Official source</h3>
-                    <p className="mt-1.5 break-all font-mono text-xs text-muted-foreground">{urlWithoutProtocol(doc.source_url)}</p>
-                    <Button
-                      asChild
-                      className="mt-4 w-full transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                    >
-                      <a href={doc.source_url} target="_blank" rel="noopener noreferrer">
-                        Open on nbe.gov.et<ArrowUpRight className="h-4 w-4" />
-                      </a>
-                    </Button>
-                  </CardContent>
-                </Card>
+              <aside className="publication-sidebar" aria-label="Publication information">
+                <section aria-labelledby="publication-details-title">
+                  <h2 id="publication-details-title">Publication details</h2>
+                  <dl>
+                    <PublicationFact label="Institution">{doc.source_name || sourceHost}</PublicationFact>
+                    <PublicationFact label="Date">{publicationDateLabel(doc)}</PublicationFact>
+                    <PublicationFact label="Category">{doc.category || 'Uncategorized'}</PublicationFact>
+                    <PublicationFact label="First indexed">{formatTimestamp(doc.created_at)}</PublicationFact>
+                    <PublicationFact label="File type">{doc.file_type || 'Not available'}</PublicationFact>
+                    {originalFileName && <PublicationFact label="File name">{originalFileName}</PublicationFact>}
+                    {doc.source_url && (
+                      <PublicationFact label="Source">
+                        <a href={doc.source_url} target="_blank" rel="noopener noreferrer">
+                          {urlWithoutProtocol(doc.source_url)}
+                        </a>
+                      </PublicationFact>
+                    )}
+                  </dl>
+                  {doc.source_page && (
+                    <a className="publication-source-page" href={doc.source_page} target="_blank" rel="noopener noreferrer">
+                      View source page<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                </section>
 
                 {related.length > 0 && (
-                  <Card>
-                    <CardContent className="pt-5">
-                      <h3 className="font-display text-sm">Related documents</h3>
-                      {doc.category && (
-                        <Overline className="mt-1 text-[10px]">More in {doc.category}</Overline>
-                      )}
-                      <div className="mt-2 divide-y">
-                        {related.map(item => (
-                          <Link
-                            key={item.id}
-                            to={`/documents/${item.id}`}
-                            className="block py-2.5 text-[13px] leading-snug text-foreground transition-colors hover:text-primary"
-                          >
-                            {item.title}
-                            <span className="mt-1 block font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                              {[item.category, formatPublicationLabel(item.publication_date, { style: 'long' })].filter(Boolean).join(' · ')}
-                            </span>
+                  <section className="publication-related" aria-labelledby="publication-related-title">
+                    <h2 id="publication-related-title">Related documents</h2>
+                    <ul>
+                      {related.map(item => (
+                        <li key={item.id}>
+                          <Link to={`/documents/${item.id}`}>
+                            {publicationTitle(item)}
                           </Link>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
+                          <p>{publicationDateLabel(item)}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 )}
               </aside>
             </div>
           </main>
-        </>
-      )}
+        )}
       </div>
     </div>
   )

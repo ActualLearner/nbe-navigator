@@ -25,7 +25,7 @@ const HOME_OPTIONS = [
 
 function Overline({ children, className }) {
   return (
-    <p className={cn('font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground', className)}>
+    <p className={cn('text-xs text-muted-foreground', className)}>
       {children}
     </p>
   )
@@ -35,7 +35,7 @@ function memberSince(value) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase()
+  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
 
 function subscriptionLabel(sub) {
@@ -304,7 +304,7 @@ export default function AccountPage() {
                                   className={cn(
                                     'flex-1 rounded-lg border px-3 py-2.5 text-center text-[13.5px] transition-colors',
                                     active
-                                      ? 'border-primary bg-accent font-medium text-primary'
+                                      ? 'border-primary bg-accent font-normal text-primary'
                                       : 'text-muted-foreground hover:border-primary/40 hover:text-foreground'
                                   )}
                                 >
@@ -371,13 +371,13 @@ export default function AccountPage() {
                     <h2 className="font-display text-sm">Your activity</h2>
                     <div className="mt-3 flex items-center justify-between border-t py-2.5 text-[13.5px]">
                       <span className="text-muted-foreground">Saved documents</span>
-                      <b className="stat-digits font-mono font-medium">
+                      <b className="tabular-nums">
                         {accountStats?.saved_documents?.toLocaleString?.() ?? '—'}
                       </b>
                     </div>
                     <div className="flex items-center justify-between border-t py-2.5 text-[13.5px]">
                       <span className="text-muted-foreground">Member since</span>
-                      <b className="font-mono font-medium">{memberSince(createdAt)}</b>
+                      <b className="font-normal">{memberSince(createdAt)}</b>
                     </div>
                   </CardContent>
                 </Card>
@@ -412,7 +412,7 @@ export default function AccountPage() {
                     )}
                     <Link
                       to="/documents?saved=true"
-                      className="mt-3 inline-block font-mono text-xs text-primary transition-colors hover:underline"
+                      className="mt-3 inline-block text-xs text-primary transition-colors hover:underline"
                     >
                       View all →
                     </Link>

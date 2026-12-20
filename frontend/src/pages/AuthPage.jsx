@@ -224,8 +224,8 @@ export default function AuthPage() {
         <div className="flex flex-1 items-center justify-center">
           <div className="w-full max-w-[420px]">
 
-            <div className="border-border/60 rounded-2xl border bg-card/95 p-6 shadow-[0_20px_50px_-25px_rgba(15,23,42,0.25)] backdrop-blur-sm sm:p-8 dark:shadow-[0_20px_60px_-25px_rgba(0,0,0,0.7)]">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-primary">
+            <div className="rounded-xl border bg-card p-6 sm:p-8">
+              <p className="text-xs text-primary">
                 {copy.overline}
               </p>
               <h1 className="font-display mt-2 text-3xl">{copy.title}</h1>
@@ -323,13 +323,13 @@ export default function AuthPage() {
                   <>
                     <p>
                       New to Birr AI?{' '}
-                      <button type="button" onClick={() => switchMode(MODES.signup)} className="font-medium text-primary hover:underline">
+                      <button type="button" onClick={() => switchMode(MODES.signup)} className="font-normal text-primary hover:underline">
                         Create an account
                       </button>
                     </p>
                     <p>
                       Prefer no password?{' '}
-                      <button type="button" onClick={() => switchMode(MODES.magic)} className="font-medium text-primary hover:underline">
+                      <button type="button" onClick={() => switchMode(MODES.magic)} className="font-normal text-primary hover:underline">
                         Sign in by email link
                       </button>
                     </p>
@@ -338,14 +338,14 @@ export default function AuthPage() {
                 {mode === MODES.signup && (
                   <p>
                     Already have an account?{' '}
-                    <button type="button" onClick={() => switchMode(MODES.signin)} className="font-medium text-primary hover:underline">
+                    <button type="button" onClick={() => switchMode(MODES.signin)} className="font-normal text-primary hover:underline">
                       Sign in
                     </button>
                   </p>
                 )}
                 {(mode === MODES.reset || mode === MODES.magic) && (
                   <p>
-                    <button type="button" onClick={() => switchMode(MODES.signin)} className="font-medium text-primary hover:underline">
+                    <button type="button" onClick={() => switchMode(MODES.signin)} className="font-normal text-primary hover:underline">
                       ← Back to sign in
                     </button>
                   </p>
