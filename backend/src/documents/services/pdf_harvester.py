@@ -189,7 +189,7 @@ def register_document(
     # mojibake paths) can blow past the varchar limits — truncate defensively.
     filename = Path(urlparse(item.source_url).path).name[:255]
     title = (item.title or "")[:255]
-    document, created = Document.objects.get_or_create(
+    document, created = Document.objects.without_text().get_or_create(
         source_url=item.source_url,
         defaults={
             "filename": filename,

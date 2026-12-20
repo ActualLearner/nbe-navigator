@@ -54,13 +54,15 @@ def _create_pending_deliveries() -> int:
 
     created = 0
     # Include events that are recent OR still have a pending/failed delivery.
-    events = AlertEvent.objects.select_related(
-        "source", "document", "amended_document"
-    ).filter(
-        Q(created_at__gte=cutoff)
-        | Exists(
-            AlertDelivery.objects.filter(
-                event=OuterRef("pk"), status__in=["pending", "failed"]
+    events = (
+        AlertEvent.objects.select_related("source", "document", "amended_document")
+        .defer("document__extracted_markdown", "amended_document__extracted_markdown")
+        .filter(
+            Q(created_at__gte=cutoff)
+            | Exists(
+                AlertDelivery.objects.filter(
+                    event=OuterRef("pk"), status__in=["pending", "failed"]
+                )
             )
         )
     )
@@ -188,12 +190,19 @@ def process_alert_deliveries() -> dict:
         "failed": 0,
         "dropped": _drop_unsubscribed_deliveries(),
     }
-    due = AlertDelivery.objects.filter(status__in=["pending", "failed"]).select_related(
-        "event",
-        "event__source",
-        "event__document",
-        "event__amended_document",
-        "user",
+    due = (
+        AlertDelivery.objects.filter(status__in=["pending", "failed"])
+        .select_related(
+            "event",
+            "event__source",
+            "event__document",
+            "event__amended_document",
+            "user",
+        )
+        .defer(
+            "event__document__extracted_markdown",
+            "event__amended_document__extracted_markdown",
+        )
     )
     for delivery in due.iterator():
         outcome = _deliver_claimed(delivery)

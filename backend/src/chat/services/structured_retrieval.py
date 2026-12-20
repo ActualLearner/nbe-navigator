@@ -152,7 +152,7 @@ def _matched_documents(docs) -> tuple[MatchedDocument, ...]:
 
 def build_structured_context(plan: QueryPlan) -> StructuredContext:
     """Run the metadata queries implied by the plan. Synchronous ORM."""
-    queryset = Document.objects.all()
+    queryset = Document.objects.without_text()
 
     if plan.explicit_document_ids:
         # The user explicitly selected these documents (issue #41). Explicit
