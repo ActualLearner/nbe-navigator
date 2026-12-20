@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document describes how Birr-AI should be built to satisfy the product requirements in [`prd.md`](../product/prd.md).
+This document describes how Birr-AI should be built to satisfy the product requirements in [`product.md`](../product.md).
 
 The product has two main surfaces:
 
@@ -397,7 +397,7 @@ Security requirements:
 
 Recommended docs:
 
-- `docs/product/prd.md`: product requirements.
+- `docs/product.md`: product requirements.
 - `docs/reference/architecture.md`: system architecture and major technical choices.
 - `docs/reference/data-model.md`: entities, relationships, and important fields.
 - `docs/reference/etl.md`: source discovery, extraction, refresh, retries, and indexing.

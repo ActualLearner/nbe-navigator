@@ -1,25 +1,29 @@
 # AGENTS.md
 
-Guidance for AI agents working in this repository.
+Birr AI (repo: nbe-navigator) is an aggregator, navigator and cited-answer chat over the
+public documents of Ethiopia's financial and tax regulators. Django/DRF backend in
+`backend/src`, React/Vite frontend in `frontend/`. What we build and why:
+`docs/product.md`. Vocabulary: `GLOSSARY.md` (use its terms exactly). Map of all docs:
+`docs/README.md`.
 
-## Project
+## Verify (run before saying done; paste the output in the PR)
 
-NBE Navigator (product name: Birr-AI) — an AI-powered document navigator and RAG chatbot for National Bank of Ethiopia documents. Django/DRF backend (`backend/`), React frontend (`frontend/`). See `docs/product/prd.md` (v1, shipped scope) and `docs/product/prd-v2.md` (planned v2 scope). `docs/README.md` maps the full documentation set.
+- Backend tests: `cd backend/src && python manage.py test` (one app: `python manage.py test documents`).
+  Local Postgres + pgvector: `docker compose up -d postgres`.
+- Migrations: `cd backend/src && python manage.py makemigrations --check --dry-run`
+- Lint and format: `pre-commit run --all-files`
+- Frontend: `cd frontend && npm test && npm run build`
 
-## Agent skills
+## Rules
 
-### Issue tracker
+- One issue, one branch (`feat|fix|chore|docs/<issue>-<slug>`), one tracer-bullet PR with
+  `Closes #N`. A bug fix starts with a failing test.
+- Never loosen lint, type or CI config in a feature PR. Every `noqa`, `type: ignore`,
+  `eslint-disable` or `@ts-expect-error` states its reason.
+- If the same agent mistake needs correcting twice, add a lint rule, type or test, not a doc
+  line.
+- CI makes zero real LLM or embedding calls; providers are faked at the adapter seam.
+- Update `docs/product.md` or `docs/reference/` in the same PR when behaviour changes.
 
-Issues live in this repo's GitHub Issues (`ActualLearner/nbe-navigator`), operated via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default vocabulary — the five canonical roles used verbatim (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context — one `CONTEXT.md` at the repo root (created lazily by `/domain-modeling`) and ADRs under `docs/adr/`. See `docs/agents/domain.md`.
-
-### Implementation standards
-
-Before changing code, migrations, tests, CI, deployment, authentication, retrieval, or private data handling, read and follow `docs/agents/engineering-standards.md`. It is the authoritative source for branch/PR discipline, verification, data safety, authorization, deterministic boundaries, and untrusted-file handling.
+Before changing code, migrations, CI, deployment, auth, retrieval or data handling, read
+`docs/agents/engineering-standards.md`. Issue tracker and labels: `docs/agents/`.

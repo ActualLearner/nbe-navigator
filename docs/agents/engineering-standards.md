@@ -5,7 +5,7 @@ Authoritative implementation rules for code-changing agents and pull requests.
 ## Before changing code
 
 1. Read the issue, its acceptance criteria, and every cited D-number in `docs/decisions/v2-decisions.md`.
-2. Read `CONTEXT.md` and the current reference document for the affected module.
+2. Read `GLOSSARY.md` and the current reference document for the affected module.
 3. Identify the changed seam, its authorization boundary, migration impact, and required tests before editing.
 
 Completion criterion: the issue's scope and every affected data/security boundary are explicit.

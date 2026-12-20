@@ -1,21 +1,19 @@
-# Documentation Map
+# Documentation map
 
-What lives where, and what to read for what. Product name: **Birr AI**; repo: **NBE Navigator**.
+Product name: **Birr AI**. Repo: **nbe-navigator**.
 
-| Section | Contents | Read when |
+| Path | What it is | Read when |
 |---|---|---|
-| [`product/`](product/) | [`prd.md`](product/prd.md) (v1, shipped) · [`prd-v2.md`](product/prd-v2.md) (planned) · [`v3-ideas.md`](product/v3-ideas.md) (parking lot — do not ticket) | You need to know *what* we're building and why |
-| [`decisions/`](decisions/) | [`decisions.md`](decisions/decisions.md) (v1 log, №1–11) · [`v2-decisions.md`](decisions/v2-decisions.md) (D1–D45, cited by tickets) | A ticket cites a D-number, or you're about to re-decide something — don't |
-| [`adr/`](adr/) | Focused Architecture Decision Records | Working in an area an ADR touches (skills read this path) |
-| [`reference/`](reference/) | [`architecture.md`](reference/architecture.md) · [`api.md`](reference/api.md) · [`data-model.md`](reference/data-model.md) · [`etl.md`](reference/etl.md) · [`deployment.md`](reference/deployment.md) · [`environment.md`](reference/environment.md) · [`likely-user-questions.md`](reference/likely-user-questions.md) (50-question acceptance catalogue) | You need to know how the system works *today* |
-| [`design/`](design/) | `screens.html` (+ v1/v2 backups) · [`mockups/`](design/) · [`backend-changes-for-ui.md`](design/backend-changes-for-ui.md) | UI design artifacts from the editorial redesign |
-| [`agents/`](agents/) | Agent guidance: [`engineering-standards.md`](agents/engineering-standards.md) · [`domain.md`](agents/domain.md) · [`issue-tracker.md`](agents/issue-tracker.md) · [`triage-labels.md`](agents/triage-labels.md) | Referenced from root `AGENTS.md` |
-| [`archive/`](archive/) | Historical docs — kept for the record, links inside may be stale. [`fixes/`](archive/) (post-mortems for closed issues #38/#39/#42/#43) · `project-overview.md` (point-in-time audit) · `operational_gate.md` (superseded; URLs were aspirational) | Digging into history only — nothing here is authoritative |
+| [`product.md`](product.md) | What we build, for whom, limits, non-goals, roadmap | You need to know *what* and *why* |
+| [`../GLOSSARY.md`](../GLOSSARY.md) | Domain vocabulary | Always; use its terms exactly |
+| [`reference/`](reference/) | How the system works today: [`architecture`](reference/architecture.md) · [`api`](reference/api.md) · [`data-model`](reference/data-model.md) · [`etl`](reference/etl.md) · [`deployment`](reference/deployment.md) · [`environment`](reference/environment.md) · [`likely-user-questions`](reference/likely-user-questions.md) | Changing or debugging a module |
+| [`adr/`](adr/) | Architecture decision records, one decision per file | Touching an area an ADR covers, or about to make a hard-to-reverse decision |
+| [`decisions/`](decisions/) | Historical decision logs (v1 №1–11, v2 D1–D45). Old issues cite D-numbers; `product.md` and the ADRs win where they disagree | Reading an old issue that cites a D-number |
+| [`agents/`](agents/) | Agent working rules: [`engineering-standards`](agents/engineering-standards.md) · [`issue-tracker`](agents/issue-tracker.md) · [`triage-labels`](agents/triage-labels.md) · [`domain`](agents/domain.md) | Linked from root `AGENTS.md` |
+| [`research/`](research/) | Dated research notes with sources | Background for a decision |
 
-Root-level (by convention, don't move): [`../README.md`](../README.md) (public), [`../AGENTS.md`](../AGENTS.md) (agent entry point), [`../CONTEXT.md`](../CONTEXT.md) (domain glossary — use its terms exactly).
+Root files: [`../README.md`](../README.md) (public overview), [`../AGENTS.md`](../AGENTS.md) (agent entry point;
+`CLAUDE.md` imports it), [`../GLOSSARY.md`](../GLOSSARY.md).
 
-## Reading order for implementation agents
-
-1. [`../AGENTS.md`](../AGENTS.md) and [`../CONTEXT.md`](../CONTEXT.md)
-2. Your GitHub issue, then every D-number it cites in [`decisions/v2-decisions.md`](decisions/v2-decisions.md)
-3. [`product/prd-v2.md`](product/prd-v2.md) for milestone context; [`reference/`](reference/) as needed
+New decisions go in `adr/` (next number, short, with status). Don't add new PRD versions; edit
+`product.md` instead. Docs describe the present; history lives in git.
