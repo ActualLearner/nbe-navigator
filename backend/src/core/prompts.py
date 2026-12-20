@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Union
+from typing import Any
 
 
 @dataclass
@@ -59,9 +59,9 @@ class SystemMessagePromptTemplate:
         return self.prompt.template.format(**kwargs)
 
 
-MessageTemplate = Union[
-    tuple[str, str], MessagesPlaceholder, BaseMessage, SystemMessagePromptTemplate
-]
+MessageTemplate = (
+    tuple[str, str] | MessagesPlaceholder | BaseMessage | SystemMessagePromptTemplate
+)
 
 
 class PromptTemplate:

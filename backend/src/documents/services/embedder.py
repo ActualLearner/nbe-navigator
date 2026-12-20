@@ -49,7 +49,7 @@ async def _embed_batch(
                 "requests per day",
             ]
             if any(k.lower() in err_str.lower() for k in quota_indicators):
-                raise DailyQuotaError(err_str)
+                raise DailyQuotaError(err_str) from exc
             if "RESOURCE_EXHAUSTED" in err_str or "429" in err_str:
                 if attempt == max_retries:
                     raise

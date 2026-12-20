@@ -302,7 +302,7 @@ class RagChatBot:
 
     # ── Context assembly ──────────────────────────────────────────────────────
 
-    async def _gather_context(
+    async def _gather_context(  # noqa: C901  # baseline 2026-12; split when next changed
         self,
         question: str,
         history: list[BaseMessage],

@@ -214,7 +214,7 @@ class DocumentIndexView(APIView):
     # _saved_lookup_for() returns {} for them, so saved_by_current_user=false.
     permission_classes = [AllowAny]
 
-    def get(self, request):
+    def get(self, request):  # noqa: C901  # baseline 2026-12; split when next changed
         query = (request.query_params.get("q") or "").strip()
         category = (request.query_params.get("category") or "").strip()
         sort = (request.query_params.get("sort") or "-created_at").strip()

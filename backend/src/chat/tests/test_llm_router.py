@@ -155,7 +155,9 @@ class LLMRouterAdapterTests(TestCase):
                     is_content_question=content,
                     date_windows=windows,
                 )
-                with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+                with patch.object(
+                    llm_router, "_get_client", lambda raw=raw: _client(raw)
+                ):
                     plan = build_plan(question)
                 ctx = build_structured_context(plan)
 

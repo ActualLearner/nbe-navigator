@@ -177,7 +177,7 @@ class MessageViewSet(
         except ChatSession.DoesNotExist:
             # Return 404 regardless of whether the session exists but belongs
             # to another user — do not leak existence.
-            raise NotFound()
+            raise NotFound() from None
 
     def get_queryset(self):
         session = self._get_session()
@@ -201,12 +201,12 @@ class MessageFeedbackView(APIView):
         except ChatSession.DoesNotExist:
             # 404 whether it doesn't exist or belongs to someone else — do not
             # leak existence.
-            raise NotFound()
+            raise NotFound() from None
 
         try:
             message = ChatMessage.objects.get(pk=pk, session=session)
         except ChatMessage.DoesNotExist:
-            raise NotFound()
+            raise NotFound() from None
 
         input_serializer = MessageFeedbackInputSerializer(data=request.data)
         if not input_serializer.is_valid():
@@ -231,7 +231,7 @@ class ChatEndpoint(AsyncAPIView):
     chain, persists both turns, and returns the AI message.
     """
 
-    async def post(self, request, session_id):
+    async def post(self, request, session_id):  # noqa: C901  # baseline 2026-12; split when next changed
         # Wall-clock start for answer latency capture (duration_ms on the AI
         # message): request received → final content persisted.
         started_at = time.monotonic()

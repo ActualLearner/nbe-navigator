@@ -55,7 +55,9 @@ class WatchlistEntrySerializer(serializers.ModelSerializer):
         try:
             attrs["document"] = Document.objects.select_related("source").get(pk=doc_id)
         except Document.DoesNotExist:
-            raise serializers.ValidationError({"document_id": "Document not found."})
+            raise serializers.ValidationError(
+                {"document_id": "Document not found."}
+            ) from None
         return attrs
 
     def get_document(self, obj: WatchlistEntry):

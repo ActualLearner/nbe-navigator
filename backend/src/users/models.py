@@ -47,14 +47,6 @@ class User(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen_at = models.DateTimeField(auto_now=True)
 
-    @property
-    def is_authenticated(self):
-        return True
-
-    @property
-    def is_anonymous(self):
-        return False
-
     class Meta:
         verbose_name = "User"
         verbose_name_plural = "Users"
@@ -62,6 +54,14 @@ class User(models.Model):
 
     def __str__(self) -> str:
         return self.email or str(self.supabase_id)
+
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
 
     @classmethod
     def get_or_create_from_claims(cls, claims: dict) -> "User":
