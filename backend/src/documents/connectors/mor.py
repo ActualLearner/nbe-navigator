@@ -1,4 +1,4 @@
-"""Ministry of Revenue connector — JSON API at mor.gov.et/api (D8).
+"""Ministry of Revenue connector — JSON API at mor.gov.et/website-api (D8).
 
 The MoR site is a React SPA with an open JSON API; documents are fetched
 from typed endpoints (proclamations, directives, regulations, forms,
@@ -19,6 +19,10 @@ Quirks documented for future maintainers:
 - **/other-documents is skipped**: its ``pdfFile`` fields are inline base64
   (~200 MB responses). /draft-laws is currently empty.
 - ``year`` fields are Ethiopian-calendar years — never used as upload dates.
+- **API moved (Nov 2026)**: the site rebuild moved the API from ``/api`` (now
+  "Cannot GET", 404 since 2026-11-09) to ``/website-api``; the endpoint names
+  and fields are unchanged. The new base URL is in the SPA bundle's axios
+  ``baseURL`` (``/assets/index-*.js``), which is where to look if it moves again.
 """
 
 import logging
@@ -36,7 +40,7 @@ logger = logging.getLogger(__name__)
 # Suppressed at module scope: the connector's whole session is verify=False.
 urllib3.disable_warnings(InsecureRequestWarning)
 
-MOR_API_BASE = "https://www.mor.gov.et/api"
+MOR_API_BASE = "https://www.mor.gov.et/website-api"
 MOR_HOST = "www.mor.gov.et"
 
 

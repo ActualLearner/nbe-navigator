@@ -147,6 +147,21 @@ class MoRVocabTests(TestCase):
         self.assertIn("Domestic Directives", names)
         self.assertEqual(len(vocab), len(MOR_CATEGORY_VOCAB))
 
+    def test_fetches_from_website_api(self):
+        # #262: /api/* has answered "Cannot GET" (404) since 2026-11-09; the
+        # rebuilt site serves the same endpoints under /website-api.
+        connector = MoRConnector()
+        seed = connector.api_seeds[0]
+        with patch.object(
+            connector.session, "get", return_value=FakeResponse([])
+        ) as get:
+            connector.fetch_items(seed)
+
+        (url,), _ = get.call_args
+        self.assertEqual(
+            url, "https://www.mor.gov.et/website-api/domestic-proclamations"
+        )
+
     def test_registry_has_mor(self):
         connectors = get_connectors("mor")
         self.assertIsInstance(connectors[0], MoRConnector)
@@ -165,7 +180,7 @@ class LongMetadataTests(TestCase):
             source_url=f"https://www.mor.gov.et/DomesticDirectives/{long_name}",
             title="ረጅሙ ርዕስ " * 60,
             category="Domestic Directives",
-            source_page="https://www.mor.gov.et/api/domestic-directives",
+            source_page="https://www.mor.gov.et/website-api/domestic-directives",
             upload_year=None,
             upload_month=None,
         )
