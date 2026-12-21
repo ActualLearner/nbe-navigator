@@ -55,6 +55,7 @@ All of these are optional.
 | `AUTH_REFRESH_TOKEN_DAYS` | `60` | Refresh-token lifetime; each use rotates it, so active users stay signed in. |
 | `AUTH_REFRESH_REUSE_GRACE_SECONDS` | `30` | A rotated refresh token reused within this window (two tabs refreshing at once) is refused without revoking the session; later reuse revokes it. |
 | `THROTTLE_AUTH` / `THROTTLE_AUTH_GUEST` | `20/min` / `30/hour` | Per-IP limits on sign-in endpoints and on new guest identities. |
+| `NUM_PROXIES` | `1` on Heroku (`DYNO` set), else unset | Proxies in front of the app. Per-IP limits key on the address the last proxy appended to `X-Forwarded-For`; unset, DRF keys on the whole header, which a client can vary to dodge them. |
 
 ### LLM providers
 

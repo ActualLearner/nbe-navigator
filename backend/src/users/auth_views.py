@@ -10,6 +10,7 @@ exists, so they cannot be used to discover who has an account.
 from __future__ import annotations
 
 import logging
+from functools import cache
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
@@ -30,9 +31,14 @@ from users.models import EmailCode, User, normalize_email
 
 logger = logging.getLogger("users.auth")
 
-# Compared against when no account matches, so a wrong email costs the same
-# time as a wrong password.
-_DUMMY_HASH = make_password(None)
+
+@cache
+def _dummy_hash() -> str:
+    """A real hash to check against when no account matches, so a wrong email
+    costs the same time as a wrong password. (``make_password(None)`` would
+    not do: unusable hashes are rejected without running the hasher.)"""
+    return make_password("timing-equalizer")
+
 
 CODE_SENT = "We sent a 6-digit code to {email}. It expires in 10 minutes."
 BAD_LOGIN = "Email or password is incorrect."
@@ -174,7 +180,7 @@ class LoginView(AuthView):
         data = _valid(LoginSerializer, request)
         account = _account_for(data["email"])
         if account is None or not account.password:
-            check_password(data["password"], _DUMMY_HASH)
+            check_password(data["password"], _dummy_hash())
             return _error(BAD_LOGIN, "invalid_credentials")
         if not account.check_password(data["password"]):
             return _error(BAD_LOGIN, "invalid_credentials")
@@ -197,12 +203,15 @@ class ForgotPasswordView(AuthView):
 class ResetPasswordView(AuthView):
     def post(self, request):
         data = _valid(ResetSerializer, request)
-        account = _account_for(data["email"])
+        email = normalize_email(data["email"])
+        account = _account_for(email)
+        # Checked before the code, so a weak password doesn't burn it, and for
+        # unknown emails too, so the answer doesn't reveal who has an account.
+        problem = _password_problems(data["password"], account or User(email=email))
+        if problem:
+            return _error(problem, "weak_password")
         if account is None:
             return _error("That code has expired. Request a new one.", "invalid_code")
-        problem = _password_problems(data["password"], account)
-        if problem:  # checked first, so a weak password doesn't burn the code
-            return _error(problem, "weak_password")
         try:
             consume_code(
                 account.email, EmailCode.Purpose.RESET, data["code"], user=account

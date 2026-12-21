@@ -149,6 +149,12 @@ REST_FRAMEWORK = {
         # and reset on dyno restart, so they must not gate paid LLM calls.
     },
     "EXCEPTION_HANDLER": "config.exceptions.readable_exception_handler",
+    # Per-IP throttles must key on the address Heroku's router appended last
+    # to X-Forwarded-For; with None, DRF keys on the whole header, which
+    # clients can vary at will to dodge every per-IP limit.
+    "NUM_PROXIES": int(os.environ["NUM_PROXIES"])
+    if os.environ.get("NUM_PROXIES")
+    else (1 if os.environ.get("DYNO") else None),
 }
 
 # Per-tier LLM rate limits (D36, #143): fixed UTC windows, applied only to

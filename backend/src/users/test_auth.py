@@ -232,6 +232,28 @@ class PasswordTests(AuthApi):
         )
         self.assertEqual([m.to for m in mail.outbox], [["pw@example.com"]])
 
+    def test_unknown_emails_still_run_the_password_hasher(self):
+        from unittest.mock import patch
+
+        from django.contrib.auth import hashers
+
+        with patch(
+            "users.auth_views.check_password", wraps=hashers.check_password
+        ) as spy:
+            self.post("login/", {"email": "nobody@example.com", "password": "x"})
+        (_, encoded), _ = spy.call_args
+        self.assertTrue(hashers.is_password_usable(encoded))
+
+    def test_reset_answers_unknown_and_known_emails_alike(self):
+        for email in ("pw@example.com", "nobody@example.com"):
+            for password, code in (("a", "weak_password"), (STRONG, "invalid_code")):
+                response = self.post(
+                    "password/reset/",
+                    {"email": email, "code": "123456", "password": password},
+                )
+                self.assertEqual(response.status_code, 400, email)
+                self.assertEqual(response.data["code"], code, email)
+
     def test_login_failures_look_identical(self):
         self.reset()
         wrong = self.post("login/", {"email": "pw@example.com", "password": "nope"})
