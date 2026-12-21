@@ -86,6 +86,27 @@ describe('AlertBell component', () => {
       expect(screen.getByText('New Banking Directive SBB/80/2026')).toBeInTheDocument()
     })
   })
+
+  it('renders the lazy alert drawer after the bell is clicked', async () => {
+    api.alerts.inbox.mockResolvedValue({
+      unread_count: 0,
+      results: [],
+    })
+
+    render(
+      <BrowserRouter>
+        <ToastProvider>
+          <AlertBell user={{ id: 'user-1' }} />
+        </ToastProvider>
+      </BrowserRouter>
+    )
+
+    const bellBtn = await screen.findByTitle('Notifications')
+    fireEvent.click(bellBtn)
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(await screen.findByText('No notifications yet')).toBeInTheDocument()
+  })
 })
 
 describe('AlertDrawer component', () => {

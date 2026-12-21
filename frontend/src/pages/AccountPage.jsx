@@ -149,7 +149,7 @@ function NotificationsCard() {
   )
 }
 
-export default function AccountPage() {
+function AccountPage() {
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
   const [form, setForm] = useState(EMPTY_FORM)
@@ -508,3 +508,6 @@ export default function AccountPage() {
     </div>
   )
 }
+
+export { AccountPage as Component }
+export default AccountPage
