@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, Heart, Loader2, LogOut, Plus, X } from 'lucide-react'
+import { Bell, Bookmark, Loader2, LogOut, Plus, X } from 'lucide-react'
 import { toast } from '@/hooks/useToast'
 
 import AppTopbar from '../components/AppTopbar'
@@ -485,7 +485,7 @@ export default function AccountPage() {
                             to={`/documents/${doc.id}`}
                             className="flex items-start gap-2 py-2.5 text-[13px] leading-snug text-foreground transition-colors hover:text-primary"
                           >
-                            <Heart className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-verdigris text-verdigris" />
+                            <Bookmark aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-verdigris text-verdigris" />
                             <span className="min-w-0">{doc.display_title || doc.title || doc.filename}</span>
                           </Link>
                         ))}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import {
-  ArrowRight, ArrowUpRight, Check, Copy, Heart, Loader2,
+  ArrowRight, ArrowUpRight, Bookmark, Check, Copy, Loader2,
 } from 'lucide-react'
 
 import AppTopbar from '../components/AppTopbar'
@@ -260,7 +260,7 @@ function DocumentDetail({ documentId }) {
                   aria-pressed={Boolean(doc.saved_by_current_user)}
                   className="min-w-[100px]"
                 >
-                  <Heart aria-hidden="true" className={cn(doc.saved_by_current_user && 'fill-current')} />
+                  <Bookmark aria-hidden="true" className={cn(doc.saved_by_current_user && 'fill-current')} />
                   {doc.saved_by_current_user ? 'Saved' : 'Save'}
                 </Button>
                 <Button variant="ghost" onClick={copyLink}>
