@@ -8,6 +8,7 @@ with retry logic and content threshold checks.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import re
 
@@ -123,67 +124,76 @@ async def generate_summary(markdown: str) -> str | None:
 
     client = ChatGroq() if callable(ChatGroq) else ChatGroq
 
-    budget = MAX_INPUT_TOKENS
-    for attempt in range(MAX_RETRIES):
-        try:
-            formatted_messages = prompt_template.format_messages(text=markdown)
-            if hasattr(client, "ainvoke"):
-                result = await client.ainvoke(formatted_messages)
-            elif hasattr(client, "invoke"):
-                result = await asyncio.to_thread(client.invoke, formatted_messages)
-            else:
-                result = str(client)
+    try:
+        budget = MAX_INPUT_TOKENS
+        for attempt in range(MAX_RETRIES):
+            try:
+                formatted_messages = prompt_template.format_messages(text=markdown)
+                if hasattr(client, "ainvoke"):
+                    result = await client.ainvoke(formatted_messages)
+                elif hasattr(client, "invoke"):
+                    result = await asyncio.to_thread(client.invoke, formatted_messages)
+                else:
+                    result = str(client)
 
-            summary = (
-                result.content.strip()
-                if hasattr(result, "content")
-                else str(result).strip()
-            )
+                summary = (
+                    result.content.strip()
+                    if hasattr(result, "content")
+                    else str(result).strip()
+                )
 
-            # Empty string prevention
-            if not summary:
+                # Empty string prevention
+                if not summary:
+                    logger.warning(
+                        "LLM returned empty summary, attempt %d/%d",
+                        attempt + 1,
+                        MAX_RETRIES,
+                    )
+                    if attempt < MAX_RETRIES - 1:
+                        backoff = RETRY_BACKOFF_BASE * (2**attempt)
+                        await asyncio.sleep(backoff)
+                        continue
+                    return None
+
+                logger.debug("Generated summary: %s", summary[:50])
+                return _strip_leaked_prefix(summary)
+
+            except LLMUnavailableError:
+                # Every provider is rate limited, down or rejecting its key: the
+                # next document would fail the same way, so stop the pass.
+                raise
+            except Exception as exc:
+                if is_auth_error(exc):
+                    raise ProviderAuthError(str(exc)) from exc
+                if "413" in str(exc) or "Payload Too Large" in str(exc):
+                    budget = max(budget // 2, MIN_INPUT_TOKENS)
+                    markdown = fit_to_token_budget(markdown, budget)
+                    logger.warning(
+                        "Payload over token ceiling — retrying with %d-token input",
+                        budget,
+                    )
+                    continue
                 logger.warning(
-                    "LLM returned empty summary, attempt %d/%d",
+                    "Summary generation failed on attempt %d/%d: %s",
                     attempt + 1,
                     MAX_RETRIES,
+                    exc,
                 )
                 if attempt < MAX_RETRIES - 1:
                     backoff = RETRY_BACKOFF_BASE * (2**attempt)
                     await asyncio.sleep(backoff)
-                    continue
-                return None
+                else:
+                    # The document stays queued for the next pass; the pass's run
+                    # record counts it. One error per document per hour was noise.
+                    logger.warning("Summary generation exhausted retries")
+                    return None
 
-            logger.debug("Generated summary: %s", summary[:50])
-            return _strip_leaked_prefix(summary)
-
-        except LLMUnavailableError:
-            # Every provider is rate limited, down or rejecting its key: the
-            # next document would fail the same way, so stop the pass.
-            raise
-        except Exception as exc:
-            if is_auth_error(exc):
-                raise ProviderAuthError(str(exc)) from exc
-            if "413" in str(exc) or "Payload Too Large" in str(exc):
-                budget = max(budget // 2, MIN_INPUT_TOKENS)
-                markdown = fit_to_token_budget(markdown, budget)
-                logger.warning(
-                    "Payload over token ceiling — retrying with %d-token input",
-                    budget,
-                )
-                continue
-            logger.warning(
-                "Summary generation failed on attempt %d/%d: %s",
-                attempt + 1,
-                MAX_RETRIES,
-                exc,
-            )
-            if attempt < MAX_RETRIES - 1:
-                backoff = RETRY_BACKOFF_BASE * (2**attempt)
-                await asyncio.sleep(backoff)
-            else:
-                # The document stays queued for the next pass; the pass's run
-                # record counts it. One error per document per hour was noise.
-                logger.warning("Summary generation exhausted retries")
-                return None
-
-    return None
+        return None
+    finally:
+        aclose = getattr(client, "aclose", None)
+        if aclose is not None:
+            # Unconfigured test mocks expose an aclose attribute that is not
+            # awaitable; real clients return a coroutine.
+            result = aclose()
+            if inspect.isawaitable(result):
+                await result

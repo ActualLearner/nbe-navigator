@@ -1,7 +1,9 @@
-from unittest.mock import patch
+import asyncio
+from unittest.mock import AsyncMock, patch
 
 from django.test import SimpleTestCase, TestCase
 
+from core.llm import LLMUnavailableError
 from documents.services import etl
 from documents.services.summarizer import (
     ELISION_MARKER,
@@ -10,6 +12,8 @@ from documents.services.summarizer import (
 )
 from documents.services.token_utils import estimate_prompt_tokens, estimate_tokens
 from documents.tests.factories import create_document
+
+LONG_MARKDOWN = "# Report\n\n" + "Banks must hold the minimum capital. " * 30
 
 # Counted offline with tiktoken's o200k_base, the tokenizer family of gpt-oss.
 AMHARIC = (
@@ -188,3 +192,85 @@ class PayloadShrinkTests(SimpleTestCase):
 
         summary = self._run(always_413)
         self.assertIsNone(summary)
+
+
+class SummaryClientLifecycleTests(SimpleTestCase):
+    """Each summary call runs in its own asyncio.run() in the ETL."""
+
+    def test_generate_summary_closes_its_client_in_the_loop_that_opened_it(self):
+        from documents.services import summarizer
+
+        opened: list[tuple[object, asyncio.AbstractEventLoop]] = []
+        closed: list[tuple[object, asyncio.AbstractEventLoop]] = []
+
+        class LoopBoundClient:
+            def __init__(self):
+                opened.append((self, asyncio.get_running_loop()))
+
+            async def ainvoke(self, messages):
+                return type("R", (), {"content": "Short summary."})()
+
+            async def aclose(self):
+                closed.append((self, asyncio.get_running_loop()))
+
+        with patch.object(summarizer, "ChatGroq", LoopBoundClient):
+            for _ in range(2):
+                self.assertEqual(
+                    asyncio.run(summarizer.generate_summary(LONG_MARKDOWN)),
+                    "Short summary.",
+                )
+
+        self.assertEqual(len(opened), 2)
+        self.assertEqual(closed, opened)
+        self.assertIsNot(opened[0][1], opened[1][1])
+
+    def test_generate_summary_closes_the_client_when_provider_is_unavailable(self):
+        from documents.services import summarizer
+
+        closed = []
+
+        class UnavailableClient:
+            async def ainvoke(self, messages):
+                raise LLMUnavailableError("every provider is cooling down")
+
+            async def aclose(self):
+                closed.append(asyncio.get_running_loop())
+
+        with patch.object(summarizer, "ChatGroq", UnavailableClient):
+            with self.assertRaises(LLMUnavailableError):
+                asyncio.run(summarizer.generate_summary(LONG_MARKDOWN))
+
+        self.assertEqual(len(closed), 1)
+
+    def test_generate_summary_closes_a_client_without_aclose(self):
+        from documents.services import summarizer
+
+        class PlainClient:
+            async def ainvoke(self, messages):
+                return type("R", (), {"content": "Plain summary."})()
+
+        with patch.object(summarizer, "ChatGroq", PlainClient):
+            summary = asyncio.run(summarizer.generate_summary(LONG_MARKDOWN))
+        self.assertEqual(summary, "Plain summary.")
+
+    def test_generate_summary_closes_the_client_when_it_returns_none(self):
+        from documents.services import summarizer
+
+        closed = []
+
+        class EmptyClient:
+            async def ainvoke(self, messages):
+                return type("R", (), {"content": ""})()
+
+            async def aclose(self):
+                closed.append(asyncio.get_running_loop())
+
+        async def run():
+            return await summarizer.generate_summary(LONG_MARKDOWN)
+
+        with (
+            patch.object(summarizer, "ChatGroq", EmptyClient),
+            patch.object(summarizer.asyncio, "sleep", AsyncMock()),
+        ):
+            self.assertIsNone(asyncio.run(run()))
+        self.assertEqual(len(closed), 1)
