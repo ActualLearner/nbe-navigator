@@ -57,7 +57,7 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--stage",
-            choices=["harvest", "embed", "summarize", "alerts", "all"],
+            choices=["harvest", "embed", "summarize", "alerts", "housekeeping", "all"],
             default="all",
             help="Pipeline stages to run (default: all).",
         )
@@ -120,6 +120,8 @@ class Command(BaseCommand):
                 self._run_summarize(runs)
             if stage in ("alerts", "all"):
                 self._run_alerts()
+            if stage in ("housekeeping", "all"):
+                self._run_housekeeping()
         finally:
             now = timezone.now()
             for run in runs.values():
@@ -241,6 +243,21 @@ class Command(BaseCommand):
             self.stdout.write("  FAILED (see logs)")
             return
         self.stdout.write("  " + " ".join(f"{k}={v}" for k, v in counts.items()))
+
+    def _run_housekeeping(self):
+        from users.housekeeping import prune_expired
+
+        self.stdout.write("=== Stage 5: Housekeeping ===")
+        try:
+            counts = prune_expired()
+        except Exception:
+            # Cleanup must never fail the sync it rides on.
+            logger.exception("Housekeeping pass failed")
+            self.stdout.write("  FAILED (see logs)")
+            return
+        self.stdout.write(
+            "  deleted " + " ".join(f"{k}={v}" for k, v in counts.items())
+        )
 
 
 def _resolve_mode(requested: str, source) -> str:

@@ -13,13 +13,11 @@ import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import { trackQuestionSent } from '../lib/posthog'
 import { cn } from '@/lib/utils'
+import { toast } from '@/hooks/useToast'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 
 const SIDEBAR_STORAGE_KEY = 'birr-chat-sidebar'
-// Mirrors the backend GUEST_MESSAGE_LIMIT default — used only for the
-// remaining-messages hint copy; enforcement is server-side (#133).
-const GUEST_MESSAGE_LIMIT = 5
 // Width model: opens at DEFAULT, draggable between MIN (just enough to read
 // session names) and MAX (clamped so the chat column always keeps room).
 // Dragging below MIN by a grace distance hands off to an animated collapse.
@@ -84,9 +82,11 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false)
   const [quotaModalOpen, setQuotaModalOpen] = useState(false)
   const [nudgeOpen, setNudgeOpen] = useState(false)
-  // Remaining free replies for guests, as reported by the backend on each
-  // successful ask (null = unknown / not a guest — hint stays hidden).
-  const [guestRemaining, setGuestRemaining] = useState(null)
+  // Today's answers ({ limit, remaining, resets_at }) from the account and
+  // after each reply; null when unknown or unlimited. Enforcement is
+  // server-side.
+  const [answers, setAnswers] = useState(null)
+  const [quotaMessage, setQuotaMessage] = useState('')
   const [profileName, setProfileName] = useState('')
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [sidebar, setSidebar] = useState(loadSidebarPrefs)
@@ -120,13 +120,21 @@ export default function ChatPage() {
       .finally(() => setSessionsLoading(false))
   }, [])
 
+  // Follows the identity: a first visit provisions the guest after mount,
+  // and signing in swaps it for the account's own allowance.
+  const userId = user?.id
   useEffect(() => {
+    if (!userId) return undefined
     let alive = true
     api.account.get()
-      .then(data => { if (alive) setProfileName(data.full_name || '') })
+      .then(data => {
+        if (!alive) return
+        setProfileName(data.full_name || '')
+        setAnswers(data.answers || null)
+      })
       .catch(console.error)
     return () => { alive = false }
-  }, [])
+  }, [userId])
 
   useEffect(() => {
     const prompt = location.state?.prompt
@@ -324,9 +332,7 @@ export default function ChatPage() {
       if (aiMessage.session_name) {
         setSessions(prev => prev.map(session => session.id === currentSessionId ? { ...session, name: aiMessage.session_name } : session))
       }
-      if (isGuest && aiMessage.guest_messages_remaining !== undefined) {
-        setGuestRemaining(aiMessage.guest_messages_remaining)
-      }
+      if (aiMessage.answers) setAnswers(aiMessage.answers)
       // Proactive upgrade nudge: once per browser session, after a guest's
       // first successful reply — the sign-in path, not a block (see 429).
       if (isGuest && !sessionStorage.getItem('signin-nudge-shown')) {
@@ -334,12 +340,19 @@ export default function ChatPage() {
         setNudgeOpen(true)
       }
     } catch (error) {
-      // Guest over their lifetime quota — the backend blocked the turn before
-      // any LLM work; nothing was persisted, so drop the optimistic messages
-      // and offer sign-in (the anon→permanent conversion keeps the chat).
-      if (error.status === 429 && error.code === 'guest_quota_exhausted') {
+      // Over an allowance: the backend blocked the turn before any work and
+      // saved nothing, so drop the optimistic turn and give the text back.
+      // Guests are offered sign-in, which brings their chats along.
+      if (error.status === 429) {
         setMessages(prev => prev.filter(message => message.id !== streamingId && message.id !== humanId))
-        setQuotaModalOpen(true)
+        setPrefill(trimmed)
+        if (error.code !== 'rate_limited_burst') setAnswers(prev => prev && { ...prev, remaining: 0 })
+        if (error.code === 'guest_quota_exhausted') {
+          setQuotaMessage(error.message)
+          setQuotaModalOpen(true)
+        } else {
+          toast.error(error.message)
+        }
         return
       }
       const fallback = streamingId
@@ -445,9 +458,9 @@ export default function ChatPage() {
           </div>
 
           <div className="shrink-0 border-t bg-background/85 px-4 py-3 backdrop-blur">
-            {isGuest && guestRemaining !== null && (
+            {answers && (isGuest || answers.remaining <= 5) && (
               <p className="mb-1.5 text-center text-xs text-muted-foreground">
-                {guestRemaining} of {GUEST_MESSAGE_LIMIT} free messages left
+                {answers.remaining} of {answers.limit} {isGuest ? 'free answers' : 'answers'} left today
               </p>
             )}
             <Composer
@@ -461,7 +474,7 @@ export default function ChatPage() {
         </main>
       </div>
 
-      <GuestQuotaModal open={quotaModalOpen} onOpenChange={setQuotaModalOpen} />
+      <GuestQuotaModal open={quotaModalOpen} onOpenChange={setQuotaModalOpen} message={quotaMessage} />
       <SignInNudgeModal open={nudgeOpen} onOpenChange={setNudgeOpen} />
     </div>
   )

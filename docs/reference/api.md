@@ -68,7 +68,9 @@ Returns:
 ### `GET /api/account/`
 
 Returns the signed-in user's profile: `email`, `is_guest`, `has_password`,
-`full_name`, `organization`, `role`, `preferred_home`, and account stats.
+`full_name`, `organization`, `role`, `preferred_home`, account stats, and
+`answers`, today's allowance: `{ "limit": 10, "remaining": 7, "resets_at": "<ISO>" }`
+(`null` when unlimited).
 
 Auth: bearer token.
 
@@ -209,12 +211,26 @@ Behavior:
 
 1. Validate the message.
 2. Ensure the session belongs to the authenticated user.
-3. Persist the human message.
-4. Run the RAG chain.
-5. Stream server-sent events as the answer is generated.
-6. Persist the AI message and return final source URLs when available.
+3. Spend one answer from the day's allowance, or answer `429` before any work
+   (nothing is saved).
+4. Persist the human message.
+5. Run the RAG chain.
+6. Stream server-sent events as the answer is generated.
+7. Persist the AI message. The final `done` event carries source URLs and
+   `answers` (today's allowance after this answer, as on `/api/account/`).
+
+If the answer fails (setup `503`, or an `error` event mid-stream), the answer
+is refunded.
 
 Response content type: `text/event-stream`.
+
+`429` bodies carry `detail`, `user_message`, `code` and `reset_at`:
+
+| `code` | When |
+|--------|------|
+| `guest_quota_exhausted` | A guest used today's answers, or guests on their network did. The fix is signing in. |
+| `rate_limited_daily` | An account used today's answers. |
+| `rate_limited_burst` | Too many questions in one minute. |
 
 ## ETL Operator Endpoints
 

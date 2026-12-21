@@ -6,12 +6,13 @@ from adrf.views import APIView as AsyncAPIView
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
-from django.db.models import Count, F
+from django.db.models import Count
 from django.http import StreamingHttpResponse
+from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
 from core.prompts import AIMessage, BaseMessage, HumanMessage
@@ -25,8 +26,13 @@ from .serializers import (
     SessionSerializer,
 )
 from .services.rag_chain import RagChatBot
-from .services.rate_limits import RateLimitExceeded, enforce_chat_message_quota
-from .services.tiers import resolve_answer_model
+from .services.rate_limits import (
+    RateLimitExceeded,
+    client_key,
+    daily_allowance,
+    refund_answer,
+    spend_answer,
+)
 
 logger = logging.getLogger("chat.views")
 
@@ -53,30 +59,68 @@ def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
 @sync_to_async
 def _persist_ai_reply(
     session_id,
-    user_id,
     answer,
     source_urls,
     answer_document_ids,
     duration_ms,
-    count_for_guest,
 ):
-    """Save a completed reply and its lifetime guest usage atomically."""
-    with transaction.atomic():
-        message = ChatMessage.objects.create(
-            session_id=session_id,
-            role=ChatMessage.Role.AI,
-            content=answer,
-            source_urls=source_urls,
-            answer_document_ids=answer_document_ids,
-            duration_ms=duration_ms,
-        )
-        if count_for_guest:
-            from users.models import User
+    """Save a completed reply."""
+    return ChatMessage.objects.create(
+        session_id=session_id,
+        role=ChatMessage.Role.AI,
+        content=answer,
+        source_urls=source_urls,
+        answer_document_ids=answer_document_ids,
+        duration_ms=duration_ms,
+    )
 
-            User.objects.filter(pk=user_id).update(
-                guest_messages_used=F("guest_messages_used") + 1
+
+def _until(moment) -> str:
+    """'about 5 hours' / 'about 20 minutes' from now, for limit messages."""
+    minutes = max(int((moment - timezone.now()).total_seconds() // 60), 1)
+    if minutes >= 90:
+        return f"about {round(minutes / 60)} hours"
+    return f"about {minutes} minute{'s' if minutes != 1 else ''}"
+
+
+def _limit_response(exc: RateLimitExceeded) -> Response:
+    if exc.kind == "per_minute":
+        detail = "You're sending messages too quickly. Wait a moment and try again."
+        code = "rate_limited_burst"
+    elif exc.scope == "account":
+        detail = (
+            f"You've used today's {exc.limit} answers. More in {_until(exc.reset_at)}."
+        )
+        code = "rate_limited_daily"
+    else:
+        account_daily = (
+            (getattr(settings, "ANSWER_LIMITS", None) or {}).get("account") or {}
+        ).get("per_day")
+        more = (
+            f"Sign in for {account_daily} a day"
+            if account_daily
+            else "Sign in to keep going"
+        )
+        if exc.scope == "guest_ip":
+            detail = (
+                "Free answers from your network are used up for today. "
+                f"{more}; your chats come with you."
             )
-        return message
+        else:
+            detail = (
+                f"You've used today's {exc.limit} free answers. "
+                f"{more}; your chats come with you."
+            )
+        code = "guest_quota_exhausted"
+    return Response(
+        {
+            "detail": detail,
+            "user_message": detail,
+            "code": code,
+            "reset_at": exc.reset_at.isoformat(),
+        },
+        status=status.HTTP_429_TOO_MANY_REQUESTS,
+    )
 
 
 # ── Session ViewSet ───────────────────────────────────────────────────────────
@@ -226,53 +270,19 @@ class ChatEndpoint(AsyncAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # ── 3. Guest quota — before any LLM work (fail fast, no cost) ────────
-        # Anonymous (guest) users get GUEST_MESSAGE_LIMIT completed assistant
-        # replies lifetime. The persisted counter survives deleting chat
-        # content; signed-in users are unlimited.
-        guest_limit = getattr(settings, "GUEST_MESSAGE_LIMIT", 5)
-        is_guest = bool(getattr(request.user, "auth_is_anonymous", False))
-        guest_replies_used = 0
-        if is_guest and guest_limit:
-            guest_replies_used = request.user.guest_messages_used
-            if guest_replies_used >= guest_limit:
-                return Response(
-                    {
-                        "detail": (
-                            f"You've used your {guest_limit} free messages. "
-                            "Sign in to keep chatting."
-                        ),
-                        "code": "guest_quota_exhausted",
-                    },
-                    status=status.HTTP_429_TOO_MANY_REQUESTS,
-                )
-
-        # ── 3b. Per-tier rate limits (D36, #143) — before any LLM work ──────
-        # DB-backed counters, fail fast. Guests sit under the #133 lifetime
-        # quota above; this adds the tier's daily + burst windows. The
-        # counter write is sync ORM — dispatched off the event loop.
+        # ── 3. Answer allowance — before any LLM work (fail fast, no cost) ──
+        # Guests also draw on their network's daily cap. A failed answer is
+        # refunded below. The counter writes are sync ORM, off the event loop.
+        client = client_key(BaseThrottle().get_ident(request))
+        spent_at = timezone.now()
         try:
-            await sync_to_async(enforce_chat_message_quota)(request.user)
+            await sync_to_async(spend_answer)(request.user, client=client, now=spent_at)
         except RateLimitExceeded as exc:
-            if exc.kind == "per_day":
-                detail = (
-                    f"You've sent {exc.limit} messages today, this workspace's "
-                    "daily limit. Your allowance resets at 00:00 UTC."
-                )
-                code = "rate_limited_daily"
-            else:
-                detail = (
-                    "You're sending messages too quickly. Wait a moment and try again."
-                )
-                code = "rate_limited_burst"
-            return Response(
-                {
-                    "detail": detail,
-                    "user_message": detail,
-                    "code": code,
-                    "reset_at": exc.reset_at.isoformat(),
-                },
-                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            return _limit_response(exc)
+
+        async def refund():
+            await sync_to_async(refund_answer)(
+                request.user, client=client, spent_at=spent_at
             )
 
         # ── 4. Build history ──────────────────────────────────────────────────
@@ -312,9 +322,10 @@ class ChatEndpoint(AsyncAPIView):
 
         # ── 6. Run RAG chain ──────────────────────────────────────────────────
         try:
-            bot = await RagChatBot.create(model_name=resolve_answer_model(request.user))
+            bot = await RagChatBot.create()
         except Exception:
             await human_msg.adelete()
+            await refund()
             logger.exception(
                 "RAG bot setup failed for session %s (user %s)",
                 session_id,
@@ -361,12 +372,10 @@ class ChatEndpoint(AsyncAPIView):
                     )
                     ai_message = await _persist_ai_reply(
                         session.id,
-                        request.user.id,
                         answer,
                         source_urls,
                         answer_document_ids,
                         int((time.monotonic() - started_at) * 1000),
-                        is_guest,
                     )
 
                     if session_name:
@@ -384,15 +393,15 @@ class ChatEndpoint(AsyncAPIView):
                     response_data["session_name"] = session_name
                     response_data["done"] = True
                     response_data["content"] = answer
-                    if is_guest:
-                        response_data["guest_messages_remaining"] = max(
-                            guest_limit - guest_replies_used - 1, 0
-                        )
+                    allowance = await sync_to_async(daily_allowance)(request.user)
+                    response_data["answers"] = allowance and allowance.as_dict()
 
                     yield _sse_data(response_data)
             except Exception:
                 # Keep the human message: the user's turn should persist so a
                 # retry has context, rather than silently vanishing on error.
+                # Our failure shouldn't cost the user an answer.
+                await refund()
                 logger.exception(
                     "RAG chain failed for session %s (user %s)",
                     session_id,

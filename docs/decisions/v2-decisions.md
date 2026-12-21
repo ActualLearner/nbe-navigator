@@ -424,11 +424,15 @@ Organization-only shared chats, per-recipient access grants, and viewer/editor p
 
 ### D35. Model tiers (replaces BYOK — user decision)
 
+> **Superseded (2026-12-21, #142):** tiers were never sold and are removed (`User.tier`, `MODEL_TIERS`). Everyone gets the same `LLM_CHAIN`. BYOK stays dropped.
+
 **Decision:** **BYOK is dropped from the product.** Users never handle API keys — the target users (compliance officers, founders) are non-developers, and sending them off to collect provider keys is hostile UX. Instead: **subscription tiers determine answer-model power**. `User.tier` (default `free`); a `MODEL_TIERS` settings mapping assigns each tier its answer LLM (free = current Groq Llama class; higher tiers = stronger models). In v2, tier assignment is admin-only and everyone is `free` — billing/payment (Chapa) and pricing are v3 (see v3-ideas.md pricing ladder). **Embeddings stay uniform across all tiers** — only the answer model varies; mixed embedding models would silently fragment retrieval.
 
 **Alternatives:** *BYOK (previous decision):* rejected by user — wrong UX for the audience; tier upsell is the monetization path anyway. Could return in v3 as an enterprise/power-user option only.
 
 ### D36. Per-tier rate limiting (replaces key storage)
+
+> **Revised (2026-12-21):** with tiers gone, limits are guest vs account (`ANSWER_LIMITS`): guests 10 answers a day plus a 100-a-day cap per client network, accounts 50 a day, both with burst caps. The guest lifetime quota (#133) is replaced by the daily one. Failed answers are refunded. The DB-counter design below is unchanged.
 
 **Decision:** Server-side rate limiting on **LLM-costing endpoints only** (chat messages, on-demand summaries, upload processing) — browsing/index/search stay unlimited. Limits are per-tier constants in settings (e.g. free: N messages/day + burst/minute cap; higher tiers: higher N). Enforcement is **DB-backed counters** (no Redis exists in this stack — D38; a single web dyno makes DB counters plenty fast). Exceeding a limit returns 429 with a friendly message naming the reset time and the upgrade path. Counters are per-user; unauthenticated access has no LLM endpoints anyway.
 

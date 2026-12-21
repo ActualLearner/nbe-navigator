@@ -9,10 +9,10 @@ class UserAdmin(admin.ModelAdmin):
         "email",
         "full_name",
         "organization",
-        "tier",
+        "is_guest",
         "preferred_home",
         "last_seen_at",
     )
     search_fields = ("email", "full_name", "organization", "public_id")
-    list_filter = ("tier", "preferred_home", "created_at")
+    list_filter = ("is_guest", "preferred_home", "created_at")
     readonly_fields = ("public_id", "created_at", "last_seen_at")

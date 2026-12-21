@@ -5,9 +5,17 @@ from .models import User
 
 class AccountSerializer(serializers.ModelSerializer):
     has_password = serializers.SerializerMethodField()
+    answers = serializers.SerializerMethodField()
 
     def get_has_password(self, user) -> bool:
         return bool(user.password)
+
+    def get_answers(self, user) -> dict | None:
+        """Today's answer allowance: limit, remaining and reset time."""
+        from chat.services.rate_limits import daily_allowance
+
+        allowance = daily_allowance(user)
+        return allowance and allowance.as_dict()
 
     class Meta:
         model = User
@@ -17,10 +25,10 @@ class AccountSerializer(serializers.ModelSerializer):
             "email",
             "is_guest",
             "has_password",
+            "answers",
             "full_name",
             "organization",
             "role",
-            "tier",
             "preferred_home",
             "created_at",
             "last_seen_at",
@@ -30,7 +38,6 @@ class AccountSerializer(serializers.ModelSerializer):
             "public_id",
             "email",
             "is_guest",
-            "tier",
             "created_at",
             "last_seen_at",
         ]
