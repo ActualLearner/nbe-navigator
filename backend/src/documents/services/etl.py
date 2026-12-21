@@ -16,7 +16,7 @@ from alerts.services.events import (
     detect_and_record_amendments,
     record_new_document_event,
 )
-from core.llm import ProviderAuthError
+from core.llm import LLMUnavailableError, ProviderAuthError
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
@@ -374,9 +374,13 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
             # An expired or invalid key fails every document identically;
             # stop instead of paying retries and backoff for each one.
             logger.error(
-                "Summarizer credentials rejected; stopping the summary pass. "
-                "Renew GROQ_API_KEY."
+                "Every LLM provider rejected its key; stopping the summary pass. "
+                "Renew GROQ_API_KEY / GOOGLE_API_KEY."
             )
+            summary_errors += 1
+            break
+        except LLMUnavailableError as exc:
+            logger.warning("No LLM provider available; stopping summary pass: %s", exc)
             summary_errors += 1
             break
         except Exception:

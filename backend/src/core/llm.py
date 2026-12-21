@@ -1,31 +1,77 @@
-"""In-house LLM client wrapper for Groq and Gemini.
+"""In-house LLM clients for Groq and Gemini, plus the provider fallback chain.
 
-Provides unified synchronous and async streaming/non-streaming calls, replacing
-LangChain's ChatGroq and GenericFakeChatModel.
+Call sites build clients with ``build_llm(chain)``: each call tries the chain's
+``provider:model`` entries in order, so a rejected key, a rate limit or an
+outage at one provider moves the call to the next instead of failing the chat.
 """
 
 from __future__ import annotations
 
+import logging
 import os
-from collections.abc import AsyncIterator, Sequence
-from typing import Any
+import time
+from collections.abc import AsyncIterator, Iterator, Sequence
+from typing import Any, NoReturn
 
 from django.conf import settings
 
 from core.prompts import AIMessage
 
+logger = logging.getLogger(__name__)
 
-class ProviderAuthError(RuntimeError):
+
+class LLMUnavailableError(RuntimeError):
+    """No provider in the chain could serve the call right now.
+
+    Every provider was unconfigured, cooling down, or failed with an
+    availability error (rejected key, rate limit, outage, timeout). Callers
+    doing batch work should stop the batch; a later run can succeed.
+    """
+
+
+class ProviderAuthError(LLMUnavailableError):
     """The provider rejected our credentials (401/403). Retrying cannot help."""
+
+
+def _status(exc: BaseException) -> int | None:
+    # groq errors carry ``status_code``; google-genai errors carry ``code``.
+    for attr in ("status_code", "code"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    return None
 
 
 def is_auth_error(exc: BaseException) -> bool:
     """True for SDK errors meaning the API key is missing, invalid or expired."""
-    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    if status in (401, 403):
+    if isinstance(exc, ProviderAuthError):
+        return True
+    if _status(exc) in (401, 403):
         return True
     text = str(exc).lower()
     return "invalid api key" in text or "invalid_api_key" in text
+
+
+_UNAVAILABLE_MARKERS = (
+    "rate limit",
+    "rate_limit",
+    "resource_exhausted",
+    "overloaded",
+    "high demand",
+    "unavailable",
+)
+
+
+def is_unavailable_error(exc: BaseException) -> bool:
+    """True for transient provider errors: rate limits, 5xx, timeouts."""
+    status = _status(exc)
+    if status == 429 or (status is not None and status >= 500):
+        return True
+    name = type(exc).__name__
+    if "Timeout" in name or "Connection" in name:
+        return True
+    text = str(exc).lower()
+    return any(marker in text for marker in _UNAVAILABLE_MARKERS)
 
 
 class LLMClient:
@@ -99,8 +145,10 @@ class GroqClient(LLMClient):
         api_key = getattr(settings, "GROQ_API_KEY", None) or os.environ.get(
             "GROQ_API_KEY"
         )
-        self._client = AsyncGroq(api_key=api_key, timeout=self.timeout)
-        self._sync_client = Groq(api_key=api_key, timeout=self.timeout)
+        # No SDK retries: on a 429 the SDK would wait out Retry-After while the
+        # fallback chain could already be answering from another provider.
+        self._client = AsyncGroq(api_key=api_key, timeout=self.timeout, max_retries=0)
+        self._sync_client = Groq(api_key=api_key, timeout=self.timeout, max_retries=0)
 
     def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
         call_kwargs = self._build_call_kwargs(messages, stream=False)
@@ -121,6 +169,9 @@ class GroqClient(LLMClient):
                 yield delta
 
 
+GEMINI_MIN_TIMEOUT_MS = 10_000
+
+
 class GeminiClient(LLMClient):
     """Direct client using the official google-genai SDK for generation."""
 
@@ -132,11 +183,21 @@ class GeminiClient(LLMClient):
             or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
         )
         import google.genai as genai
+        from google.genai import types
 
         api_key = getattr(settings, "GOOGLE_API_KEY", None) or os.environ.get(
             "GOOGLE_API_KEY"
         )
-        self._client = genai.Client(api_key=api_key)
+        # The Gemini API rejects deadlines under 10 s with a 400, so a short
+        # caller timeout (the router's 3 s) is raised to that floor.
+        http_options = (
+            types.HttpOptions(
+                timeout=max(int(self.timeout * 1000), GEMINI_MIN_TIMEOUT_MS)
+            )
+            if self.timeout
+            else None
+        )
+        self._client = genai.Client(api_key=api_key, http_options=http_options)
 
     def _convert_messages_to_contents_and_config(
         self, messages: list[dict[str, str]] | str
@@ -176,8 +237,12 @@ class GeminiClient(LLMClient):
             config_kwargs["system_instruction"] = sys_inst
         if self.temperature is not None:
             config_kwargs["temperature"] = self.temperature
-        if self.max_tokens is not None:
-            config_kwargs["max_output_tokens"] = self.max_tokens
+        # max_tokens is deliberately not sent as max_output_tokens: Gemini's
+        # thinking tokens count against that cap, so a Groq-sized limit cuts
+        # answers off mid-sentence (or returns no text at all).
+        response_format = self.model_kwargs.get("response_format") or {}
+        if response_format.get("type") == "json_object":
+            config_kwargs["response_mime_type"] = "application/json"
 
         config = types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
         return contents, config
@@ -234,3 +299,192 @@ class FakeLLMClient(LLMClient):
         for i, word in enumerate(words):
             suffix = " " if i < len(words) - 1 else ""
             yield word + suffix
+
+
+# ── Provider fallback chain ───────────────────────────────────────────────────
+
+PROVIDERS: dict[str, type[LLMClient]] = {"groq": GroqClient, "gemini": GeminiClient}
+_API_KEY_SETTINGS = {"groq": "GROQ_API_KEY", "gemini": "GOOGLE_API_KEY"}
+
+# Per-process circuit state: entry ("provider:model") or whole provider -> the
+# monotonic time it may be tried again. A provider is cooled down as a whole
+# when its key is rejected (every model shares the key) and per model on rate
+# limits (Groq and Gemini both meter each model separately).
+_cooldowns: dict[str, float] = {}
+
+
+def reset_cooldowns() -> None:
+    """Forget every cooldown (tests, and after an operator rotates a key)."""
+    _cooldowns.clear()
+
+
+def parse_chain(entries: Sequence[str] | str) -> list[tuple[str, str]]:
+    """Parse ``"groq:openai/gpt-oss-120b,gemini:gemini-2.5-flash"`` style chains.
+
+    A bare model id (no ``provider:`` prefix) means Groq, the historical default.
+    """
+    if isinstance(entries, str):
+        entries = entries.split(",")
+    chain: list[tuple[str, str]] = []
+    for raw in entries:
+        entry = raw.strip()
+        if not entry:
+            continue
+        provider, sep, model = entry.partition(":")
+        if not sep:
+            provider, model = "groq", entry
+        provider = provider.strip().lower()
+        if provider not in PROVIDERS:
+            raise ValueError(
+                f"Unknown LLM provider {provider!r} in chain entry {entry!r}"
+            )
+        if (provider, model.strip()) not in chain:
+            chain.append((provider, model.strip()))
+    return chain
+
+
+def _has_api_key(provider: str) -> bool:
+    return bool(getattr(settings, _API_KEY_SETTINGS[provider], ""))
+
+
+class FallbackLLMClient(LLMClient):
+    """Try each ``provider:model`` in order until one answers.
+
+    - Any error moves the call to the next entry. Availability errors (rejected
+      key, rate limit, 5xx, timeout) also cool the entry down for
+      ``LLM_COOLDOWN_SECONDS`` (``LLM_AUTH_COOLDOWN_SECONDS`` for a rejected
+      key), so later calls skip it without paying its latency.
+    - Streams fall back only before their first token: once text has reached
+      the user, a failure is raised rather than splicing two answers together.
+    - When every entry fails, a request-specific error (e.g. 400/413) is
+      re-raised as-is so callers can react to it; otherwise the call raises
+      ``ProviderAuthError`` (every key rejected) or ``LLMUnavailableError``.
+    """
+
+    def __init__(self, chain: Sequence[str] | str, **kwargs):
+        super().__init__(**kwargs)
+        self.chain = parse_chain(chain)
+        self._client_kwargs = kwargs
+        self._clients: dict[str, LLMClient] = {}
+        self.last_provider: str | None = None
+
+    def _client_for(self, provider: str, model: str) -> LLMClient:
+        key = f"{provider}:{model}"
+        if key not in self._clients:
+            self._clients[key] = PROVIDERS[provider](model=model, **self._client_kwargs)
+        return self._clients[key]
+
+    def _available(self) -> Iterator[tuple[str, LLMClient]]:
+        for provider, model in self.chain:
+            key = f"{provider}:{model}"
+            now = time.monotonic()
+            if not _has_api_key(provider):
+                continue
+            if max(_cooldowns.get(provider, 0), _cooldowns.get(key, 0)) > now:
+                continue
+            yield key, self._client_for(provider, model)
+
+    def _record_failure(
+        self, key: str, exc: BaseException, *, falling_back: bool = True
+    ) -> None:
+        provider = key.split(":", 1)[0]
+        if is_auth_error(exc):
+            seconds = float(settings.LLM_AUTH_COOLDOWN_SECONDS)
+            _cooldowns[provider] = time.monotonic() + seconds
+            kind = "rejected the API key"
+        elif is_unavailable_error(exc):
+            seconds = float(settings.LLM_COOLDOWN_SECONDS)
+            _cooldowns[key] = time.monotonic() + seconds
+            kind = "is unavailable"
+        else:
+            seconds = 0.0
+            kind = "failed"
+        logger.warning(
+            "LLM %s %s (%s: %s); cooling down %.0fs%s",
+            key,
+            kind,
+            type(exc).__name__,
+            str(exc)[:200],
+            seconds,
+            "; trying the next provider"
+            if falling_back
+            else "; stream already started",
+        )
+
+    @staticmethod
+    def _raise_exhausted(failures: list[BaseException]) -> NoReturn:
+        request_errors = [
+            exc
+            for exc in failures
+            if not (is_auth_error(exc) or is_unavailable_error(exc))
+        ]
+        if request_errors:
+            raise request_errors[-1]
+        if failures and all(is_auth_error(exc) for exc in failures):
+            raise ProviderAuthError(
+                f"Every LLM provider rejected its key: {failures[-1]}"
+            ) from failures[-1]
+        if failures:
+            raise LLMUnavailableError(
+                f"No LLM provider is available: {failures[-1]}"
+            ) from failures[-1]
+        raise LLMUnavailableError(
+            "No LLM provider is available (all cooling down or unconfigured)"
+        )
+
+    def invoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
+        failures: list[BaseException] = []
+        for key, client in self._available():
+            try:
+                result = client.invoke(messages)
+            except Exception as exc:
+                self._record_failure(key, exc)
+                failures.append(exc)
+                continue
+            self.last_provider = key
+            return result
+        self._raise_exhausted(failures)
+
+    async def ainvoke(self, messages: list[dict[str, str]] | str) -> AIMessage:
+        failures: list[BaseException] = []
+        for key, client in self._available():
+            try:
+                result = await client.ainvoke(messages)
+            except Exception as exc:
+                self._record_failure(key, exc)
+                failures.append(exc)
+                continue
+            self.last_provider = key
+            return result
+        self._raise_exhausted(failures)
+
+    async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
+        failures: list[BaseException] = []
+        for key, client in self._available():
+            started = False
+            try:
+                async for token in client.astream(messages):
+                    if not started:
+                        started = True
+                        self.last_provider = key
+                    yield token
+            except Exception as exc:
+                self._record_failure(key, exc, falling_back=not started)
+                if started:
+                    raise
+                failures.append(exc)
+                continue
+            if started:
+                return
+            # An empty stream (e.g. a safety block) is a failure worth a retry
+            # elsewhere, but not a reason to cool the provider down.
+            logger.warning("LLM %s returned an empty stream; trying the next", key)
+            failures.append(RuntimeError(f"{key} returned no text"))
+        self._raise_exhausted(failures)
+
+
+def build_llm(chain: Sequence[str] | str | None = None, **kwargs) -> FallbackLLMClient:
+    """The client every call site uses: ``settings.LLM_CHAIN`` unless overridden."""
+    return FallbackLLMClient(
+        chain if chain is not None else settings.LLM_CHAIN, **kwargs
+    )

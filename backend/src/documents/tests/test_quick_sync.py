@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
-from core.llm import ProviderAuthError, is_auth_error
+from core.llm import LLMUnavailableError, ProviderAuthError, is_auth_error
 from documents.models import Document, HarvestRun
 from documents.services import etl
 from documents.services.pdf_harvester import HarvestSummary
@@ -183,6 +183,19 @@ class SummarizerFailFastTests(TestCase):
         with patch("documents.services.summarizer.generate_summary", generate):
             ok, errors = etl.summarize_pending_documents()
         self.assertEqual((ok, errors, generate.await_count), (0, 1, 1))
+
+    def test_no_available_provider_stops_the_pass(self):
+        for n in range(3):
+            create_document(
+                filename=f"{n}.pdf",
+                source_url=f"{BASE}/{n}.pdf",
+                extracted_markdown="Long enough directive text. " * 20,
+            )
+        failing = AsyncMock(side_effect=LLMUnavailableError("all rate limited"))
+        with patch("documents.services.summarizer.ChatGroq") as client:
+            client.return_value.ainvoke = failing
+            ok, errors = etl.summarize_pending_documents()
+        self.assertEqual((ok, errors, failing.await_count), (0, 1, 1))
 
     def test_auth_error_detection(self):
         class SdkError(Exception):

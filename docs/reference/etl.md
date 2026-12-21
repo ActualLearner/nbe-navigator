@@ -40,8 +40,12 @@ window are counted as `backed_off` and skipped. A success resets both.
 
 ### Provider failures
 
-If the summarizer's key is rejected (401/403), the summary pass stops after the
-first document and logs `Renew GROQ_API_KEY` instead of retrying every document.
+Summaries use the same provider fallback chain as chat (see
+[environment.md](environment.md#llm-providers)). If every provider in the chain
+is unavailable (every key rejected, or every model rate limited or down), the
+summary pass stops after the first document instead of retrying every one. A
+rejected-key stop logs `Renew GROQ_API_KEY / GOOGLE_API_KEY`. The next run
+picks up where the pass stopped.
 
 There is no Celery, Redis, broker, async orchestration layer, or background
 worker service in the MVP.

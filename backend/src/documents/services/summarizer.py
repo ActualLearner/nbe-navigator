@@ -13,7 +13,12 @@ import re
 
 from django.conf import settings
 
-from core.llm import GroqClient, ProviderAuthError, is_auth_error
+from core.llm import (
+    LLMUnavailableError,
+    ProviderAuthError,
+    build_llm,
+    is_auth_error,
+)
 from core.prompts import PromptTemplate
 from documents.services.token_utils import estimate_tokens
 
@@ -57,8 +62,8 @@ def fit_to_token_budget(markdown: str, max_tokens: int = MAX_INPUT_TOKENS) -> st
 
 
 def _get_summarizer_client():
-    return GroqClient(
-        model=settings.GROQ_MODEL,
+    return build_llm(
+        settings.LLM_CHAIN,
         temperature=SUMMARY_TEMPERATURE,
         max_tokens=SUMMARY_MAX_TOKENS,
         reasoning_effort="low",
@@ -136,6 +141,10 @@ async def generate_summary(markdown: str) -> str | None:
             logger.debug("Generated summary: %s", summary[:50])
             return _strip_leaked_prefix(summary)
 
+        except LLMUnavailableError:
+            # Every provider is rate limited, down or rejecting its key: the
+            # next document would fail the same way, so stop the pass.
+            raise
         except Exception as exc:
             if is_auth_error(exc):
                 raise ProviderAuthError(str(exc)) from exc
