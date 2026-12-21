@@ -8,6 +8,7 @@ import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { auth } from '../lib/auth'
+import { shownError } from '../lib/errors'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -230,7 +231,7 @@ export default function AccountPage() {
     setEmailSaving(true)
     try {
       const trimmed = email.trim().toLowerCase()
-      if (!trimmed) throw new Error('Enter an email address.')
+      if (!trimmed) throw shownError('Enter an email address.')
       if (!emailCodeSentTo) {
         const { error } = await auth.requestEmailChange(trimmed)
         if (error) throw error
@@ -246,7 +247,7 @@ export default function AccountPage() {
       setEmailCode('')
       toast.success('Email updated.')
     } catch (err) {
-      toast.error(err.message || 'Could not update email.')
+      toast.error(getErrorMessage(err, 'Could not update email.'))
     } finally {
       setEmailSaving(false)
     }
@@ -265,8 +266,8 @@ export default function AccountPage() {
         toast.success(`We sent a 6-digit code to ${accountEmail}.`)
         return
       }
-      if (password.length < 8) throw new Error('Password must be at least 8 characters.')
-      if (password !== passwordConfirm) throw new Error('Passwords do not match.')
+      if (password.length < 8) throw shownError('Password must be at least 8 characters.')
+      if (password !== passwordConfirm) throw shownError('Passwords do not match.')
       const { error } = hasPassword
         ? await auth.changePassword({ currentPassword, password })
         : await auth.resetPassword({ email: accountEmail, code: passwordCode, password })
@@ -279,7 +280,7 @@ export default function AccountPage() {
       setPasswordConfirm('')
       toast.success(hasPassword ? 'Password updated. Other devices were signed out.' : 'Password set.')
     } catch (err) {
-      toast.error(err.message || 'Could not update password.')
+      toast.error(getErrorMessage(err, 'Could not update password.'))
     } finally {
       setPasswordSaving(false)
     }

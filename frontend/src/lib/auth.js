@@ -10,10 +10,11 @@
   Methods resolve to { data, error } so pages can branch without try/catch.
 */
 
+import { OFFLINE_MESSAGE, apiError, isNetworkFailure, shownError } from './errors'
+
 const BASE = import.meta.env.VITE_API_URL || ''
 const STORAGE_KEY = 'birr.session'
 const REFRESH_MARGIN_MS = 60_000
-const NETWORK_FAILURE = /failed to fetch|networkerror|load failed|network request failed/i
 
 let current = null
 let loaded = false
@@ -69,12 +70,7 @@ function setSession(session, event) {
 }
 
 function plainError(error) {
-  if (error?.name === 'TypeError' && NETWORK_FAILURE.test(error.message || '')) {
-    const offline = new Error('We couldn’t reach Birr AI. Check your connection and try again.')
-    offline.network = true
-    return offline
-  }
-  return error
+  return isNetworkFailure(error) ? shownError(OFFLINE_MESSAGE, { network: true }) : error
 }
 
 async function call(path, body, { token } = {}) {
@@ -92,15 +88,7 @@ async function call(path, body, { token } = {}) {
     throw plainError(error)
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null)
-  if (!res.ok) {
-    const fieldError = data && typeof data === 'object' && !data.detail
-      ? Object.values(data).flat()[0]
-      : null
-    const error = new Error(data?.user_message || data?.detail || fieldError || 'Something went wrong. Please try again.')
-    error.status = res.status
-    error.code = data?.code
-    throw error
-  }
+  if (!res.ok) throw apiError(res.status, data)
   return data
 }
 

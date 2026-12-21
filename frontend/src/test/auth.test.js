@@ -90,10 +90,11 @@ describe('auth client', () => {
     expect(data.user.is_guest).toBe(false)
   })
 
-  it('returns server messages as plain errors', async () => {
-    fetchMock.mockReturnValueOnce(reply(400, { detail: 'That code is incorrect.', code: 'invalid_code' }))
+  it('returns the message the server wrote for people', async () => {
+    // users/auth_views.py _error()
+    fetchMock.mockReturnValueOnce(reply(400, { detail: 'That code is incorrect.', user_message: 'That code is incorrect.', code: 'invalid_code' }))
     const { error } = await auth.verifyCode('a@example.com', '000000')
-    expect(error.message).toBe('That code is incorrect.')
+    expect(error.userMessage).toBe('That code is incorrect.')
     expect(error.code).toBe('invalid_code')
   })
 

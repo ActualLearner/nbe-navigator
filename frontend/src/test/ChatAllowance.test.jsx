@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ChatPage from '../pages/ChatPage'
 import { api } from '../lib/api'
+import { apiError } from '../lib/errors'
 import { toast } from '../hooks/useToast'
 
 const authState = { user: { id: 'guest' }, isGuest: true }
@@ -40,11 +41,9 @@ vi.mock('../components/GuestQuotaModal', () => ({
   default: ({ open, message }) => (open ? <div role="dialog">{message}</div> : null),
 }))
 
+// What the API client throws for a 429 (lib/errors.js apiError).
 function blocked(code, message) {
-  const error = new Error(message)
-  error.status = 429
-  error.code = code
-  return error
+  return apiError(429, { code, user_message: message })
 }
 
 function renderChat() {
