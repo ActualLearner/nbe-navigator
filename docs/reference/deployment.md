@@ -133,6 +133,21 @@ GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl
    - Redeploy so the build-time snapshot picks up the new origin.
 3. Smoke-test the production site: landing stats, documents rail, chat, refresh-on-chat-route.
 
+## Releasing the frontend
+
+Pushes to `main` do not deploy production on Vercel: `frontend/vercel.json` sets
+`git.deploymentEnabled.main = false`. Pull requests still get preview
+deployments. The frontend ships after the backend it needs is live:
+
+```bash
+heroku releases -a birr-ai-api-eu          # the backend release is up and migrated
+cd frontend && vercel deploy --prod         # builds main's checkout on Vercel
+vercel rollback                             # back to the previous production build
+```
+
+Run `vercel deploy --prod` from a clean checkout of `main`; it uploads the
+working tree, not the pushed commit.
+
 ## Retire Render
 
 - [ ] Delete the `nbe-navigator` web service on Render (after cutover is verified).
