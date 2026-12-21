@@ -62,7 +62,10 @@ The shared language for this repo. Use these terms exactly in code, issues, test
 
 ## Accounts, limits and alerts
 
-- **Account**: a Supabase-authenticated user; the backend verifies Supabase JWTs.
+- **Guest**: a backend-issued identity created on first chat, with no email. Its chats move into
+  the account it later signs in to.
+- **Account**: a user proven by an emailed 6-digit code; a password is optional. The backend
+  issues the tokens (no third-party auth).
 - **Rate limit**: server-side quota on LLM-costing endpoints only: a daily and a burst window
   for guests and accounts, plus a per-IP daily cap for guests.
 - **Follow**: a user's alert interest in a source, topic or document. Delivery is **instant**

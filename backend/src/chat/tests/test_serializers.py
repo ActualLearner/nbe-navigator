@@ -11,7 +11,7 @@ from users.models import User
 
 class ChatMessageSourceTests(TestCase):
     def test_message_serializer_includes_source_urls(self):
-        user = User.objects.create(supabase_id=uuid.uuid4(), email="chat@example.com")
+        user = User.objects.create(public_id=uuid.uuid4(), email="chat@example.com")
         session = ChatSession.objects.create(user=user, name="Sources")
         message = ChatMessage.objects.create(
             session=session,

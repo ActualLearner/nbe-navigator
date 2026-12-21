@@ -30,7 +30,7 @@ class UsageOverviewTests(TestCase):
         cls.non_staff = User.objects.create_user(username="plain", password="pw12345!")
 
         profile_user = ChatSession.user.field.related_model.objects.create(
-            email="chatter@example.com", supabase_id=uuid.uuid4()
+            email="chatter@example.com", public_id=uuid.uuid4()
         )
         session = ChatSession.objects.create(user=profile_user, name="S")
         ChatMessage.objects.create(

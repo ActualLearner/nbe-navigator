@@ -12,10 +12,10 @@ from users.models import User
 class FeedbackEndpointTests(TestCase):
     def setUp(self):
         self.user = User.objects.create(
-            email="test@example.com", supabase_id=uuid.uuid4()
+            email="test@example.com", public_id=uuid.uuid4()
         )
         self.other_user = User.objects.create(
-            email="other@example.com", supabase_id=uuid.uuid4()
+            email="other@example.com", public_id=uuid.uuid4()
         )
         self.session = ChatSession.objects.create(user=self.user, name="My session")
         self.message = ChatMessage.objects.create(

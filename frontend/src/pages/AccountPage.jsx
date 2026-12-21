@@ -7,11 +7,12 @@ import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
-import { supabase } from '../lib/supabase'
+import { auth } from '../lib/auth'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import CodeInput from '@/components/CodeInput'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
@@ -154,8 +155,15 @@ export default function AccountPage() {
   const [accountStats, setAccountStats] = useState(null)
   const [createdAt, setCreatedAt] = useState(null)
   const [email, setEmail] = useState(user?.email || '')
+  const [accountEmail, setAccountEmail] = useState(user?.email || '')
+  const [emailCodeSentTo, setEmailCodeSentTo] = useState('')
+  const [emailCode, setEmailCode] = useState('')
+  const [hasPassword, setHasPassword] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
   const [password, setPassword] = useState('')
   const [passwordConfirm, setPasswordConfirm] = useState('')
+  const [passwordCodeSent, setPasswordCodeSent] = useState(false)
+  const [passwordCode, setPasswordCode] = useState('')
   const [savedDocs, setSavedDocs] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -175,6 +183,8 @@ export default function AccountPage() {
           preferred_home: data.preferred_home || 'chat',
         })
         setEmail(data.email || user?.email || '')
+        setAccountEmail(data.email || user?.email || '')
+        setHasPassword(Boolean(data.has_password))
         setAccountStats(data.stats || null)
         setCreatedAt(data.created_at || null)
       })
@@ -219,11 +229,22 @@ export default function AccountPage() {
     event.preventDefault()
     setEmailSaving(true)
     try {
-      const trimmed = email.trim()
+      const trimmed = email.trim().toLowerCase()
       if (!trimmed) throw new Error('Enter an email address.')
-      const { error: authError } = await supabase.auth.updateUser({ email: trimmed })
-      if (authError) throw authError
-      toast.success('Email update started. Check your inbox to confirm the change if required.')
+      if (!emailCodeSentTo) {
+        const { error } = await auth.requestEmailChange(trimmed)
+        if (error) throw error
+        setEmailCodeSentTo(trimmed)
+        toast.success(`We sent a 6-digit code to ${trimmed}.`)
+        return
+      }
+      const { data, error } = await auth.confirmEmailChange(emailCodeSentTo, emailCode)
+      if (error) throw error
+      setAccountEmail(data.user.email)
+      setEmail(data.user.email)
+      setEmailCodeSentTo('')
+      setEmailCode('')
+      toast.success('Email updated.')
     } catch (err) {
       toast.error(err.message || 'Could not update email.')
     } finally {
@@ -235,13 +256,28 @@ export default function AccountPage() {
     event.preventDefault()
     setPasswordSaving(true)
     try {
+      if (!hasPassword && !passwordCodeSent) {
+        // A first password is set with an emailed code, never by the session
+        // alone, so a borrowed session cannot lock the owner out.
+        const { error } = await auth.forgotPassword(accountEmail)
+        if (error) throw error
+        setPasswordCodeSent(true)
+        toast.success(`We sent a 6-digit code to ${accountEmail}.`)
+        return
+      }
       if (password.length < 8) throw new Error('Password must be at least 8 characters.')
       if (password !== passwordConfirm) throw new Error('Passwords do not match.')
-      const { error: authError } = await supabase.auth.updateUser({ password })
-      if (authError) throw authError
+      const { error } = hasPassword
+        ? await auth.changePassword({ currentPassword, password })
+        : await auth.resetPassword({ email: accountEmail, code: passwordCode, password })
+      if (error) throw error
+      setHasPassword(true)
+      setPasswordCodeSent(false)
+      setPasswordCode('')
+      setCurrentPassword('')
       setPassword('')
       setPasswordConfirm('')
-      toast.success('Password updated.')
+      toast.success(hasPassword ? 'Password updated. Other devices were signed out.' : 'Password set.')
     } catch (err) {
       toast.error(err.message || 'Could not update password.')
     } finally {
@@ -330,31 +366,76 @@ export default function AccountPage() {
                     <form onSubmit={updateEmail} className="mt-4 space-y-3">
                       <div className="space-y-2">
                         <Label htmlFor="email">Email address</Label>
-                        <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required />
+                        <Input
+                          id="email"
+                          type="email"
+                          value={email}
+                          onChange={e => { setEmail(e.target.value); setEmailCodeSentTo(''); setEmailCode('') }}
+                          required
+                        />
                         <p className="text-xs text-muted-foreground">
-                          Changing your email sends a confirmation link to the new address.
+                          {emailCodeSentTo
+                            ? `Enter the code we sent to ${emailCodeSentTo}.`
+                            : 'Changing your email sends a 6-digit code to the new address.'}
                         </p>
                       </div>
-                      <Button type="submit" variant="outline" disabled={emailSaving}>
+                      {emailCodeSentTo && (
+                        <div className="space-y-2">
+                          <Label htmlFor="email_code">Code</Label>
+                          <CodeInput id="email_code" value={emailCode} onChange={setEmailCode} />
+                        </div>
+                      )}
+                      <Button
+                        type="submit"
+                        variant="outline"
+                        disabled={emailSaving || (!emailCodeSentTo && email.trim().toLowerCase() === accountEmail)}
+                      >
                         {emailSaving && <Loader2 className="h-4 w-4 animate-spin" />}
-                        {emailSaving ? 'Updating…' : 'Update email'}
+                        {emailSaving ? 'Working…' : emailCodeSentTo ? 'Confirm new email' : 'Send code'}
                       </Button>
                     </form>
 
                     <Separator className="my-6" />
 
                     <form onSubmit={updatePassword} className="space-y-3">
-                      <div className="space-y-2">
-                        <Label htmlFor="new_password">New password</Label>
-                        <Input id="new_password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" minLength={8} autoComplete="new-password" />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="confirm_password">Confirm new password</Label>
-                        <Input id="confirm_password" type="password" value={passwordConfirm} onChange={e => setPasswordConfirm(e.target.value)} minLength={8} autoComplete="new-password" />
-                      </div>
-                      <Button type="submit" variant="outline" disabled={passwordSaving || !password || !passwordConfirm}>
+                      {!hasPassword && !passwordCodeSent && (
+                        <p className="text-sm text-muted-foreground">
+                          You sign in with emailed codes. Add a password to also sign in with one.
+                        </p>
+                      )}
+                      {hasPassword && (
+                        <div className="space-y-2">
+                          <Label htmlFor="current_password">Current password</Label>
+                          <Input id="current_password" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} autoComplete="current-password" required />
+                        </div>
+                      )}
+                      {passwordCodeSent && (
+                        <div className="space-y-2">
+                          <Label htmlFor="password_code">Code sent to {accountEmail}</Label>
+                          <CodeInput id="password_code" value={passwordCode} onChange={setPasswordCode} />
+                        </div>
+                      )}
+                      {(hasPassword || passwordCodeSent) && (
+                        <>
+                          <div className="space-y-2">
+                            <Label htmlFor="new_password">New password</Label>
+                            <Input id="new_password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" minLength={8} autoComplete="new-password" />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="confirm_password">Confirm new password</Label>
+                            <Input id="confirm_password" type="password" value={passwordConfirm} onChange={e => setPasswordConfirm(e.target.value)} minLength={8} autoComplete="new-password" />
+                          </div>
+                        </>
+                      )}
+                      <Button
+                        type="submit"
+                        variant="outline"
+                        disabled={passwordSaving || ((hasPassword || passwordCodeSent) && (!password || !passwordConfirm))}
+                      >
                         {passwordSaving && <Loader2 className="h-4 w-4 animate-spin" />}
-                        {passwordSaving ? 'Updating…' : 'Update password'}
+                        {passwordSaving
+                          ? 'Working…'
+                          : hasPassword ? 'Update password' : passwordCodeSent ? 'Set password' : 'Add a password'}
                       </Button>
                     </form>
                   </CardContent>

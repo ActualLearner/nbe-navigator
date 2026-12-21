@@ -87,7 +87,7 @@ class MetadataPathsSkipTextTests(TestCase):
         self.assertTrue(text_selecting_queries(captured))
 
     def test_saved_list_and_toggle_skip_text(self):
-        user = User.objects.create(supabase_id=uuid.uuid4(), email="s@example.com")
+        user = User.objects.create(public_id=uuid.uuid4(), email="s@example.com")
         self.client.force_authenticate(user=user)
         with CaptureQueriesContext(connection) as captured:
             saved = self.client.post(f"/api/documents/{self.document.pk}/save/")

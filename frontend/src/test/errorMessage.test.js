@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('../lib/supabase', () => ({ supabase: { auth: { getSession: vi.fn() } } }))
+vi.mock('../lib/auth', () => ({ auth: { getSession: vi.fn() } }))
 
 const { getErrorMessage } = await import('../lib/api')
 

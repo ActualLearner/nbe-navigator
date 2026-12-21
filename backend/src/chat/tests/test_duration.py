@@ -14,7 +14,7 @@ from users.models import User
 class DurationCaptureTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create(
-            email="test@example.com", supabase_id=uuid.uuid4()
+            email="test@example.com", public_id=uuid.uuid4()
         )
         self.session = ChatSession.objects.create(user=self.user, name="Timed session")
         self.client = APIClient()

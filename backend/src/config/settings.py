@@ -64,8 +64,16 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "")
 # override_settings — never environment mutation.
 VECTOR_ADAPTER = os.environ.get("VECTOR_ADAPTER", "production")
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
-SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+# Sign-in (users.tokens): this backend issues its own tokens. Access tokens
+# are short-lived JWTs; refresh tokens rotate on every use.
+AUTH_SIGNING_KEY = os.environ.get(
+    "AUTH_SIGNING_KEY", ""
+)  # default: derived from SECRET_KEY
+AUTH_ACCESS_TOKEN_SECONDS = int(os.environ.get("AUTH_ACCESS_TOKEN_SECONDS", "900"))
+AUTH_REFRESH_TOKEN_DAYS = int(os.environ.get("AUTH_REFRESH_TOKEN_DAYS", "60"))
+AUTH_REFRESH_REUSE_GRACE_SECONDS = int(
+    os.environ.get("AUTH_REFRESH_REUSE_GRACE_SECONDS", "30")
+)
 # Lifetime assistant-reply quota for anonymous (guest) users; signed-in
 # users are unlimited. Enforced in chat.views before any LLM call (#133).
 GUEST_MESSAGE_LIMIT = int(os.environ.get("GUEST_MESSAGE_LIMIT", "5"))
@@ -120,7 +128,7 @@ if "test" in sys.argv:
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "users.authentication.SupabaseJWTAuthentication",
+        "users.authentication.AccessTokenAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -132,11 +140,21 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": os.environ.get("THROTTLE_ANON", "60/min"),
         "user": os.environ.get("THROTTLE_USER", "120/min"),
+        # Sign-in endpoints, per client IP. Code sends are also capped per
+        # address in the database (users.codes.MAX_SENDS_PER_HOUR).
+        "auth": os.environ.get("THROTTLE_AUTH", "20/min"),
+        "auth_guest": os.environ.get("THROTTLE_AUTH_GUEST", "30/hour"),
         # The chat endpoint's per-tier LLM limits are DB-backed counters
         # (D36, chat.services.rate_limits) — LocMem throttles are per-process
         # and reset on dyno restart, so they must not gate paid LLM calls.
     },
     "EXCEPTION_HANDLER": "config.exceptions.readable_exception_handler",
+    # Per-IP throttles must key on the address Heroku's router appended last
+    # to X-Forwarded-For; with None, DRF keys on the whole header, which
+    # clients can vary at will to dodge every per-IP limit.
+    "NUM_PROXIES": int(os.environ["NUM_PROXIES"])
+    if os.environ.get("NUM_PROXIES")
+    else (1 if os.environ.get("DYNO") else None),
 }
 
 # Per-tier LLM rate limits (D36, #143): fixed UTC windows, applied only to
@@ -158,6 +176,8 @@ if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         "anon": "10000/min",
         "user": "10000/min",
+        "auth": "10000/min",
+        "auth_guest": "10000/min",
     }
     RATE_LIMITS = {}
 
@@ -335,7 +355,6 @@ if not DEBUG and "collectstatic" not in sys.argv:
     from django.core.exceptions import ImproperlyConfigured
 
     required_vars = [
-        "SUPABASE_URL",
         "GROQ_API_KEY",
         "GOOGLE_API_KEY",
         "DATABASE_URL",

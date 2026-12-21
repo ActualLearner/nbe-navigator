@@ -6,43 +6,44 @@ import Guilloche from '../components/brand/Guilloche'
 import ThemeToggle from '../components/ThemeToggle'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
-import { supabase } from '../lib/supabase'
-import { api } from '../lib/api'
+import { auth } from '../lib/auth'
+import CodeInput from '../components/CodeInput'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
-const MODES = { signin: 'signin', signup: 'signup', reset: 'reset', magic: 'magic', update: 'update' }
+// Accounts are proven by emailed codes; a password is an optional shortcut.
+// "code" and "reset" are the second steps of "email" and "forgot".
+const MODES = { email: 'email', code: 'code', password: 'password', forgot: 'forgot', reset: 'reset' }
 
 const MODE_COPY = {
-  signin: {
+  email: {
+    overline: 'Sign in or sign up',
+    title: 'Welcome to Birr AI.',
+    subtitle: "Enter your email and we'll send you a 6-digit code. New here? The code creates your account.",
+    submit: 'Email me a code',
+  },
+  code: {
+    overline: 'Check your email',
+    title: 'Enter your code.',
+    submit: 'Continue',
+  },
+  password: {
     overline: 'Workspace access',
     title: 'Welcome back.',
+    subtitle: 'Sign in with the password you set on your account.',
     submit: 'Sign in',
   },
-  signup: {
-    overline: 'New account',
-    title: "Sign up",
-    subtitle: 'Get access to Birr AI features.',
-    submit: 'Create account',
+  forgot: {
+    overline: 'Account recovery',
+    title: 'Reset your password.',
+    subtitle: "We'll email you a code to choose a new password.",
+    submit: 'Email me a code',
   },
   reset: {
     overline: 'Account recovery',
-    title: 'Reset your password.',
-    subtitle: 'Enter your email and we will send a recovery link.',
-    submit: 'Send recovery link',
-  },
-  magic: {
-    overline: 'Passwordless',
-    title: 'Sign in by email link.',
-    subtitle: 'No password needed — we email you a one-time link.',
-    submit: 'Email me a link',
-  },
-  update: {
-    overline: 'Account recovery',
     title: 'Choose a new password.',
-    subtitle: 'You followed a recovery link. Set the new password below.',
     submit: 'Set new password',
   },
 }
@@ -71,8 +72,9 @@ function StatusMessage({ error, success }) {
 export default function AuthPage() {
   const navigate = useNavigate()
   const { user, isGuest } = useAuth()
-  const [mode, setMode] = useState(MODES.signin)
+  const [mode, setMode] = useState(MODES.email)
   const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -80,25 +82,29 @@ export default function AuthPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
+  // Accounts go straight to the workspace. Guests stay here to sign in; their
+  // chats move into the account automatically.
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') setMode(MODES.update)
-    })
-    return () => subscription.unsubscribe()
-  }, [])
-
-  // Permanent accounts go straight to the workspace. Guest sessions stay here
-  // so they can convert themselves by signing up or signing in.
-  useEffect(() => {
-    if (user && !isGuest && mode !== MODES.update) navigate('/chat', { replace: true })
-  }, [isGuest, mode, navigate, user])
+    if (user && !isGuest) navigate('/chat', { replace: true })
+  }, [isGuest, navigate, user])
 
   function switchMode(nextMode) {
     setMode(nextMode)
+    setCode('')
     setPassword('')
     setConfirmPassword('')
     setError('')
     setSuccess('')
+  }
+
+  // The code step's subtitle already says where the code went; only a
+  // resend needs its own confirmation.
+  async function sendCode(nextMode, { resent = false } = {}) {
+    const request = nextMode === MODES.reset ? auth.forgotPassword : auth.requestCode
+    const { error: sendError } = await request(email.trim())
+    if (sendError) throw sendError
+    switchMode(nextMode)
+    if (resent) setSuccess('We sent a new code. It expires in 10 minutes.')
   }
 
   async function handleSubmit(event) {
@@ -107,84 +113,26 @@ export default function AuthPage() {
     setSuccess('')
     setLoading(true)
     try {
-      if (mode === MODES.signin) {
-        // A guest signing in with existing credentials must replace the
-        // anonymous session outright (Supabase forbids re-signing-in over
-        // one). Before dropping it, mint a one-time transfer token so the
-        // guest's chats can be claimed by the account they sign into (#144).
-        let transferToken = null
-        if (isGuest) {
-          try {
-            const minted = await api.sessions.mintTransferToken()
-            transferToken = minted.token
-          } catch {
-            // Minting is best-effort — without it we simply fall back to the
-            // old behaviour (guest chats are left behind).
-          }
-          await supabase.auth.signOut()
-        }
-        const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
-        if (authError) throw authError
-        if (transferToken) {
-          try {
-            await api.sessions.claimTransferToken(transferToken)
-          } catch {
-            // Never block the sign-in on a failed claim.
-          }
-        }
-        navigate('/chat', { replace: true })
+      if (mode === MODES.email) {
+        await sendCode(MODES.code)
         return
       }
-      if (mode === MODES.signup) {
-        if (password.length < 8) throw new Error('Password must be at least 8 characters.')
-        // Signing up from a guest session converts the anonymous user into a
-        // permanent account in place — keeping every chat they had as a guest.
-        if (isGuest) {
-          const { error: authError } = await supabase.auth.updateUser({ email, password })
-          if (authError) throw authError
-          navigate('/chat', { replace: true })
-          return
-        }
-        const { error: authError, data } = await supabase.auth.signUp({ email, password })
-        if (authError) throw authError
-        // With email confirmation enabled the session is null until the user
-        // verifies; with it disabled a live session comes back immediately —
-        // go straight to the workspace instead of a misleading check-your-email.
-        if (data?.session) {
-          navigate('/chat', { replace: true })
-          return
-        }
-        setSuccess('Account created. Check your email to confirm your address, then sign in.')
-        setMode(MODES.signin)
-        setPassword('')
+      if (mode === MODES.forgot) {
+        await sendCode(MODES.reset)
         return
       }
-      if (mode === MODES.reset) {
-        const { error: authError } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/auth`,
-        })
-        if (authError) throw authError
-        setSuccess('Password reset link sent. Check your email and return here to set a new password.')
-        return
-      }
-      if (mode === MODES.magic) {
-        const { error: authError } = await supabase.auth.signInWithOtp({
-          email,
-          options: { emailRedirectTo: `${window.location.origin}/chat` },
-        })
-        if (authError) throw authError
-        setSuccess('Magic link sent. Check your email to open the Birr AI workspace.')
-        return
-      }
-      if (mode === MODES.update) {
+      let result
+      if (mode === MODES.code) {
+        result = await auth.verifyCode(email.trim(), code)
+      } else if (mode === MODES.password) {
+        result = await auth.signInWithPassword({ email: email.trim(), password })
+      } else if (mode === MODES.reset) {
         if (password.length < 8) throw new Error('Password must be at least 8 characters.')
         if (password !== confirmPassword) throw new Error('Passwords do not match.')
-        const { error: authError } = await supabase.auth.updateUser({ password })
-        if (authError) throw authError
-        // A recovery-link session is already authenticated — continue in.
-        navigate('/chat', { replace: true })
-        return
+        result = await auth.resetPassword({ email: email.trim(), code, password })
       }
+      if (result?.error) throw result.error
+      navigate('/chat', { replace: true })
     } catch (err) {
       setError(err.message || 'We could not complete that request. Please try again.')
     } finally {
@@ -192,10 +140,26 @@ export default function AuthPage() {
     }
   }
 
+  async function resend() {
+    setError('')
+    setLoading(true)
+    try {
+      await sendCode(mode, { resent: true })
+    } catch (err) {
+      setError(err.message || 'We could not send a new code. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const copy = MODE_COPY[mode]
-  const needsPassword = mode === MODES.signin || mode === MODES.signup || mode === MODES.update
-  const needsEmail = mode !== MODES.update
-  const isSignup = mode === MODES.signup
+  const codeStep = mode === MODES.code || mode === MODES.reset
+  const subtitle = codeStep
+    ? `We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes.${mode === MODES.reset ? ' Enter it with your new password.' : ''}`
+    : copy.subtitle
+  const needsEmail = !codeStep
+  const needsPassword = mode === MODES.password || mode === MODES.reset
+  const isNewPassword = mode === MODES.reset
 
   return (
     <div className="grain relative flex min-h-dvh flex-col overflow-hidden bg-background">
@@ -229,7 +193,7 @@ export default function AuthPage() {
                 {copy.overline}
               </p>
               <h1 className="font-display mt-2 text-3xl">{copy.title}</h1>
-              <p className="mt-2 text-sm text-muted-foreground">{copy.subtitle}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{subtitle}</p>
 
               <form onSubmit={handleSubmit} className="mt-3 space-y-4">
                 {needsEmail && (
@@ -247,19 +211,26 @@ export default function AuthPage() {
                   </div>
                 )}
 
+                {codeStep && (
+                  <div className="space-y-2">
+                    <Label htmlFor="code">Code</Label>
+                    <CodeInput id="code" value={code} onChange={setCode} autoFocus />
+                  </div>
+                )}
+
                 {needsPassword && (
                   <div className="space-y-2">
                     <div className="flex h-5 items-center justify-between">
-                      <Label htmlFor="password">Password</Label>
+                      <Label htmlFor="password">{isNewPassword ? 'New password' : 'Password'}</Label>
                       <button
                         type="button"
-                        onClick={() => switchMode(MODES.reset)}
+                        onClick={() => switchMode(MODES.forgot)}
                         className={cn(
                           'text-xs text-muted-foreground transition-colors hover:text-primary',
-                          mode !== MODES.signin && 'pointer-events-none opacity-0'
+                          mode !== MODES.password && 'pointer-events-none opacity-0'
                         )}
-                        tabIndex={mode === MODES.signin ? 0 : -1}
-                        aria-hidden={mode !== MODES.signin}
+                        tabIndex={mode === MODES.password ? 0 : -1}
+                        aria-hidden={mode !== MODES.password}
                       >
                         Forgot password?
                       </button>
@@ -270,9 +241,9 @@ export default function AuthPage() {
                         type={showPassword ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder={mode === MODES.signin ? 'Your password' : 'At least 8 characters'}
-                        autoComplete={mode === MODES.signin ? 'current-password' : 'new-password'}
-                        minLength={mode === MODES.signin ? 1 : 8}
+                        placeholder={isNewPassword ? 'At least 8 characters' : 'Your password'}
+                        autoComplete={isNewPassword ? 'new-password' : 'current-password'}
+                        minLength={isNewPassword ? 8 : 1}
                         required
                         className="pr-10"
                       />
@@ -288,7 +259,7 @@ export default function AuthPage() {
                   </div>
                 )}
 
-                {mode === MODES.update && (
+                {isNewPassword && (
                   <div className="space-y-2">
                     <Label htmlFor="confirm">Confirm password</Label>
                     <Input
@@ -316,36 +287,46 @@ export default function AuthPage() {
 
               </form>
 
-              {/* Mode switching lives below the form as prose links, so sign-in
-                  and sign-up read as distinct pages rather than tabs. */}
+              {/* Mode switching lives below the form as prose links. */}
               <div className="mt-6 space-y-1.5 border-t pt-5 text-sm text-muted-foreground">
-                {mode === MODES.signin && (
+                {mode === MODES.email && (
+                  <p>
+                    Set a password on your account?{' '}
+                    <button type="button" onClick={() => switchMode(MODES.password)} className="font-normal text-primary hover:underline">
+                      Sign in with password
+                    </button>
+                  </p>
+                )}
+                {mode === MODES.password && (
+                  <p>
+                    Prefer no password?{' '}
+                    <button type="button" onClick={() => switchMode(MODES.email)} className="font-normal text-primary hover:underline">
+                      Email me a code instead
+                    </button>
+                  </p>
+                )}
+                {codeStep && (
                   <>
                     <p>
-                      New to Birr AI?{' '}
-                      <button type="button" onClick={() => switchMode(MODES.signup)} className="font-normal text-primary hover:underline">
-                        Create an account
+                      No email?{' '}
+                      <button type="button" onClick={resend} disabled={loading} className="font-normal text-primary hover:underline">
+                        Send a new code
                       </button>
                     </p>
                     <p>
-                      Prefer no password?{' '}
-                      <button type="button" onClick={() => switchMode(MODES.magic)} className="font-normal text-primary hover:underline">
-                        Sign in by email link
+                      <button
+                        type="button"
+                        onClick={() => switchMode(mode === MODES.reset ? MODES.forgot : MODES.email)}
+                        className="font-normal text-primary hover:underline"
+                      >
+                        Use a different email
                       </button>
                     </p>
                   </>
                 )}
-                {mode === MODES.signup && (
+                {mode === MODES.forgot && (
                   <p>
-                    Already have an account?{' '}
-                    <button type="button" onClick={() => switchMode(MODES.signin)} className="font-normal text-primary hover:underline">
-                      Sign in
-                    </button>
-                  </p>
-                )}
-                {(mode === MODES.reset || mode === MODES.magic) && (
-                  <p>
-                    <button type="button" onClick={() => switchMode(MODES.signin)} className="font-normal text-primary hover:underline">
+                    <button type="button" onClick={() => switchMode(MODES.password)} className="font-normal text-primary hover:underline">
                       ← Back to sign in
                     </button>
                   </p>

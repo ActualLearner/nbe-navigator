@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { auth } from './auth'
 
 const BASE = import.meta.env.VITE_API_URL
 
@@ -81,8 +81,8 @@ export function getErrorMessage(error, fallback = 'We could not complete that re
   return error?.response?.user_message || error?.userMessage || error?.message || fallback
 }
 
-async function getToken() {
-  const { data: { session } } = await supabase.auth.getSession()
+async function getToken({ forceRefresh = false } = {}) {
+  const { data: { session } } = await auth.getSession({ forceRefresh })
   if (!session) throw new Error('Not authenticated')
   return session.access_token
 }
@@ -92,7 +92,7 @@ async function getToken() {
 // users still get their per-user fields (e.g. saved_by_current_user).
 async function getOptionalToken() {
   try {
-    const { data: { session } } = await supabase.auth.getSession()
+    const { data: { session } } = await auth.getSession()
     return session?.access_token ?? null
   } catch {
     return null
@@ -117,8 +117,7 @@ async function publicRequest(path, options = {}) {
 }
 
 async function request(path, options = {}) {
-  const token = await getToken()
-  const res = await fetch(`${BASE}${path}`, {
+  const send = (token) => fetch(`${BASE}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -126,6 +125,10 @@ async function request(path, options = {}) {
       ...(options.headers || {}),
     },
   })
+  let res = await send(await getToken())
+  // The access token can expire between the freshness check and the server
+  // (clock skew, a sleeping laptop): refresh once and retry.
+  if (res.status === 401) res = await send(await getToken({ forceRefresh: true }))
   const data = await readResponseBody(res)
   if (!res.ok) {
     throw buildRequestError(res.status, data)
@@ -134,8 +137,7 @@ async function request(path, options = {}) {
 }
 
 async function streamRequest(path, options = {}, onEvent) {
-  const token = await getToken()
-  const res = await fetch(`${BASE}${path}`, {
+  const send = (token) => fetch(`${BASE}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -143,6 +145,8 @@ async function streamRequest(path, options = {}, onEvent) {
       ...(options.headers || {}),
     },
   })
+  let res = await send(await getToken())
+  if (res.status === 401) res = await send(await getToken({ forceRefresh: true }))
 
   if (!res.ok) {
     let detail = `Request failed: ${res.status}`
@@ -216,13 +220,6 @@ export const api = {
       body: JSON.stringify(data),
     }),
     delete: (id) => request(`/api/sessions/${id}/`, { method: 'DELETE' }),
-    // Guest → account chat transfer (#144): mint while still a guest, claim
-    // after signing in to a real account.
-    mintTransferToken: () => request('/api/sessions/transfer-token/', { method: 'POST' }),
-    claimTransferToken: (token) => request('/api/sessions/claim/', {
-      method: 'POST',
-      body: JSON.stringify({ token }),
-    }),
   },
   messages: {
     list: (sessionId) => request(`/api/sessions/${sessionId}/messages/`),

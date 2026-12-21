@@ -42,7 +42,6 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 | `DEBUG` | `False` | |
 | `ALLOWED_HOSTS` | `birr-ai-api-eu-98896651617d.herokuapp.com` | |
 | `DATABASE_URL` | Supabase **session-pooler** URL, port **5432**, `sslmode=require` | D39; NOT transaction pooler by default |
-| `SUPABASE_URL` | existing | |
 | `GROQ_API_KEY` | existing | |
 | `GOOGLE_API_KEY` | existing | embeddings + extraction |
 | `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural; GH secret stays singular (see etl.yml comment) |
@@ -133,6 +132,21 @@ GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl
    - `VITE_API_URL` = `https://birr-ai-api-eu-98896651617d.herokuapp.com` (no trailing slash)
    - Redeploy so the build-time snapshot picks up the new origin.
 3. Smoke-test the production site: landing stats, documents rail, chat, refresh-on-chat-route.
+
+## Releasing the frontend
+
+Pushes to `main` do not deploy production on Vercel: `frontend/vercel.json` sets
+`git.deploymentEnabled.main = false`. Pull requests still get preview
+deployments. The frontend ships after the backend it needs is live:
+
+```bash
+heroku releases -a birr-ai-api-eu          # the backend release is up and migrated
+cd frontend && vercel deploy --prod         # builds main's checkout on Vercel
+vercel rollback                             # back to the previous production build
+```
+
+Run `vercel deploy --prod` from a clean checkout of `main`; it uploads the
+working tree, not the pushed commit.
 
 ## Retire Render
 

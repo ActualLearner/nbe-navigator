@@ -4,12 +4,19 @@ from .models import User
 
 
 class AccountSerializer(serializers.ModelSerializer):
+    has_password = serializers.SerializerMethodField()
+
+    def get_has_password(self, user) -> bool:
+        return bool(user.password)
+
     class Meta:
         model = User
         fields = [
             "id",
-            "supabase_id",
+            "public_id",
             "email",
+            "is_guest",
+            "has_password",
             "full_name",
             "organization",
             "role",
@@ -20,8 +27,9 @@ class AccountSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
-            "supabase_id",
+            "public_id",
             "email",
+            "is_guest",
             "tier",
             "created_at",
             "last_seen_at",
