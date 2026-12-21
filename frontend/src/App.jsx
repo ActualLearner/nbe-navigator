@@ -32,15 +32,14 @@ function PrivateRoute({ children }) {
   return user ? children : <Navigate to="/auth" replace />
 }
 
-// Account settings manage the real (email/password) identity, so anonymous
-// sessions are bounced to /auth — where signing up converts their session
-// in place and preserves their chat history. Chat itself is NOT gated: the
-// default identity is anonymous, provisioned silently on /chat (see useAuth
-// ensureSession), so visitors get the workspace without any auth step.
+// Account settings belong to a signed-in account, so guests are sent to
+// /auth; signing in there brings their chats into the account. Chat itself
+// is not gated: a guest identity is provisioned silently on /chat (see
+// useAuth ensureSession), so visitors get the workspace without any step.
 function AccountRoute({ children }) {
-  const { user, loading } = useAuth()
+  const { user, isGuest, loading } = useAuth()
   if (loading) return <LoadingScreen />
-  if (!user || user.is_anonymous) return <Navigate to="/auth" replace />
+  if (!user || isGuest) return <Navigate to="/auth" replace />
   return children
 }
 
