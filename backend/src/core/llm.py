@@ -131,6 +131,9 @@ class LLMClient:
         raise NotImplementedError
         yield ""  # pragma: no cover
 
+    async def aclose(self) -> None:
+        """Release any provider resources; most clients hold none."""
+
 
 class GroqClient(LLMClient):
     """Direct client using the official groq Python SDK."""
@@ -167,6 +170,13 @@ class GroqClient(LLMClient):
             delta = chunk.choices[0].delta.content if chunk.choices else None
             if delta:
                 yield delta
+
+    async def aclose(self) -> None:
+        """Close the HTTP pools in the loop that opened them (#261)."""
+        try:
+            await self._client.close()
+        finally:
+            self._sync_client.close()
 
 
 GEMINI_MIN_TIMEOUT_MS = 10_000
@@ -272,6 +282,15 @@ class GeminiClient(LLMClient):
         async for chunk in stream:
             if hasattr(chunk, "text") and chunk.text:
                 yield chunk.text
+
+    async def aclose(self) -> None:
+        """Close the async SDK pool in the loop that opened it (#261)."""
+        # genai 2.7 creates the async client eagerly in Client.__init__; a
+        # fake or older client may have no async side, and we must not create
+        # one just to close it.
+        aio = getattr(self._client, "aio", None)
+        if aio is not None:
+            await aio.aclose()
 
 
 class FakeLLMClient(LLMClient):
@@ -383,6 +402,19 @@ class FallbackLLMClient(LLMClient):
             if max(_cooldowns.get(provider, 0), _cooldowns.get(key, 0)) > now:
                 continue
             yield key, self._client_for(provider, model)
+
+    async def aclose(self) -> None:
+        """Close every provider client this chain actually built (#261)."""
+        for key, client in self._clients.items():
+            try:
+                await client.aclose()
+            except Exception as exc:
+                logger.warning(
+                    "LLM %s client failed to close (%s: %s)",
+                    key,
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
 
     def _record_failure(
         self, key: str, exc: BaseException, *, falling_back: bool = True

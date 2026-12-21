@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
@@ -209,6 +211,64 @@ class ParseChainTests(SimpleTestCase):
         parse_chain(settings.LLM_ROUTER_CHAIN)
 
 
+class FallbackCloseTests(SimpleTestCase):
+    @override_settings(
+        GROQ_API_KEY="groq-key",
+        GOOGLE_API_KEY="google-key",
+        LLM_COOLDOWN_SECONDS=60,
+        LLM_AUTH_COOLDOWN_SECONDS=600,
+    )
+    def test_aclose_closes_built_members_and_continues_after_a_failure(self):
+        built = []
+
+        class CloseRecordingClient(LLMClient):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.close_calls = 0
+                built.append(self)
+
+            async def ainvoke(self, messages):
+                if self.model == "big":
+                    raise SdkError(429, "rate limit")
+                return AIMessage(content="flash answer")
+
+            async def aclose(self):
+                self.close_calls += 1
+                if self.model == "big":
+                    raise RuntimeError("close failed")
+
+        llm.reset_cooldowns()
+        self.addCleanup(llm.reset_cooldowns)
+        with patch.dict(
+            llm.PROVIDERS,
+            {"groq": CloseRecordingClient, "gemini": CloseRecordingClient},
+        ):
+            client = FallbackLLMClient("groq:big,gemini:flash,groq:small")
+            async_to_sync(client.ainvoke)("hi")
+            members = {member.model: member for member in built}
+            self.assertEqual(set(members), {"big", "flash"})
+
+            with self.assertLogs("core.llm", level="WARNING") as logs:
+                async_to_sync(client.aclose)()
+
+        self.assertEqual(members["big"].close_calls, 1)
+        self.assertEqual(members["flash"].close_calls, 1)
+        self.assertIn("groq:big", "\n".join(logs.output))
+        self.assertIn("close failed", "\n".join(logs.output))
+
+    def test_aclose_does_not_build_members_that_were_never_used(self):
+        built = []
+
+        class NeverBuiltClient(LLMClient):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                built.append(self)
+
+        with patch.dict(llm.PROVIDERS, {"groq": NeverBuiltClient}):
+            async_to_sync(FallbackLLMClient("groq:big").aclose)()
+        self.assertEqual(built, [])
+
+
 class GeminiConfigTests(SimpleTestCase):
     def test_short_timeouts_are_raised_to_the_api_minimum(self):
         # Live API, Dec 2026: "Manually set deadline 3s is too short.
@@ -264,3 +324,43 @@ class GroqConfigTests(SimpleTestCase):
         client = llm.GroqClient(model="openai/gpt-oss-120b")
         self.assertEqual(client._client.max_retries, 0)
         self.assertEqual(client._sync_client.max_retries, 0)
+
+
+class ClientCloseTests(SimpleTestCase):
+    @override_settings(GROQ_API_KEY="groq-key")
+    def test_groq_client_closes_both_sdk_clients(self):
+        with (
+            patch("groq.AsyncGroq") as async_groq,
+            patch("groq.Groq") as sync_groq,
+        ):
+            async_groq.return_value.close = AsyncMock()
+            client = llm.GroqClient(model="openai/gpt-oss-120b")
+            asyncio.run(client.aclose())
+            asyncio.run(client.aclose())
+
+        async_groq.assert_called_once_with(
+            api_key="groq-key", timeout=None, max_retries=0
+        )
+        sync_groq.assert_called_once_with(
+            api_key="groq-key", timeout=None, max_retries=0
+        )
+        self.assertEqual(async_groq.return_value.close.await_count, 2)
+        self.assertEqual(sync_groq.return_value.close.call_count, 2)
+
+    @override_settings(GOOGLE_API_KEY="google-key")
+    def test_gemini_client_closes_the_async_sdk_client(self):
+        with patch("google.genai.Client") as genai_client:
+            genai_client.return_value.aio.aclose = AsyncMock()
+            client = llm.GeminiClient(model="gemini-2.5-flash")
+            asyncio.run(client.aclose())
+
+        genai_client.assert_called_once_with(api_key="google-key", http_options=None)
+        genai_client.return_value.aio.aclose.assert_awaited_once()
+
+    @override_settings(GOOGLE_API_KEY="google-key")
+    def test_gemini_client_does_not_create_an_async_side_to_close(self):
+        sdk = SimpleNamespace()
+        with patch("google.genai.Client", return_value=sdk):
+            client = llm.GeminiClient(model="gemini-2.5-flash")
+            asyncio.run(client.aclose())
+        self.assertFalse(hasattr(sdk, "aio"))
