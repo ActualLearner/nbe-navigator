@@ -507,8 +507,9 @@ class RagChatBot:
         fallback_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, object]]:
         is_new_session = len(history) == 0
-        transaction = sentry_sdk.start_transaction(name="chat.answer", op="chat.answer")
-        try:
+        # Entered, not just started: spans attach to the current transaction,
+        # so a transaction that is never made current records no stages.
+        with sentry_sdk.start_transaction(name="chat.answer", op="chat.answer"):
             plan, structured, docs, comparison_warning = await self._gather_context(
                 question, history, explicit_document_ids, fallback_document_ids
             )
@@ -600,5 +601,3 @@ class RagChatBot:
                 "document_tag_ids": list(document_tag_ids),
             }
             yield done_event
-        finally:
-            transaction.finish()

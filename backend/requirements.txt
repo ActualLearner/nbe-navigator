@@ -7,8 +7,9 @@ python-dotenv>=1.0
 whitenoise
 django-cors-headers
 
-# Observability (D43) — initialized only when SENTRY_DSN is set
-sentry-sdk>=2.0
+# Observability (D43) — initialized only when SENTRY_DSN is set. <3: chat tracing
+# uses start_transaction, which the 3.x API removes.
+sentry-sdk>=2.0,<3
 
 # Database
 psycopg[binary]>=3.1

@@ -71,8 +71,9 @@ Set all of these (`heroku config:set KEY=value`, never commit real secrets):
 | `SKIP_MIGRATE` | `true` | required — release phase owns migrations (D38) |
 | `VITE_POSTHOG_KEY` | PostHog public key | funnel analytics (`question_sent`, `document_opened`, pageviews); set as a **Vercel** env var — frontend build only, fully inert when unset |
 | `EMAIL_HOST_PASSWORD` | Resend API key (aliases: `EMAIL_PASSWORD`, `RESEND_API_KEY`) | alert email SMTP (#78); required when the SMTP backend is active, startup fails without it; host/user/port default to `smtp.resend.com:465` as `resend`. `SITE_URL` (default `https://birrai.tech`) builds frontend links; `BACKEND_URL` (default current Heroku API origin) builds unsubscribe links and must follow any backend host change |
+| `SENTRY_DSN` | Sentry project DSN (EU ingest) | error reports and 10% of traces (D43), `backend/src/config/sentry.py`; nothing is sent when unset. `SENTRY_ENVIRONMENT` defaults to `production`. Releases are tagged with `HEROKU_RELEASE_VERSION`, which needs `heroku labs:enable runtime-dyno-metadata` (enabled) |
 
-Sentry wiring (D43) is a separate backend ticket — the DSN gets added as a config var when the SDK lands.
+Error reports leave out request bodies, stack-frame variables, query strings, unsubscribe tokens, IP addresses and cookies. Sentry's Google GenAI integration is off: it reported every failed Gemini call, including the 429s and 503s the provider chain recovers from. The code that gives up logs the failure itself.
 
 ### 4. Deploy & verify
 

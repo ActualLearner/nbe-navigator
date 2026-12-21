@@ -6,13 +6,25 @@ from rest_framework.views import exception_handler
 logger = logging.getLogger("config.exceptions")
 
 
+def _route(request) -> str | None:
+    """The URL pattern ("/api/alerts/unsubscribe/<str:token>/"), not the URL.
+
+    Logs (and the Sentry reports made from them) name the endpoint without the
+    tokens and IDs a path can carry.
+    """
+    match = getattr(request, "resolver_match", None)
+    if match is not None and match.route:
+        return "/" + match.route
+    return getattr(request, "path", None)
+
+
 def readable_exception_handler(exc, context):
     response = exception_handler(exc, context)
     request = context.get("request")
     view = context.get("view")
 
     extra = {
-        "path": getattr(request, "path", None),
+        "path": _route(request),
         "method": getattr(request, "method", None),
         "view": view.__class__.__name__ if view else None,
         "status_code": getattr(response, "status_code", 500),

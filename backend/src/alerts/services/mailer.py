@@ -66,4 +66,8 @@ def send_alert_email(to_email: str, rendered: dict) -> None:
 def send_document_alert(document, subscription, to_email: str) -> None:
     rendered = render_alert_email(document, subscription)
     send_alert_email(to_email, rendered)
-    logger.info("Alert email sent to %s for document %s", to_email, document.pk)
+    logger.info(
+        "Alert email sent for subscription %s, document %s",
+        subscription.pk,
+        document.pk,
+    )
