@@ -105,6 +105,17 @@ Represents one human or AI turn.
 
 Messages are ordered by `created_at`.
 
+## Rate-limit counters
+
+Source: `chat.models.RateLimitCounter`, spent by `chat.services.rate_limits`.
+
+One row per owner, action (`chat_message`), window kind (`per_day`,
+`per_minute`) and fixed UTC window start, holding `count`. The owner is
+either a `user`, or a `client_key` for the guest network cap. A
+`client_key` is a 32-character HMAC of the client's IP (IPv6 by /64); the
+address itself is never stored. A check constraint requires exactly one
+owner per row.
+
 ## User Model
 
 Source: `backend/src/users/models.py`. Sign-in design: [ADR 0003](../adr/0003-own-auth.md).
@@ -117,8 +128,6 @@ Source: `backend/src/users/models.py`. Sign-in design: [ADR 0003](../adr/0003-ow
 | `email_verified_at` | DateTimeField, null | Set when an emailed code is entered. |
 | `password` | CharField, blank | Django password hash. Empty for guests and code-only accounts. |
 | `full_name` / `organization` / `role` | CharField, blank | Profile. |
-| `tier` | CharField | `free` only. |
-| `guest_messages_used` | PositiveIntegerField | Guest replies used; survives chat deletion. |
 | `preferred_home` | CharField | `chat` or `documents`. |
 | `created_at` / `last_seen_at` | DateTimeField | `last_seen_at` refreshes at most hourly. |
 

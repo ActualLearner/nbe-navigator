@@ -9,26 +9,26 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 
-// Shown when a guest hits their lifetime free-message quota (429
-// guest_quota_exhausted). Signing in converts the anonymous account in place,
-// so the conversation carries over (#133).
-export default function GuestQuotaModal({ open, onOpenChange }) {
+// Shown when a guest is out of free answers for today (429
+// guest_quota_exhausted): their own daily allowance, or their network's.
+// Signing in brings the guest's chats into the account.
+export default function GuestQuotaModal({ open, onOpenChange, message }) {
   const navigate = useNavigate()
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>You&apos;ve used your 5 free messages</DialogTitle>
+          <DialogTitle>Free answers are used up for today</DialogTitle>
           <DialogDescription>
-            Sign in to keep your chat — your conversation carries over.
+            {message || 'Sign in to keep going. Your chats come with you.'}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            Not now
           </Button>
-          <Button onClick={() => navigate('/auth')}>Sign in — keep your chat</Button>
+          <Button onClick={() => navigate('/auth')}>Sign in</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

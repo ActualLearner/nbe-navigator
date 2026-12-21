@@ -111,7 +111,7 @@ succeeded, restore the old code, then resume web traffic and scheduling.
 
 GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl.yml`) as a backstop button; no schedule.
 
-`sync_docs` takes a Postgres advisory lock and exits fast when nothing is new, so overlapping runs are harmless. Verify recent runs: Django admin → Harvest Runs (`trigger=scheduler`), or `heroku logs --ps scheduler -a birr-ai-api-eu`.
+`sync_docs` takes a Postgres advisory lock and exits fast when nothing is new, so overlapping runs are harmless. Its last stage, housekeeping (`users.housekeeping.prune_expired`), deletes rate-limit counters older than two days, day-old sign-in codes, dead refresh tokens, and guests idle past the refresh-token lifetime, along with their chats. Run it alone with `sync_docs --all --stage housekeeping`. Verify recent runs: Django admin → Harvest Runs (`trigger=scheduler`), or `heroku logs --ps scheduler -a birr-ai-api-eu`.
 
 ### 6. Healthchecks.io (job monitoring, D43)
 

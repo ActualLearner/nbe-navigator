@@ -74,9 +74,6 @@ AUTH_REFRESH_TOKEN_DAYS = int(os.environ.get("AUTH_REFRESH_TOKEN_DAYS", "60"))
 AUTH_REFRESH_REUSE_GRACE_SECONDS = int(
     os.environ.get("AUTH_REFRESH_REUSE_GRACE_SECONDS", "30")
 )
-# Lifetime assistant-reply quota for anonymous (guest) users; signed-in
-# users are unlimited. Enforced in chat.views before any LLM call (#133).
-GUEST_MESSAGE_LIMIT = int(os.environ.get("GUEST_MESSAGE_LIMIT", "5"))
 # Provider keys. Read through settings (not os.environ) so tests can
 # override_settings them; core.llm skips a provider whose key is empty.
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
@@ -109,16 +106,6 @@ LLM_AUTH_COOLDOWN_SECONDS = int(os.environ.get("LLM_AUTH_COOLDOWN_SECONDS", "600
 # summary-shaping details, not deployment policy.
 ANSWER_TEMPERATURE = float(os.environ.get("ANSWER_TEMPERATURE", "0.2"))
 ANSWER_MAX_TOKENS = int(os.environ.get("ANSWER_MAX_TOKENS", "2048"))
-# Per-tier answer models (D35). v2 ships everyone on `free` with admin-only
-# tier assignment; billing is v3. Higher tiers are placeholders — uncomment
-# and point them at real models when tiers go on sale. Embeddings stay
-# uniform across tiers (D35); this mapping never touches the embedder.
-MODEL_TIERS = {
-    "free": GROQ_MODEL,
-    # "pro": GROQ_MODEL,
-    # "team": GROQ_MODEL,
-}
-
 # D21/D22 router mode: "llm" classifies questions via one structured-output
 # Groq call (falling back to the regex planner on any failure); "regex" never
 # calls the LLM. The test runner pins regex so CI makes zero external calls.
@@ -157,21 +144,26 @@ REST_FRAMEWORK = {
     else (1 if os.environ.get("DYNO") else None),
 }
 
-# Per-tier LLM rate limits (D36, #143): fixed UTC windows, applied only to
-# LLM-costing endpoints — browsing/index/search stay unlimited. Guests
-# additionally live under the #133 lifetime quota. Unknown tiers fall back
-# to `free` (fail-closed). An action absent from a tier's mapping is unlimited.
-RATE_LIMITS = {
-    "free": {
-        "chat_message": {"per_day": 20, "per_minute": 6},
+# Answers per fixed UTC window (D36; chat.services.rate_limits). Guests are
+# also capped per client network, since anyone can start a new guest; keep
+# that cap generous, because whole offices and mobile carriers share one
+# address, and accounts are never network-capped.
+ANSWER_LIMITS = {
+    "guest": {
+        "per_day": int(os.environ.get("GUEST_DAILY_ANSWERS", "10")),
+        "per_minute": 6,
     },
-    # "pro": {"chat_message": {"per_day": 100, "per_minute": 20}},
+    "account": {
+        "per_day": int(os.environ.get("ACCOUNT_DAILY_ANSWERS", "50")),
+        "per_minute": 10,
+    },
+    "guest_ip": {"per_day": int(os.environ.get("GUEST_NETWORK_DAILY_ANSWERS", "100"))},
 }
 
 # The throttle cache (LocMem) outlives per-test database resets, and the
 # D36 DB counters would likewise make suites that send many messages per
 # minute order-dependent. Effectively disable both under test — the
-# rate-limit tests override RATE_LIMITS explicitly.
+# rate-limit tests override ANSWER_LIMITS explicitly.
 if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         "anon": "10000/min",
@@ -179,7 +171,7 @@ if "test" in sys.argv:
         "auth": "10000/min",
         "auth_guest": "10000/min",
     }
-    RATE_LIMITS = {}
+    ANSWER_LIMITS = {}
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -195,7 +187,6 @@ INSTALLED_APPS = [
     "documents",
     "chat",
     "alerts",
-    "organizations",
 ]
 
 MIDDLEWARE = [

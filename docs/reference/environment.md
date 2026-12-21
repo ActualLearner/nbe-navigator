@@ -57,6 +57,17 @@ All of these are optional.
 | `THROTTLE_AUTH` / `THROTTLE_AUTH_GUEST` | `20/min` / `30/hour` | Per-IP limits on sign-in endpoints and on new guest identities. |
 | `NUM_PROXIES` | `1` on Heroku (`DYNO` set), else unset | Proxies in front of the app. Per-IP limits key on the address the last proxy appended to `X-Forwarded-For`; unset, DRF keys on the whole header, which a client can vary to dodge them. |
 
+### Answer limits
+
+Answers per fixed UTC day (`ANSWER_LIMITS`, `chat.services.rate_limits`). Burst limits are
+fixed at 6 a minute for guests and 10 for accounts.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `GUEST_DAILY_ANSWERS` | `10` | Per guest identity. |
+| `ACCOUNT_DAILY_ANSWERS` | `50` | Per signed-in account. |
+| `GUEST_NETWORK_DAILY_ANSWERS` | `100` | All guests on one client network together (IPv6 by /64), since anyone can start a new guest. Keep it generous: offices and mobile carriers put many people behind one address. Accounts are never network-capped. |
+
 ### LLM providers
 
 Every LLM call (chat answers, follow-up rephrasing, the question router and

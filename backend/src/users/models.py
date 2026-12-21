@@ -21,9 +21,6 @@ from django.utils import timezone
 
 
 class User(models.Model):
-    class Tier(models.TextChoices):
-        FREE = "free", "Free"
-
     public_id = models.UUIDField(unique=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(blank=True)
     is_guest = models.BooleanField(default=False)
@@ -33,18 +30,6 @@ class User(models.Model):
     full_name = models.CharField(max_length=160, blank=True)
     organization = models.CharField(max_length=160, blank=True)
     role = models.CharField(max_length=120, blank=True)
-    # Subscription tier (D35): determines answer-model power via the
-    # MODEL_TIERS settings mapping. v2 ships everyone on `free` with
-    # admin-only assignment — billing arrives in v3.
-    tier = models.CharField(
-        max_length=20,
-        choices=Tier.choices,
-        default=Tier.FREE,
-    )
-    # Guest lifetime chat usage must survive deletion of chat messages/sessions.
-    # The authoritative guest identity still comes from the verified Supabase
-    # claim on each request; this counter stores completed replies only.
-    guest_messages_used = models.PositiveIntegerField(default=0)
     preferred_home = models.CharField(
         max_length=20,
         choices=[("chat", "Chat"), ("documents", "Documents")],

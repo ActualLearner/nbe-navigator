@@ -53,8 +53,8 @@ not legal advice.
 ## Limits
 
 Guests get 10 answers a day per guest identity, plus a per-IP daily cap. Signed-in users get
-50 a day. Both have burst limits. All limits are environment-configurable (`RATE_LIMITS` in
-settings). Browsing is never rate-limited.
+50 a day. Both have burst limits. All limits are environment-configurable (`ANSWER_LIMITS` in
+settings). A failed answer is refunded. Browsing is never rate-limited.
 
 ## System in one paragraph
 
