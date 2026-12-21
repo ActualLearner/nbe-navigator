@@ -316,7 +316,7 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
 
         adapter = AppendOnlyAdapter()
 
-        async def _fake_embed(doc, markdown_text):
+        async def _fake_embed(doc, markdown_text, **kwargs):
             from asgiref.sync import sync_to_async
             from django.db import connections
 
@@ -341,7 +341,7 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
 
         self.assertEqual(etl.embed_pending_documents(), (0, 1))
 
-        async def _fake_embed(doc, markdown_text):
+        async def _fake_embed(doc, markdown_text, **kwargs):
             return 1
 
         mock_embed.side_effect = _fake_embed
@@ -351,7 +351,7 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
 class EmbedPendingDocumentsTests(TestCase):
     @patch("documents.services.etl.embed_document")
     def test_embed_pending_documents_can_scope_to_one_source(self, mock_embed_document):
-        async def _fake_embed(document, markdown_text):
+        async def _fake_embed(document, markdown_text, **kwargs):
             return 1
 
         mock_embed_document.side_effect = _fake_embed
@@ -385,7 +385,7 @@ class EmbedPendingDocumentsTests(TestCase):
 
     @patch("documents.services.etl.embed_document")
     def test_embed_pending_documents_marks_document_embedded(self, mock_embed_document):
-        async def _fake_embed(document, markdown_text):
+        async def _fake_embed(document, markdown_text, **kwargs):
             return 3
 
         mock_embed_document.side_effect = _fake_embed
@@ -577,7 +577,7 @@ class EnglishOnlyExtractionTests(TestCase):
 
         with patch.object(etl, "embed_document") as mock_embed_document:
 
-            async def _fake_embed(document, markdown_text):
+            async def _fake_embed(document, markdown_text, **kwargs):
                 return 2
 
             mock_embed_document.side_effect = _fake_embed

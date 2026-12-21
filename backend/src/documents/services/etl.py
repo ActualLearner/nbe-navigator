@@ -23,9 +23,13 @@ from documents.connectors.base import (
     build_requests_session,
 )
 from documents.models import Document, Source
-from documents.services.embedder import embed_document
+from documents.services.embedder import EmbedPass, embed_document
 from documents.services.embedding_lock import embedding_run_lock
-from documents.services.errors import DailyQuotaError
+from documents.services.errors import (
+    DailyQuotaError,
+    EmbeddingDeferred,
+    EmbeddingTooLarge,
+)
 from documents.services.extractor import extract_pdf_to_text
 from documents.services.html_harvester import harvest_html_page
 from documents.services.language_filter import (
@@ -289,17 +293,20 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
     return summary
 
 
-def embed_pending_documents(source=None) -> tuple[int, int]:
+def embed_pending_documents(
+    source=None, deadline: float | None = None
+) -> tuple[int, int]:
     """Embed harvested documents that have markdown but are not embedded.
 
     ``source`` optionally scopes the pass to one Source (used by ``sync_docs``
-    when recording per-source run counts); None means all sources.
+    when recording per-source run counts); None means all sources. ``deadline``
+    shares one time budget across all source passes in a sync run.
     """
     with embedding_run_lock() as acquired:
         if not acquired:
             logger.info("Another embedding pass is active; skipping this pass.")
             return 0, 0
-        return _embed_pending_documents(source=source)
+        return _embed_pending_documents(source=source, deadline=deadline)
 
 
 def _one_at_a_time(queryset):
@@ -319,20 +326,23 @@ def _one_at_a_time(queryset):
             yield row
 
 
-async def _embed_in_own_loop(doc, markdown_text: str) -> int:
+async def _embed_in_own_loop(doc, markdown_text: str, embed_pass: EmbedPass) -> int:
     """Embed one document in this asyncio.run(), then close the Gemini client
     the loop opened: its pooled connections must not outlive the loop (#256)."""
     from core.embeddings import aclose_embeddings
 
     try:
-        return await embed_document(doc, markdown_text)
+        return await embed_document(doc, markdown_text, embed_pass=embed_pass)
     finally:
         await aclose_embeddings()
 
 
-def _embed_pending_documents(source=None) -> tuple[int, int]:
+def _embed_pending_documents(
+    source=None, deadline: float | None = None
+) -> tuple[int, int]:
     """Run only after acquiring the shared embedding-stage lock."""
     embed_ok = embed_err = 0
+    embed_pass = EmbedPass.from_settings(deadline)
 
     queryset = (
         Document.objects.filter(embedded=False)
@@ -344,15 +354,42 @@ def _embed_pending_documents(source=None) -> tuple[int, int]:
     )
     if source is not None:
         queryset = queryset.filter(source=source)
-    for doc in _one_at_a_time(queryset.order_by("created_at")):
+    # Newest first: a directive harvested today must not sit behind the
+    # multi-week backlog.
+    for doc in _one_at_a_time(queryset.order_by("-created_at")):
+        if embed_pass.expired():
+            logger.info("Embedding time budget reached; stopping pass.")
+            break
+        remaining = embed_pass.remaining_today()
+        if remaining <= 0:
+            logger.info(
+                "Daily embedding budget spent (%d chunks today); stopping pass.",
+                embed_pass.used_today(),
+            )
+            break
         markdown_text = doc.extracted_markdown or ""
         try:
-            n = asyncio.run(_embed_in_own_loop(doc, markdown_text))
+            n = asyncio.run(_embed_in_own_loop(doc, markdown_text, embed_pass))
             logger.info("Embedded %s chunks: %s", n, doc.filename)
             Document.objects.filter(pk=doc.pk).update(embedded=True)
             embed_ok += 1
+        except EmbeddingDeferred as exc:
+            logger.info("Deferred %s: %s", doc.filename, exc)
+            continue
+        except EmbeddingTooLarge as exc:
+            logger.error(
+                "Error embedding %s: %s; raise EMBED_DAILY_CHUNK_BUDGET",
+                doc.filename,
+                exc,
+            )
+            embed_err += 1
         except DailyQuotaError:
-            logger.warning("Daily quota exceeded, stopping embed run.")
+            logger.warning(
+                "Gemini daily quota reached after %d chunks today (budget %d); "
+                "stopping.",
+                embed_pass.used_today(),
+                embed_pass.daily_budget,
+            )
             break
         except Exception:
             logger.exception("Error embedding %s", doc.filename)

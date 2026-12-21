@@ -145,17 +145,25 @@ Document.objects.filter(embedded=False)
     .exclude(extracted_markdown="")
 ```
 
-For each pending document:
+Pending documents are processed newest-first so a directive harvested today is
+not queued behind the backlog. For each document:
 
 1. Split the persisted Markdown into chunks.
-2. Call the Gemini embedding provider through LangChain.
+2. Call the Gemini embedding provider through google-genai.
 3. Write vectors to the pgvector table.
 4. Mark `Document.embedded = True`.
 
-If the embedding provider signals daily quota exhaustion,
-`DailyQuotaError` stops the stage cleanly. The document remains
-`embedded=False` with Markdown already saved, so the next run resumes from the
-embed stage without re-downloading the PDF.
+Batches are paced by `EMBED_CHUNKS_PER_MINUTE` and counted per Los Angeles day
+in `EmbeddingUsage` against `EMBED_DAILY_CHUNK_BUDGET`. Per-minute 429s wait
+out the provider's retry hint (capped at 90 s) and retry the same batch; a
+daily quota signal raises `DailyQuotaError` and stops the stage cleanly. A
+document that does not fit today's remaining budget is deferred without
+deleting its old chunks, so it keeps them and stays first in line tomorrow. A
+document larger than the whole daily budget is an error. The stage stops
+starting new documents after `EMBED_PASS_SECONDS`, and `sync_docs` caps the
+deadline so the stage finishes before the next hourly scheduler run. The
+document remains `embedded=False` with Markdown already saved, so the next run
+resumes from the embed stage without re-downloading the PDF.
 
 The embedder is implemented with async provider APIs internally, but the
 orchestration layer remains synchronous by wrapping each document with
@@ -234,10 +242,20 @@ Rate limiting applies to embedding and summarization, not to PDF discovery.
 
 Embedding behavior:
 
-- Process documents sequentially.
+- Process documents sequentially, newest-first.
 - Batch chunks using `CHUNKS_PER_BATCH`.
-- Back off and retry transient 429/resource-exhaustion errors.
-- Raise `DailyQuotaError` for daily quota exhaustion and stop the embed stage.
+- Pace batches with `EMBED_CHUNKS_PER_MINUTE` (default 60) to leave per-minute
+  headroom for chat question embeddings.
+- Track chunks sent each Los Angeles day in `EmbeddingUsage` and stop at
+  `EMBED_DAILY_CHUNK_BUDGET` (default 800), preserving per-day headroom for
+  chat.
+- Defer a document that does not fit today's remaining budget without deleting
+  its old chunks, so it stays first in line tomorrow. A document larger than
+  the whole daily budget is an error.
+- Stop starting new documents after `EMBED_PASS_SECONDS` (default 1200);
+  `sync_docs` caps the stage deadline at 45 minutes after the command starts.
+- Wait and retry per-minute 429/resource-exhaustion errors; raise
+  `DailyQuotaError` and stop the stage on daily quota exhaustion.
 
 Summarization behavior:
 

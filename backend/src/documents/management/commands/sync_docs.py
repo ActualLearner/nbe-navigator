@@ -13,9 +13,11 @@ per-stage counts, truncated error text, and the triggering mode.
 from __future__ import annotations
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
@@ -28,6 +30,9 @@ FULL_SYNC_INTERVAL = timedelta(hours=24)
 # Keep run records readable in the admin; a runaway connector must not fill
 # the errors column with megabytes of text.
 ERRORS_LIMIT = 4000
+
+# Scheduler interval minus room for summarize/alerts/housekeeping.
+EMBED_STAGE_LATEST_START_OFFSET = 45 * 60
 
 
 def _truncate_errors(text: str, limit: int = ERRORS_LIMIT) -> str:
@@ -111,6 +116,7 @@ class Command(BaseCommand):
                     mode=_resolve_mode(requested_mode, source),
                 )
 
+        self._started = time.monotonic()
         try:
             if stage in ("harvest", "all"):
                 self._run_harvest(connectors, runs, concurrent=bool(options["all"]))
@@ -213,8 +219,14 @@ class Command(BaseCommand):
         from documents.services.etl import embed_pending_documents
 
         self.stdout.write("=== Stage 2: Embed ===")
+        deadline = min(
+            time.monotonic() + settings.EMBED_PASS_SECONDS,
+            self._started + EMBED_STAGE_LATEST_START_OFFSET,
+        )
         for slug, run in runs.items():
-            embed_ok, embed_err = embed_pending_documents(source=run.source)
+            embed_ok, embed_err = embed_pending_documents(
+                source=run.source, deadline=deadline
+            )
             run.embedded = embed_ok
             run.failed += embed_err
             run.save(update_fields=["embedded", "failed"])
