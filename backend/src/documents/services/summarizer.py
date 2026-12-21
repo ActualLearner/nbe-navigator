@@ -20,7 +20,7 @@ from core.llm import (
     is_auth_error,
 )
 from core.prompts import PromptTemplate
-from documents.services.token_utils import estimate_tokens
+from documents.services.token_utils import estimate_prompt_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -52,13 +52,28 @@ ELISION_MARKER = "\n\n[... middle of document omitted for length ...]\n\n"
 
 
 def fit_to_token_budget(markdown: str, max_tokens: int = MAX_INPUT_TOKENS) -> str:
-    """Trim oversized markdown to ~max_tokens, keeping the head and tail."""
-    if estimate_tokens(markdown) <= max_tokens:
+    """Trim oversized markdown to max_tokens, keeping the head and tail.
+
+    Groq's free tier refuses any request over 8,000 tokens (input plus
+    SUMMARY_MAX_TOKENS), so the budget is counted with the upper-bound
+    estimate: a 4-characters-a-token cut sent Amharic documents over it.
+    """
+    tokens = estimate_prompt_tokens(markdown)
+    if tokens <= max_tokens:
         return markdown
-    budget_chars = max_tokens * 4  # mirrors estimate_tokens' 4 chars/token
-    head_chars = int(budget_chars * HEAD_RATIO)
-    tail_chars = budget_chars - head_chars
-    return markdown[:head_chars] + ELISION_MARKER + markdown[-tail_chars:]
+    keep = len(markdown) * max_tokens // tokens
+    while True:
+        head_chars = int(keep * HEAD_RATIO)
+        tail_chars = keep - head_chars
+        trimmed = (
+            markdown[:head_chars]
+            + ELISION_MARKER
+            + markdown[len(markdown) - tail_chars :]
+        )
+        # Ethiopic text is denser at one end than the other; shrink until it fits.
+        if estimate_prompt_tokens(trimmed) <= max_tokens or keep == 0:
+            return trimmed
+        keep = keep * 9 // 10
 
 
 def _get_summarizer_client():
@@ -166,10 +181,9 @@ async def generate_summary(markdown: str) -> str | None:
                 backoff = RETRY_BACKOFF_BASE * (2**attempt)
                 await asyncio.sleep(backoff)
             else:
-                logger.error(
-                    "Summary generation exhausted retries for markdown: %s",
-                    markdown[:100],
-                )
+                # The document stays queued for the next pass; the pass's run
+                # record counts it. One error per document per hour was noise.
+                logger.warning("Summary generation exhausted retries")
                 return None
 
     return None

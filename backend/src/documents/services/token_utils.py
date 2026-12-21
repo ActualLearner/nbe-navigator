@@ -18,6 +18,20 @@ def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
+def estimate_prompt_tokens(text: str) -> int:
+    """Upper-bound token count for text sent to a model with a hard limit.
+
+    English runs about 4 characters a token. Ethiopic script runs about 2.2
+    tokens a character on the o200k tokenizer (gpt-oss), measured on stuck
+    Amharic documents in Dec 2026, so ``estimate_tokens`` undercounts it six
+    to sevenfold. Every non-ASCII character counts as 2.5 tokens here.
+    """
+    if not text:
+        return 0
+    ascii_chars = len(text.encode("ascii", "ignore"))
+    return ascii_chars // 4 + (5 * (len(text) - ascii_chars)) // 2
+
+
 def split_text_by_token_limit(
     text: str, max_tokens: int, overlap_tokens: int = 50
 ) -> list[str]:
