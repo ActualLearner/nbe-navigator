@@ -13,15 +13,16 @@ from users.models import User
 
 
 def _guest(user):
-    """Mark a user the way SupabaseJWTAuthentication does for anon JWTs."""
-    user.auth_is_anonymous = True
+    """Make ``user`` a guest (backend-issued guest identity)."""
+    user.is_guest = True
+    user.save(update_fields=["is_guest"])
     return user
 
 
 class GuestQuotaTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create(
-            email="guest@example.com", supabase_id=uuid.uuid4()
+            email="guest@example.com", public_id=uuid.uuid4()
         )
         self.session = ChatSession.objects.create(user=self.user)
         self.client = APIClient()
@@ -127,9 +128,7 @@ class GuestQuotaTests(TransactionTestCase):
         self.assertEqual(status_code, 429)
 
     def test_signed_in_user_is_not_quoted(self):
-        signed_in = User.objects.create(
-            email="pro@example.com", supabase_id=uuid.uuid4()
-        )
+        signed_in = User.objects.create(email="pro@example.com", public_id=uuid.uuid4())
         session = ChatSession.objects.create(user=signed_in)
         for i in range(50):
             ChatMessage.objects.create(

@@ -42,7 +42,6 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 | `DEBUG` | `False` | |
 | `ALLOWED_HOSTS` | `birr-ai-api-eu-98896651617d.herokuapp.com` | |
 | `DATABASE_URL` | Supabase **session-pooler** URL, port **5432**, `sslmode=require` | D39; NOT transaction pooler by default |
-| `SUPABASE_URL` | existing | |
 | `GROQ_API_KEY` | existing | |
 | `GOOGLE_API_KEY` | existing | embeddings + extraction |
 | `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural; GH secret stays singular (see etl.yml comment) |

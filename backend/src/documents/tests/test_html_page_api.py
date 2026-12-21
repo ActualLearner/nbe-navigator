@@ -19,7 +19,7 @@ class HtmlPageIndexExclusionTests(TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
         self.user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="tester@example.com"
+            public_id=uuid.uuid4(), email="tester@example.com"
         )
         self.page = create_document(
             filename="our-history",

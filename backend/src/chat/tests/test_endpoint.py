@@ -15,10 +15,10 @@ class ChatEndpointTests(TransactionTestCase):
         import uuid
 
         self.user = User.objects.create(
-            email="test@example.com", supabase_id=uuid.uuid4()
+            email="test@example.com", public_id=uuid.uuid4()
         )
         self.user2 = User.objects.create(
-            email="other@example.com", supabase_id=uuid.uuid4()
+            email="other@example.com", public_id=uuid.uuid4()
         )
         self.session = ChatSession.objects.create(user=self.user, name="My session")
         self.client = APIClient()
@@ -187,7 +187,7 @@ class ConversationalReferentEndpointTests(TransactionTestCase):
         import uuid
 
         self.user = User.objects.create(
-            email="referent@example.com", supabase_id=uuid.uuid4()
+            email="referent@example.com", public_id=uuid.uuid4()
         )
         self.session = ChatSession.objects.create(user=self.user, name="Referents")
         self.client = APIClient()

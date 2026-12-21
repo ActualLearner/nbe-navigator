@@ -107,27 +107,3 @@ class RateLimitCounter(models.Model):
             f"{self.user_id} {self.action} {self.window_kind} "
             f"@{self.window_start:%Y-%m-%d %H:%M} ×{self.count}"
         )
-
-
-class ChatTransferToken(models.Model):
-    """One-time capability for a guest to carry chats into a real account
-    (#144).
-
-    Minted only by an authenticated anonymous (guest) session; redeemed only
-    by an authenticated permanent user. Only the SHA-256 hash is stored —
-    the raw token is shown once at mint time — and redemption is single-use
-    with a short expiry, so a leaked token is near-worthless.
-    """
-
-    token_hash = models.CharField(max_length=64, unique=True)
-    anonymous_user = models.ForeignKey(
-        "users.User",
-        on_delete=models.CASCADE,
-        related_name="transfer_tokens",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(null=True, blank=True)
-
-    def __str__(self) -> str:
-        return f"transfer {self.token_hash[:12]}… for user {self.anonymous_user_id}"

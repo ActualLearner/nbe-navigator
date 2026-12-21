@@ -107,20 +107,27 @@ Messages are ordered by `created_at`.
 
 ## User Model
 
-Source: `backend/src/users/models.py`
-
-The app stores a local user row keyed by Supabase identity.
+Source: `backend/src/users/models.py`. Sign-in design: [ADR 0003](../adr/0003-own-auth.md).
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `supabase_id` | UUIDField, unique | Supabase `sub` claim. |
-| `email` | EmailField | Cached Supabase user email. |
-| `full_name` | CharField, blank | Local app profile name. |
-| `organization` | CharField, blank | Local app profile organization. |
-| `role` | CharField, blank | Local app profile role. |
+| `public_id` | UUIDField, unique | Stable external id. Held the Supabase UUID before Dec 2026; existing rows kept theirs. |
+| `email` | EmailField, blank | Lowercased. Unique among accounts (`users_unique_account_email`). Empty for guests. |
+| `is_guest` | BooleanField | Backend-issued guest identity, no email. |
+| `email_verified_at` | DateTimeField, null | Set when an emailed code is entered. |
+| `password` | CharField, blank | Django password hash. Empty for guests and code-only accounts. |
+| `full_name` / `organization` / `role` | CharField, blank | Profile. |
+| `tier` | CharField | `free` only. |
+| `guest_messages_used` | PositiveIntegerField | Guest replies used; survives chat deletion. |
 | `preferred_home` | CharField | `chat` or `documents`. |
-| `created_at` | DateTimeField | First local creation time. |
-| `last_seen_at` | DateTimeField | Last local authenticated request time. |
+| `created_at` / `last_seen_at` | DateTimeField | `last_seen_at` refreshes at most hourly. |
+
+`RefreshToken`: SHA-256 hash of a rotating refresh token, its `family`, and
+`used_at` / `revoked_at`. Reusing a rotated token revokes the family.
+
+`EmailCode`: HMAC of a 6-digit code, its `purpose` (`sign_in`, `reset`,
+`change_email`), expiry (10 minutes), and `attempts` (5 allowed). Codes per
+address are capped at 5 per hour.
 
 ## Removed Models
 

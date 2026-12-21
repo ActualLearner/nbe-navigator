@@ -56,7 +56,7 @@ class ChatSessionAdmin(admin.ModelAdmin):
     list_display = ("id", "name", "user", "message_count", "created_at")
     list_filter = ("user",)
     readonly_fields = ("id", "created_at")
-    search_fields = ("id", "name", "user__email", "user__supabase_id")
+    search_fields = ("id", "name", "user__email", "user__public_id")
     ordering = ("-created_at",)
     inlines = (ChatMessageInline,)
     raw_id_fields = ("user",)

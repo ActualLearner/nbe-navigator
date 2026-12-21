@@ -13,6 +13,6 @@ class UserAdmin(admin.ModelAdmin):
         "preferred_home",
         "last_seen_at",
     )
-    search_fields = ("email", "full_name", "organization", "supabase_id")
+    search_fields = ("email", "full_name", "organization", "public_id")
     list_filter = ("tier", "preferred_home", "created_at")
-    readonly_fields = ("supabase_id", "created_at", "last_seen_at")
+    readonly_fields = ("public_id", "created_at", "last_seen_at")

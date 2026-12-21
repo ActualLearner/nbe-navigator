@@ -14,7 +14,7 @@ class DocumentIndexApiTests(TestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
         self.user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="tester@example.com"
+            public_id=uuid.uuid4(), email="tester@example.com"
         )
 
         create_document(
@@ -131,7 +131,7 @@ class SourceApiTests(TestCase):
 class DocumentCanonicalRouteTests(TestCase):
     def setUp(self):
         self.user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="route@example.com"
+            public_id=uuid.uuid4(), email="route@example.com"
         )
         create_document(
             filename="route.pdf",
@@ -216,10 +216,10 @@ class SavedDocumentApiTests(TestCase):
         from rest_framework.test import APIClient
 
         self.user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="saver@example.com"
+            public_id=uuid.uuid4(), email="saver@example.com"
         )
         self.other_user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="other@example.com"
+            public_id=uuid.uuid4(), email="other@example.com"
         )
         self.document = create_document(
             filename="saved.pdf",
@@ -311,7 +311,7 @@ class DocumentIndexSavedFilterTests(TestCase):
 
         from users.models import User
 
-        user = User.objects.create(supabase_id=_uuid.uuid4(), email="saver@example.com")
+        user = User.objects.create(public_id=_uuid.uuid4(), email="saver@example.com")
         client = APIClient()
         client.force_authenticate(user=user)
         response = client.get("/api/documents/", {"saved": "true"})

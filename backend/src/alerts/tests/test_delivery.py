@@ -17,7 +17,7 @@ from users.models import User
 
 
 def _user(email: str) -> User:
-    return User.objects.create(supabase_id=uuid.uuid4(), email=email)
+    return User.objects.create(public_id=uuid.uuid4(), email=email)
 
 
 def _event(**doc_kwargs) -> AlertEvent:

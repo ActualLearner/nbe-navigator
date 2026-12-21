@@ -13,9 +13,7 @@ from users.models import User
 class UnsubscribeTests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="bye@example.com"
-        )
+        self.user = User.objects.create(public_id=uuid.uuid4(), email="bye@example.com")
         self.nbe = source("nbe")
 
     def test_one_click_unsubscribe_without_login(self):
@@ -54,7 +52,7 @@ class UnsubscribeTests(TestCase):
         sub = AlertSubscription.objects.create(user=self.user, source=self.nbe)
         other = AlertSubscription.objects.create(user=self.user, source=source("esx"))
         unrelated_user = User.objects.create(
-            supabase_id=uuid.uuid4(), email="stay@example.com"
+            public_id=uuid.uuid4(), email="stay@example.com"
         )
         untouched = AlertSubscription.objects.create(user=unrelated_user)
         client = APIClient(enforce_csrf_checks=True)

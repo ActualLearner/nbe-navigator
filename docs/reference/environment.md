@@ -11,8 +11,6 @@ Validated in `frontend/vite.config.js` (production build aborts if missing).
 | Variable | Purpose |
 |----------|---------|
 | `VITE_API_URL` | Base URL of the Django API the SPA calls. |
-| `VITE_SUPABASE_URL` | Supabase project URL for client auth. |
-| `VITE_SUPABASE_ANON_KEY` | Supabase anon key for client auth. |
 
 ## Backend (Django runtime)
 
@@ -24,7 +22,6 @@ startup.
 |----------|---------|
 | `SECRET_KEY` | Django secret key (read unconditionally). |
 | `DATABASE_URL` | Postgres connection string (Supabase pooler URL in prod). |
-| `SUPABASE_URL` | Supabase project URL for JWT verification. |
 | `GROQ_API_KEY` | Groq API key: first provider in every LLM chain. |
 | `GOOGLE_API_KEY` | Google API key: embeddings, plus the Gemini fallbacks in every LLM chain. |
 | `EMBEDDINGS_MODEL` | Embeddings model id, e.g. `gemini-embedding-001`. Resolved lazily in `core.embeddings`; validated here so it fails at startup. |
@@ -45,6 +42,19 @@ startup.
 | `VECTOR_ADAPTER` | (unset) | Set to `dummy` to use the in-memory vector store in tests. |
 | `SITE_URL` | `https://birrai.tech` | Frontend origin for document and account links in alert emails. |
 | `BACKEND_URL` | `https://birr-ai-api-eu-98896651617d.herokuapp.com` (`http://localhost:8000` with `DEBUG=True`) | Public Django origin for human and one-click email unsubscribe links. Set when the backend host changes. |
+
+### Sign-in
+
+The backend issues its own tokens (`users.tokens`, [ADR 0003](../adr/0003-own-auth.md)).
+All of these are optional.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `AUTH_SIGNING_KEY` | derived from `SECRET_KEY` | HS256 key for access tokens. Rotating it (or `SECRET_KEY`) signs everyone out within 15 minutes, when their access token next needs a refresh check. |
+| `AUTH_ACCESS_TOKEN_SECONDS` | `900` | Access-token lifetime. |
+| `AUTH_REFRESH_TOKEN_DAYS` | `60` | Refresh-token lifetime; each use rotates it, so active users stay signed in. |
+| `AUTH_REFRESH_REUSE_GRACE_SECONDS` | `30` | A rotated refresh token reused within this window (two tabs refreshing at once) is refused without revoking the session; later reuse revokes it. |
+| `THROTTLE_AUTH` / `THROTTLE_AUTH_GUEST` | `20/min` / `30/hour` | Per-IP limits on sign-in endpoints and on new guest identities. |
 
 ### LLM providers
 

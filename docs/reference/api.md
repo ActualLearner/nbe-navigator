@@ -5,17 +5,51 @@ project is NBE Navigator; the conversational assistant is Birr AI.
 
 ## Authentication
 
-Most product endpoints require a Supabase JWT:
+Product endpoints take an access token issued by `/api/auth/` (design:
+[ADR 0003](../adr/0003-own-auth.md)):
 
 ```http
-Authorization: Bearer <token>
+Authorization: Bearer <access_token>
 ```
+
+Access tokens last 15 minutes. A `401` means refresh and retry. Guests are
+authenticated too, with a guest token.
 
 The ETL trigger endpoints use a separate operator secret:
 
 ```http
 X-Sync-Secret: <SYNC_SECRET>
 ```
+
+## Sign-in
+
+All `POST`, JSON bodies, throttled per IP (`THROTTLE_AUTH`). Every endpoint that
+starts a session returns the same payload:
+
+```json
+{
+  "access_token": "…", "refresh_token": "…", "token_type": "bearer", "expires_in": 900,
+  "user": { "id": "<public_id>", "email": "", "is_guest": true, "has_password": false, "full_name": "" }
+}
+```
+
+A sign-in call that carries a guest's access token moves that guest's chats and
+saved documents into the account. An expired or unknown token on these
+endpoints is ignored rather than rejected.
+
+| Endpoint | Body | Result |
+|----------|------|--------|
+| `auth/guest/` | none | `201` session for a new guest (`THROTTLE_AUTH_GUEST`). |
+| `auth/code/` | `email` | `202`; emails a 6-digit sign-in code. `429` after 5 codes per address per hour. |
+| `auth/code/verify/` | `email`, `code` | Session; creates the account on first use. `400 invalid_code` for wrong, expired or used-up codes (5 attempts). |
+| `auth/login/` | `email`, `password` | Session, or `400 invalid_credentials`, identical for unknown emails and code-only accounts. |
+| `auth/password/forgot/` | `email` | `202` whether or not the account exists; emails a reset code only if it does. |
+| `auth/password/reset/` | `email`, `code`, `password` | Session; sets the password and signs out every other session. `400 weak_password` leaves the code usable. |
+| `auth/refresh/` | `refresh_token` | New session (the refresh token rotates). `401 invalid_refresh` when revoked, expired or reused. |
+| `auth/logout/` | `refresh_token` | `204`; ends that session. |
+| `auth/password/change/` | `current_password`, `password` | Account only. Session; signs out other sessions. |
+| `auth/email/` | `email` | Account only. `202`; emails a code to the new address. `400 email_taken`. |
+| `auth/email/confirm/` | `email`, `code` | Account only. Session with the new email. |
 
 ## Health
 
@@ -33,21 +67,19 @@ Returns:
 
 ### `GET /api/account/`
 
-Returns the authenticated user profile stored by the app. Supabase remains the
-source of truth for authentication identity; this endpoint returns local profile
-settings such as `full_name`, `organization`, `role`, `preferred_home`, and
-account stats.
+Returns the signed-in user's profile: `email`, `is_guest`, `has_password`,
+`full_name`, `organization`, `role`, `preferred_home`, and account stats.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 ### `PATCH /api/account/`
 
 Updates local account profile fields. Supported writable fields are
 `full_name`, `organization`, `role`, and `preferred_home`. `preferred_home` must
-be `chat` or `documents`. Email and password changes are handled by Supabase
-Auth on the frontend.
+be `chat` or `documents`. Email and password changes go through the sign-in
+endpoints above.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 ## Documents
 
@@ -56,7 +88,7 @@ Auth: Supabase bearer token.
 Lists documents. This is the canonical document index endpoint used by the
 frontend.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 Query parameters:
 
@@ -97,7 +129,7 @@ Auth: public (anonymous-friendly).
 
 Fetches one document metadata record.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 Optional query parameters:
 
@@ -113,21 +145,21 @@ document detail record.
 Lists documents saved by the authenticated user. Response shape matches the
 paginated document index response.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 ### `POST /api/documents/<document_id>/save/`
 
 Saves a document for the authenticated user. The operation is idempotent.
 Returns the document metadata with `saved_by_current_user: true`.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 ### `DELETE /api/documents/<document_id>/save/`
 
 Removes a saved document for the authenticated user. The operation is
 idempotent. Returns the document metadata with `saved_by_current_user: false`.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 ## Chat
 
@@ -140,20 +172,6 @@ Lists chat sessions for the authenticated user.
 ### `POST /api/sessions/`
 
 Creates a chat session for the authenticated user.
-
-### `POST /api/sessions/transfer-token/`
-
-Mints a one-time token that lets a guest carry their chats into a real
-account (#144). Callable only by an authenticated **anonymous** session
-(guests); permanent accounts get `403`. The raw token is returned once —
-only its SHA-256 hash is stored — and it expires after 15 minutes.
-
-### `POST /api/sessions/claim/`
-
-Redeems a transfer token: reassigns the anonymous user's chat sessions and
-saved documents to the authenticated (permanent) user. Callable only by a
-non-anonymous authenticated user. Tokens are single-use; an unknown,
-expired, or already-used token returns `400` with a generic error.
 
 ### `GET /api/sessions/<uuid:pk>/`
 
@@ -179,7 +197,7 @@ Deletes one message in a session owned by the authenticated user.
 
 Sends a user message to Birr AI.
 
-Auth: Supabase bearer token.
+Auth: bearer token.
 
 Body:
 
