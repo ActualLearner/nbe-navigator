@@ -16,7 +16,7 @@ from alerts.services.events import (
     detect_and_record_amendments,
     record_new_document_event,
 )
-from core.llm import ProviderAuthError
+from core.llm import LLMUnavailableError, ProviderAuthError
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
@@ -302,12 +302,27 @@ def embed_pending_documents(source=None) -> tuple[int, int]:
         return _embed_pending_documents(source=source)
 
 
+def _one_at_a_time(queryset):
+    """Yield the queryset's rows with one query per row, newest state first.
+
+    Each row carries the full extracted text, so the backlog is never loaded
+    at once. A server-side cursor (``.iterator()``) is not used either: these
+    loops hold it across minutes of LLM calls, and a ``break`` leaves it for
+    the garbage collector, which can close it in the middle of another query
+    on the same connection and deadlock psycopg (seen in the test suite, Dec
+    2026). Re-filtering per row also skips rows another pass finished
+    meanwhile.
+    """
+    for pk in list(queryset.values_list("pk", flat=True)):
+        row = queryset.filter(pk=pk).first()
+        if row is not None:
+            yield row
+
+
 def _embed_pending_documents(source=None) -> tuple[int, int]:
     """Run only after acquiring the shared embedding-stage lock."""
     embed_ok = embed_err = 0
 
-    # iterator(): each row carries the full extracted markdown, so loading the
-    # whole backlog (300+ documents) into a list at once is real memory.
     queryset = (
         Document.objects.filter(embedded=False)
         # English-only extraction (#69, D4/D5): documents that are >90%
@@ -318,9 +333,7 @@ def _embed_pending_documents(source=None) -> tuple[int, int]:
     )
     if source is not None:
         queryset = queryset.filter(source=source)
-    pending = queryset.order_by("created_at").iterator(chunk_size=10)
-
-    for doc in pending:
+    for doc in _one_at_a_time(queryset.order_by("created_at")):
         markdown_text = doc.extracted_markdown or ""
         try:
             n = asyncio.run(embed_document(doc, markdown_text))
@@ -358,9 +371,7 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
     )
     if source is not None:
         queryset = queryset.filter(source=source)
-    pending = queryset.order_by("created_at").iterator(chunk_size=10)
-
-    for doc in pending:
+    for doc in _one_at_a_time(queryset.order_by("created_at")):
         if len(doc.extracted_markdown.strip()) < CONTENT_THRESHOLD:
             # Permanently too short to summarize. Store the empty string —
             # the API already treats "" as "no summary", and it takes the row
@@ -374,9 +385,13 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
             # An expired or invalid key fails every document identically;
             # stop instead of paying retries and backoff for each one.
             logger.error(
-                "Summarizer credentials rejected; stopping the summary pass. "
-                "Renew GROQ_API_KEY."
+                "Every LLM provider rejected its key; stopping the summary pass. "
+                "Renew GROQ_API_KEY / GOOGLE_API_KEY."
             )
+            summary_errors += 1
+            break
+        except LLMUnavailableError as exc:
+            logger.warning("No LLM provider available; stopping summary pass: %s", exc)
             summary_errors += 1
             break
         except Exception:

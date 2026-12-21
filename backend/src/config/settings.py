@@ -69,8 +69,33 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 # Lifetime assistant-reply quota for anonymous (guest) users; signed-in
 # users are unlimited. Enforced in chat.views before any LLM call (#133).
 GUEST_MESSAGE_LIMIT = int(os.environ.get("GUEST_MESSAGE_LIMIT", "5"))
+# Provider keys. Read through settings (not os.environ) so tests can
+# override_settings them; core.llm skips a provider whose key is empty.
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY", "")
 # Groq deprecates models periodically — never hardcode the id at call sites.
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+# Gemini fallbacks. Google retires model ids too (2.5-flash-lite was closed to
+# new keys by Dec 2026), so the chain ends on a self-updating "-latest" alias.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_FAST_MODEL = os.environ.get("GEMINI_FAST_MODEL", "gemini-flash-lite-latest")
+# Provider fallback chains (core.llm.build_llm): each call tries these
+# "provider:model" entries in order. A rejected key, rate limit, outage or
+# timeout moves the call to the next entry and cools the failed one down.
+# Groq meters each model separately, so its small model is a real fallback.
+LLM_CHAIN = os.environ.get(
+    "LLM_CHAIN",
+    f"groq:{GROQ_MODEL},gemini:{GEMINI_MODEL},gemini:{GEMINI_FAST_MODEL},"
+    "groq:openai/gpt-oss-20b",
+)
+# The router is one short JSON classification with a regex fallback, so its
+# chain stays short: a slow fallback costs more than the regex planner.
+LLM_ROUTER_CHAIN = os.environ.get(
+    "LLM_ROUTER_CHAIN", f"groq:{GROQ_MODEL},gemini:{GEMINI_MODEL}"
+)
+LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
+LLM_COOLDOWN_SECONDS = int(os.environ.get("LLM_COOLDOWN_SECONDS", "60"))
+LLM_AUTH_COOLDOWN_SECONDS = int(os.environ.get("LLM_AUTH_COOLDOWN_SECONDS", "600"))
 # Answer-generation knobs (D35): cost-relevant, ops-tunable. The router and
 # summarizer keep their own module constants — those are classification and
 # summary-shaping details, not deployment policy.

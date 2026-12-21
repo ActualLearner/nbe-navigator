@@ -100,11 +100,11 @@ class RouterError(Exception):
 
 
 def _get_client():
-    """Build the Groq client. Module-level seam so tests can patch it."""
-    from core.llm import GroqClient
+    """Build the router's fallback client. Module-level seam so tests can patch it."""
+    from core.llm import build_llm
 
-    return GroqClient(
-        model=settings.GROQ_MODEL,
+    return build_llm(
+        settings.LLM_ROUTER_CHAIN,
         temperature=0,
         max_tokens=ROUTER_MAX_TOKENS,
         reasoning_effort="low",

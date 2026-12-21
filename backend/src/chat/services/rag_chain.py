@@ -26,7 +26,7 @@ from typing import Any
 import sentry_sdk
 from asgiref.sync import sync_to_async
 
-from core.llm import GroqClient
+from core.llm import build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
 
@@ -164,15 +164,18 @@ class RagChatBot:
         from django.conf import settings
 
         vector_store = await get_vector_store()
-        if model_name is None:
-            model_name = settings.GROQ_MODEL
-        llm = GroqClient(
-            model=model_name,
+        # A tier's model leads the chain; the configured fallbacks follow it.
+        chain = settings.LLM_CHAIN
+        if model_name:
+            chain = f"{model_name},{chain}"
+        llm = build_llm(
+            chain,
             temperature=(
                 settings.ANSWER_TEMPERATURE if temperature is None else temperature
             ),
             max_tokens=settings.ANSWER_MAX_TOKENS,
             reasoning_effort="low",
+            timeout=settings.LLM_TIMEOUT_SECONDS,
         )
         return cls(vector_store, llm)
 
@@ -478,7 +481,7 @@ class RagChatBot:
     async def _stream_llm(
         self, formatted_messages: list[dict[str, str]]
     ) -> AsyncIterator[str]:
-        """Stream tokens from either GroqClient, FakeLLMClient, or generic mocks."""
+        """Stream tokens from an LLM client (fallback chain, fake, or test mock)."""
         if hasattr(self.llm, "astream"):
             async for token in self.llm.astream(formatted_messages):
                 yield token

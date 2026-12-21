@@ -454,7 +454,8 @@ class LLMClientTests(TestCase):
         self.assertIsNotNone(config)
         self.assertEqual(config.system_instruction, "You are a banking assistant.")
         self.assertEqual(config.temperature, 0.7)
-        self.assertEqual(config.max_output_tokens, 500)
+        # Not forwarded: Gemini's thinking tokens would eat the cap (#228).
+        self.assertIsNone(config.max_output_tokens)
 
         self.assertEqual(len(contents), 3)
         self.assertEqual(contents[0].role, "user")

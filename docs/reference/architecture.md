@@ -50,7 +50,7 @@ PostgreSQL
 External services:
 
 - `nbe.gov.et` for source pages and downloadable files.
-- LLM provider for answer generation.
+- LLM providers for answer generation: Groq first, with Gemini fallbacks (`core.llm.build_llm`).
 - Embedding provider for semantic retrieval.
 - GitHub Actions for the nightly ETL schedule.
 - Optional hosting, logging, analytics, and error monitoring providers.
