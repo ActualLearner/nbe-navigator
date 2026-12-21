@@ -1,0 +1,83 @@
+name: Deploy
+
+# Releases main after CI passes: the backend to Heroku first (its release
+# phase migrates), then the frontend to Vercel, so a frontend never goes out
+# ahead of the API it calls. Off until the repository variable
+# DEPLOY_ENABLED is "true" (set after the Heroku Postgres cutover).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  HEROKU_APP: birr-ai-api-eu
+  API_HEALTH_URL: https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/
+  SITE_URL: https://birrai.tech
+
+jobs:
+  backend:
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - id: sha
+        run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+          fetch-depth: 0
+      - name: Push to Heroku (builds the image and runs the release phase)
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+        run: |
+          git push --force "https://heroku:${HEROKU_API_KEY}@git.heroku.com/${HEROKU_APP}.git" \
+            "${{ steps.sha.outputs.sha }}:refs/heads/main"
+      - name: Wait for the new release to answer
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 10 "$API_HEALTH_URL" >/dev/null; then echo "healthy"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::$API_HEALTH_URL did not answer after the deploy"; exit 1
+
+  frontend:
+    needs: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.backend.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The project's root directory on Vercel is frontend/, so these run
+      # from the repository root.
+      - run: npm install --global vercel@69.6.1
+      - run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - run: vercel build --prod --token="$VERCEL_TOKEN"
+      - run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      - name: Site answers
+        run: curl -fsS --max-time 15 -o /dev/null "$SITE_URL/"

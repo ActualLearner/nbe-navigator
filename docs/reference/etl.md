@@ -190,15 +190,10 @@ do not block other documents from being summarized.
 
 ## Scheduling
 
-The primary production schedule is `.github/workflows/etl.yml`.
-
-- Trigger: nightly cron plus manual `workflow_dispatch`.
-- Runner: GitHub-hosted Ubuntu.
-- Timeout: 360 minutes.
-- Command: `python src/manage.py sync_docs --all` from `backend/`.
-
-The workflow installs backend requirements, receives secrets from GitHub
-Actions, and runs the three stages in one process.
+Heroku Scheduler runs `python src/manage.py sync_docs --all --trigger scheduler`
+hourly on a one-off dyno (see [deployment](deployment.md)). Each run picks quick
+or full mode per source, then runs harvest, embed, summarize, alerts and
+housekeeping. Overlapping runs exit fast on the advisory lock.
 
 ## Manual Triggers
 

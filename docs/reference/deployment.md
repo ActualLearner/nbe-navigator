@@ -44,7 +44,7 @@ Set all of these (`heroku config:set KEY=value`, values from the current Render 
 | `DATABASE_URL` | Supabase **session-pooler** URL, port **5432**, `sslmode=require` | D39; NOT transaction pooler by default |
 | `GROQ_API_KEY` | existing | |
 | `GOOGLE_API_KEY` | existing | embeddings + extraction |
-| `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural; GH secret stays singular (see etl.yml comment) |
+| `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural |
 | `CORS_ALLOWED_ORIGINS` | `https://birrai.tech,https://www.birrai.tech` | every Vercel origin actually used |
 | `CSRF_TRUSTED_ORIGINS` | same list as CORS | |
 | `SKIP_MIGRATE` | `true` | required — release phase owns migrations (D38) |
@@ -109,7 +109,6 @@ succeeded, restore the old code, then resume web traffic and scheduling.
 
 **Heroku Scheduler runs the pipeline hourly** as a one-off Basic dyno: `python src/manage.py sync_docs --all --trigger scheduler` (~$2–3/mo within the student credit). Configured in Dashboard → birr-ai-api-eu → Scheduler — the one piece of Heroku with no CLI/API.
 
-GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl.yml`) as a backstop button; no schedule.
 
 `sync_docs` takes a Postgres advisory lock and exits fast when nothing is new, so overlapping runs are harmless. Its last stage, housekeeping (`users.housekeeping.prune_expired`), deletes rate-limit counters older than two days, day-old sign-in codes, dead refresh tokens, and guests idle past the refresh-token lifetime, along with their chats. Run it alone with `sync_docs --all --stage housekeeping`. Verify recent runs: Django admin → Harvest Runs (`trigger=scheduler`), or `heroku logs --ps scheduler -a birr-ai-api-eu`.
 
@@ -133,20 +132,27 @@ GitHub Actions keeps a **manual-dispatch-only** workflow (`.github/workflows/etl
    - Redeploy so the build-time snapshot picks up the new origin.
 3. Smoke-test the production site: landing stats, documents rail, chat, refresh-on-chat-route.
 
-## Releasing the frontend
+## Releasing
 
-Pushes to `main` do not deploy production on Vercel: `frontend/vercel.json` sets
-`git.deploymentEnabled.main = false`. Pull requests still get preview
-deployments. The frontend ships after the backend it needs is live:
+`.github/workflows/deploy.yml` releases `main` after CI passes on a push: it
+force-pushes the commit to Heroku's git remote (which builds the image and runs
+the release phase: guard, migrations, vector-table upgrade), waits for
+`/api/health/`, then builds and deploys the frontend to Vercel production. The
+backend always goes first, so a frontend never ships ahead of the API it calls.
 
-```bash
-heroku releases -a birr-ai-api-eu          # the backend release is up and migrated
-cd frontend && vercel deploy --prod         # builds main's checkout on Vercel
-vercel rollback                             # back to the previous production build
-```
+- **Off switch:** the workflow does nothing unless the repository variable
+  `DEPLOY_ENABLED` is `true` (`gh variable set DEPLOY_ENABLED --body false` to pause).
+- **Secrets:** `HEROKU_API_KEY` (a dedicated authorization, "GitHub Actions
+  deploy: nbe-navigator" in `heroku authorizations`), `VERCEL_TOKEN` (scoped to
+  this project), `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
+- **Manual run:** Actions → Deploy → Run workflow (deploys the tip of `main`).
+- Vercel's Git integration still builds previews for pull requests, but pushes
+  to `main` don't deploy production by themselves (`frontend/vercel.json`
+  `git.deploymentEnabled.main = false`).
 
-Run `vercel deploy --prod` from a clean checkout of `main`; it uploads the
-working tree, not the pushed commit.
+Rollback: `heroku releases:rollback -a birr-ai-api-eu` for the API (only when
+no migration in between is irreversible), and `cd frontend && vercel rollback`
+for the site.
 
 ## Retire Render
 
