@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Heart, RotateCcw, Search,
+  ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Bookmark, RotateCcw, Search,
   SlidersHorizontal, X,
 } from 'lucide-react'
 
@@ -183,7 +183,7 @@ function DocumentRow({ doc, query, saving, saveError, onSaveToggle }) {
           aria-pressed={Boolean(saved)}
           className={cn('publication-save', saved && 'is-saved')}
         >
-          <Heart size={16} className={cn(saved && 'fill-current')} aria-hidden="true" />
+          <Bookmark size={16} className={cn(saved && 'fill-current')} aria-hidden="true" />
         </button>
         <a href={doc.source_url} target="_blank" rel="noopener noreferrer" aria-label={`Open official ${fileType} for ${title}`} className="publication-file">
           <span>{fileType}</span><ArrowDownToLine size={14} aria-hidden="true" />
