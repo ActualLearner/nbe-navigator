@@ -7,6 +7,7 @@ import ThemeToggle from '../components/ThemeToggle'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { auth } from '../lib/auth'
+import { getErrorMessage, shownError } from '../lib/errors'
 import CodeInput from '../components/CodeInput'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -127,14 +128,14 @@ export default function AuthPage() {
       } else if (mode === MODES.password) {
         result = await auth.signInWithPassword({ email: email.trim(), password })
       } else if (mode === MODES.reset) {
-        if (password.length < 8) throw new Error('Password must be at least 8 characters.')
-        if (password !== confirmPassword) throw new Error('Passwords do not match.')
+        if (password.length < 8) throw shownError('Password must be at least 8 characters.')
+        if (password !== confirmPassword) throw shownError('Passwords do not match.')
         result = await auth.resetPassword({ email: email.trim(), code, password })
       }
       if (result?.error) throw result.error
       navigate('/chat', { replace: true })
     } catch (err) {
-      setError(err.message || 'We could not complete that request. Please try again.')
+      setError(getErrorMessage(err))
     } finally {
       setLoading(false)
     }
@@ -146,7 +147,7 @@ export default function AuthPage() {
     try {
       await sendCode(mode, { resent: true })
     } catch (err) {
-      setError(err.message || 'We could not send a new code. Please try again.')
+      setError(getErrorMessage(err, 'We could not send a new code. Please try again.'))
     } finally {
       setLoading(false)
     }

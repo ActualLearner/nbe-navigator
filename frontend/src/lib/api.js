@@ -1,4 +1,7 @@
 import { auth } from './auth'
+import { apiError, shownError } from './errors'
+
+export { getErrorMessage } from './errors'
 
 const BASE = import.meta.env.VITE_API_URL
 
@@ -6,79 +9,18 @@ function isJsonContentType(contentType) {
   return contentType.includes('application/json') || contentType.includes('+json')
 }
 
-function htmlToText(html) {
-  if (typeof document === 'undefined') return html
-  const parser = new DOMParser()
-  const parsed = parser.parseFromString(html, 'text/html')
-  const text = parsed.body?.textContent?.trim() || ''
-  return text || html
-}
-
+// Parsed JSON body of a response, or null. Non-JSON bodies (a proxy's HTML
+// error page, plain text from an upstream service) are never shown, so they
+// aren't kept.
 async function readResponseBody(res) {
   if (res.status === 204) return null
-
   const contentType = (res.headers.get('content-type') || '').toLowerCase()
-
-  if (isJsonContentType(contentType)) {
-    try {
-      return await res.json()
-    } catch {
-      // Fall through to text parsing below if the body is malformed JSON.
-    }
+  if (!isJsonContentType(contentType)) return null
+  try {
+    return await res.json()
+  } catch {
+    return null
   }
-
-  const text = await res.text()
-  if (!text) return null
-
-  if (contentType.includes('text/html') || text.trim().startsWith('<')) {
-    return {
-      detail: text,
-      user_message: 'The server had trouble processing that request. Please try again.',
-      raw: htmlToText(text),
-    }
-  }
-
-  return {
-    detail: text,
-    user_message: text,
-  }
-}
-
-function validationDetailToText(detail) {
-  if (!detail || typeof detail !== 'object') return ''
-  const firstKey = Object.keys(detail)[0]
-  if (!firstKey) return ''
-  const value = detail[firstKey]
-  const message = Array.isArray(value) ? value[0] : value
-  if (!message) return ''
-  return `${firstKey.replaceAll('_', ' ')}: ${message}`
-}
-
-function buildRequestError(status, payload) {
-  let message = `Request failed: ${status}`
-
-  if (payload && typeof payload === 'object') {
-    message = payload.user_message || validationDetailToText(payload.detail) || payload.detail || message
-  } else if (payload) {
-    message = String(payload)
-  }
-
-  const error = new Error(String(message))
-  error.status = status
-  error.response = payload
-  error.userMessage = payload?.user_message || String(message)
-  return error
-}
-
-// fetch() rejects with a TypeError whose text differs per browser
-// (Chrome, Firefox, Safari, React Native); never show those raw.
-const NETWORK_FAILURE = /failed to fetch|networkerror|load failed|network request failed/i
-
-export function getErrorMessage(error, fallback = 'We could not complete that request. Please try again.') {
-  if (error?.name === 'TypeError' && NETWORK_FAILURE.test(error.message || '')) {
-    return 'We couldn’t reach Birr AI. Check your connection and try again.'
-  }
-  return error?.response?.user_message || error?.userMessage || error?.message || fallback
 }
 
 async function getToken({ forceRefresh = false } = {}) {
@@ -111,7 +53,7 @@ async function publicRequest(path, options = {}) {
   })
   const data = await readResponseBody(res)
   if (!res.ok) {
-    throw buildRequestError(res.status, data)
+    throw apiError(res.status, data)
   }
   return data
 }
@@ -131,7 +73,7 @@ async function request(path, options = {}) {
   if (res.status === 401) res = await send(await getToken({ forceRefresh: true }))
   const data = await readResponseBody(res)
   if (!res.ok) {
-    throw buildRequestError(res.status, data)
+    throw apiError(res.status, data)
   }
   return data
 }
@@ -148,23 +90,9 @@ async function streamRequest(path, options = {}, onEvent) {
   let res = await send(await getToken())
   if (res.status === 401) res = await send(await getToken({ forceRefresh: true }))
 
-  if (!res.ok) {
-    let detail = `Request failed: ${res.status}`
-    let data = null
-    try {
-      data = await readResponseBody(res)
-      detail = data.user_message || data.detail || detail
-    } catch {
-      // Streaming errors may not be JSON.
-    }
-    const error = new Error(detail)
-    error.status = res.status
-    error.response = data
-    error.code = data?.code
-    throw error
-  }
+  if (!res.ok) throw apiError(res.status, await readResponseBody(res))
 
-  if (!res.body) throw new Error('Streaming is not supported by this browser.')
+  if (!res.body) throw shownError('This browser can’t receive answers. Please update it and try again.')
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -187,10 +115,7 @@ async function streamRequest(path, options = {}, onEvent) {
       if (!data) continue
 
       const payload = JSON.parse(data)
-      if (payload.error) {
-        const error = new Error(payload.user_message || payload.error)
-        throw error
-      }
+      if (payload.error) throw apiError(res.status, payload)
       onEvent?.(payload)
       if (payload.done) return payload
     }

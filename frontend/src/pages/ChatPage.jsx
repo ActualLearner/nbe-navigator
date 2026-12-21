@@ -11,6 +11,7 @@ import SignInNudgeModal from '../components/SignInNudgeModal'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
+import { getErrorMessage } from '../lib/errors'
 import { trackQuestionSent } from '../lib/posthog'
 import { cn } from '@/lib/utils'
 import { toast } from '@/hooks/useToast'
@@ -348,10 +349,10 @@ export default function ChatPage() {
         setPrefill(trimmed)
         if (error.code !== 'rate_limited_burst') setAnswers(prev => prev && { ...prev, remaining: 0 })
         if (error.code === 'guest_quota_exhausted') {
-          setQuotaMessage(error.message)
+          setQuotaMessage(getErrorMessage(error, 'Free answers are used up for today. Sign in for more.'))
           setQuotaModalOpen(true)
         } else {
-          toast.error(error.message)
+          toast.error(getErrorMessage(error, 'You’ve reached the answer limit. Please try again later.'))
         }
         return
       }
@@ -361,7 +362,7 @@ export default function ChatPage() {
       setMessages(prev => prev.filter(message => message.id !== streamingId).concat({
         id: `err-${Date.now()}`,
         role: 'ai',
-        content: error.message || fallback,
+        content: getErrorMessage(error, fallback),
         error: true,
         created_at: new Date().toISOString(),
       }))
