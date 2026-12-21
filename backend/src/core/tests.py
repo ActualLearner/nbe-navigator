@@ -545,22 +545,6 @@ class GoogleGenAIEmbeddingsTests(TestCase):
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
         self.assertEqual(call_kwargs["contents"], ["document chunk text"])
 
-    def test_aembed_documents_uses_retrieval_document_task_type(self):
-        from unittest.mock import AsyncMock, MagicMock
-
-        from core.embeddings import GoogleGenAIEmbeddings
-
-        service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
-        mock_response = MagicMock()
-        mock_response.embeddings = [MagicMock(values=self.UNIT_VECTOR)]
-        service._client.aio.models.embed_content = AsyncMock(return_value=mock_response)
-
-        vectors = async_to_sync(service.aembed_documents)(["async doc"])
-        self.assertEqual(vectors, [self.UNIT_VECTOR])
-
-        call_kwargs = service._client.aio.models.embed_content.call_args[1]
-        self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
-
     def test_embed_query_uses_retrieval_query_task_type(self):
         from unittest.mock import MagicMock
 
@@ -578,21 +562,8 @@ class GoogleGenAIEmbeddingsTests(TestCase):
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")
         self.assertEqual(call_kwargs["contents"], "search query")
 
-    def test_aembed_query_uses_retrieval_query_task_type(self):
-        from unittest.mock import AsyncMock, MagicMock
-
-        from core.embeddings import GoogleGenAIEmbeddings
-
-        service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
-        mock_response = MagicMock()
-        mock_response.embeddings = [MagicMock(values=self.UNIT_VECTOR)]
-        service._client.aio.models.embed_content = AsyncMock(return_value=mock_response)
-
-        vector = async_to_sync(service.aembed_query)("async query")
-        self.assertEqual(vector, self.UNIT_VECTOR)
-
-        call_kwargs = service._client.aio.models.embed_content.call_args[1]
-        self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")
+    # The async task types are covered in core/test_embeddings.py, where the
+    # per-event-loop client is patched for the whole test (#256).
 
 
 class VectorStoreExtendedTests(TestCase):
