@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+import time
 
 from django.conf import settings
 from django.contrib import admin
@@ -100,7 +101,7 @@ def trigger_embed(request):
         summarize_pending_documents,
     )
 
-    embed_ok, embed_err = embed_pending_documents()
+    embed_ok, embed_err = embed_pending_documents(deadline=time.monotonic() + 60)
     summary_ok, summary_err = summarize_pending_documents()
     return JsonResponse(
         {

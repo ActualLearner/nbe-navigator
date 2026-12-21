@@ -5,7 +5,7 @@ ETL stage functions are mocked; the HarvestRun rows are the observable
 output.
 """
 
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.core.management import call_command
 from django.test import TestCase
@@ -122,7 +122,7 @@ class SyncDocsHarvestRunTests(TestCase):
         ):
             call_command("sync_docs", "--source", "nbe", "--stage", "all")
 
-        mock_embed.assert_called_once_with(source=nbe)
+        mock_embed.assert_called_once_with(source=nbe, deadline=ANY)
         mock_summarize.assert_called_once_with(source=nbe)
 
     def test_all_scopes_embed_and_summarize_per_source(self):
@@ -145,6 +145,51 @@ class SyncDocsHarvestRunTests(TestCase):
         }
         self.assertEqual(embed_sources, {"nbe", "esx", "ecma", "mor"})
         self.assertEqual(summarize_sources, {"nbe", "esx", "ecma", "mor"})
+
+    def test_embed_stage_shares_one_deadline_across_sources(self):
+        from documents.connectors import CONNECTOR_REGISTRY
+
+        with (
+            patch.dict(
+                CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
+            ),
+            patch(HARVEST, return_value=HarvestSummary()),
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)),
+            patch(
+                "documents.management.commands.sync_docs.time.monotonic",
+                return_value=1234.0,
+            ),
+        ):
+            call_command("sync_docs", "--all")
+
+        deadlines = [call.kwargs["deadline"] for call in mock_embed.call_args_list]
+        self.assertEqual(len(deadlines), 4)
+        self.assertTrue(all(deadline == 1234.0 + 1200 for deadline in deadlines))
+
+    def test_embed_stage_deadline_capped_after_long_harvest(self):
+        from documents.connectors import CONNECTOR_REGISTRY
+
+        started = 1000.0
+        harvest_finished = started + 40 * 60
+        with (
+            patch.dict(
+                CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
+            ),
+            patch(HARVEST, return_value=HarvestSummary()),
+            patch(EMBED, return_value=(0, 0)) as mock_embed,
+            patch(SUMMARIZE, return_value=(0, 0)),
+            patch(
+                "documents.management.commands.sync_docs.time.monotonic",
+                side_effect=[started, harvest_finished],
+            ),
+        ):
+            call_command("sync_docs", "--all")
+
+        deadlines = [call.kwargs["deadline"] for call in mock_embed.call_args_list]
+        self.assertEqual(len(deadlines), 4)
+        self.assertTrue(all(deadline == started + 45 * 60 for deadline in deadlines))
+        self.assertNotEqual(deadlines[0], harvest_finished + 1200)
 
     def test_connector_failure_captured_without_blocking_other_sources(self):
         results = {"calls": []}

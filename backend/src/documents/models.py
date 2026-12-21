@@ -99,6 +99,20 @@ class HarvestRun(models.Model):
         return f"{self.source.slug} @ {self.started_at:%Y-%m-%d %H:%M}"
 
 
+class EmbeddingUsage(models.Model):
+    """Chunks the ETL sent to the embedding provider on a Los Angeles day.
+
+    The daily chunk budget is enforced from this counter so the ETL leaves
+    per-day headroom for chat question embeddings.
+    """
+
+    day = models.DateField(unique=True)
+    chunks = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.day}: {self.chunks} chunks"
+
+
 class Document(models.Model):
     class DocKind(models.TextChoices):
         FILE = "file", "File"

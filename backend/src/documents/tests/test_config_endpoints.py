@@ -4,7 +4,7 @@ These live in config.urls but are tested here because they guard the
 documents ETL.
 """
 
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.test import TestCase, override_settings
 
@@ -29,7 +29,7 @@ class EmbedTriggerTests(TestCase):
                 "summary_errors": 1,
             },
         )
-        embed.assert_called_once_with()
+        embed.assert_called_once_with(deadline=ANY)
         summarize.assert_called_once_with()
 
     @patch("documents.services.etl.summarize_pending_documents")

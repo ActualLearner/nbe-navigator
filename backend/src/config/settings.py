@@ -78,6 +78,12 @@ GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 # new keys by Dec 2026), so the chain ends on a self-updating "-latest" alias.
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 GEMINI_FAST_MODEL = os.environ.get("GEMINI_FAST_MODEL", "gemini-flash-lite-latest")
+# Keep ETL below the free-tier 100 requests/min so chat questions retain headroom.
+EMBED_CHUNKS_PER_MINUTE = int(os.environ.get("EMBED_CHUNKS_PER_MINUTE", "60"))
+# Leave part of the assumed 1,000/day free-tier limit for chat question embeddings.
+EMBED_DAILY_CHUNK_BUDGET = int(os.environ.get("EMBED_DAILY_CHUNK_BUDGET", "800"))
+# Bound the embed stage so the hourly scheduler job finishes within its hour.
+EMBED_PASS_SECONDS = int(os.environ.get("EMBED_PASS_SECONDS", "1200"))
 # Provider fallback chains (core.llm.build_llm): each call tries these
 # "provider:model" entries in order. A rejected key, rate limit, outage or
 # timeout moves the call to the next entry and cools the failed one down.
