@@ -32,7 +32,7 @@ function Section({ title, children }) {
   )
 }
 
-export default function TermsPage() {
+function TermsPage() {
   return (
     <>
       <Seo
@@ -108,3 +108,6 @@ export default function TermsPage() {
     </>
   )
 }
+
+export { TermsPage as Component }
+export default TermsPage

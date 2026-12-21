@@ -54,10 +54,13 @@ function PublicationFact({ label, children }) {
   )
 }
 
-export default function DocumentDetailPage() {
+function DocumentDetailPage() {
   const { documentId } = useParams()
   return <DocumentDetail key={documentId} documentId={documentId} />
 }
+
+export { DocumentDetailPage as Component }
+export default DocumentDetailPage
 
 function DocumentDetail({ documentId }) {
   const { user } = useAuth()

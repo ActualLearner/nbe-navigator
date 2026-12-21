@@ -1,12 +1,14 @@
-import { useState, useEffect, useCallback } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback } from 'react'
 
 import { Bell } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { api } from '../../lib/api'
-import AlertDrawer from './AlertDrawer'
+
+const AlertDrawer = lazy(() => import('./AlertDrawer'))
 
 export function AlertBell({ user }) {
   const [open, setOpen] = useState(false)
+  const [drawerMounted, setDrawerMounted] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
 
   const loadUnreadCount = useCallback(async () => {
@@ -36,7 +38,10 @@ export function AlertBell({ user }) {
     <>
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setDrawerMounted(true)
+          setOpen((prev) => !prev)
+        }}
         className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
         aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : 'Notifications'}
         title="Notifications"
@@ -49,11 +54,15 @@ export function AlertBell({ user }) {
         )}
       </button>
 
-      <AlertDrawer
-        open={open}
-        onOpenChange={setOpen}
-        onUnreadCountChange={setUnreadCount}
-      />
+      {drawerMounted && (
+        <Suspense fallback={null}>
+          <AlertDrawer
+            open={open}
+            onOpenChange={setOpen}
+            onUnreadCountChange={setUnreadCount}
+          />
+        </Suspense>
+      )}
     </>
   )
 }

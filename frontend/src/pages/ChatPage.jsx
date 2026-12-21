@@ -68,7 +68,7 @@ function useIsNarrow() {
   return narrow
 }
 
-export default function ChatPage() {
+function ChatPage() {
   const { user, isGuest, ensureSession, loading: authLoading } = useAuth()
   const { sessionId } = useParams()
   const location = useLocation()
@@ -480,3 +480,6 @@ export default function ChatPage() {
     </div>
   )
 }
+
+export { ChatPage as Component }
+export default ChatPage

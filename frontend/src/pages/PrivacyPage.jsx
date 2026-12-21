@@ -36,7 +36,7 @@ function Section({ title, children }) {
   )
 }
 
-export default function PrivacyPage() {
+function PrivacyPage() {
   return (
     <>
       <Seo
@@ -107,3 +107,6 @@ export default function PrivacyPage() {
     </>
   )
 }
+
+export { PrivacyPage as Component }
+export default PrivacyPage

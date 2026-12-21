@@ -75,6 +75,8 @@ Frontend responsibilities:
 
 The frontend should not contain business logic for document counts, category matching, or chat routing. Those belong in the backend.
 
+Pages are code-split by route so each page loads only the JavaScript it needs. Stable vendor code shared across pages (React, React DOM, and React Router) is grouped into one long-cached chunk, while heavy page-specific libraries stay out of that shared chunk.
+
 ## 5. Backend
 
 Recommended MVP approach:

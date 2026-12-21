@@ -236,7 +236,7 @@ const FRESH_ROWS = recentDocuments.map((doc) => ({
   accent: doc.category === 'Directives',
 }))
 
-export default function LandingPage() {
+function LandingPage() {
   const { user } = useAuth()
 
   return (
@@ -466,3 +466,6 @@ export default function LandingPage() {
     </div>
   )
 }
+
+export { LandingPage as Component }
+export default LandingPage

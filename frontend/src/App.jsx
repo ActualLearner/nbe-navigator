@@ -8,16 +8,6 @@ import { ToastProvider } from './context/ToastContext'
 import ToastContainer from './components/ToastContainer'
 import ConsentBanner from './components/ConsentBanner'
 
-import { documentPaths } from './data/documents'
-import AccountPage from './pages/AccountPage'
-import AuthPage from './pages/AuthPage'
-import ChatPage from './pages/ChatPage'
-import DocumentDetailPage from './pages/DocumentDetailPage'
-import DocumentsPage from './pages/DocumentsPage'
-import LandingPage from './pages/LandingPage'
-import PrivacyPage from './pages/PrivacyPage'
-import TermsPage from './pages/TermsPage'
-
 function LoadingScreen() {
   return (
     <div className="grid min-h-dvh place-items-center bg-background">
@@ -80,20 +70,61 @@ export const routes = [
   {
     element: <RootLayout />,
     children: [
-      { index: true, element: <LandingPage />, entry: 'src/pages/LandingPage.jsx' },
-      { path: '/auth', element: <AuthPage />, entry: 'src/pages/AuthPage.jsx' },
-      { path: '/chat', element: <ChatPage /> },
-      { path: '/chat/:sessionId', element: <ChatPage /> },
-      { path: '/documents', element: <DocumentsPage />, entry: 'src/pages/DocumentsPage.jsx' },
+      {
+        index: true,
+        lazy: () => import('./pages/LandingPage.jsx'),
+        entry: 'src/pages/LandingPage.jsx',
+      },
+      {
+        path: '/auth',
+        lazy: () => import('./pages/AuthPage.jsx'),
+        entry: 'src/pages/AuthPage.jsx',
+      },
+      {
+        path: '/chat',
+        lazy: () => import('./pages/ChatPage.jsx'),
+        entry: 'src/pages/ChatPage.jsx',
+      },
+      {
+        path: '/chat/:sessionId',
+        lazy: () => import('./pages/ChatPage.jsx'),
+        entry: 'src/pages/ChatPage.jsx',
+      },
+      {
+        path: '/documents',
+        lazy: () => import('./pages/DocumentsPage.jsx'),
+        entry: 'src/pages/DocumentsPage.jsx',
+      },
       {
         path: '/documents/:documentId',
-        element: <DocumentDetailPage />,
+        lazy: () => import('./pages/DocumentDetailPage.jsx'),
         entry: 'src/pages/DocumentDetailPage.jsx',
-        getStaticPaths: () => documentPaths,
+        getStaticPaths: async () => (await import('./data/documents')).documentPaths,
       },
-      { path: '/privacy', element: <PrivacyPage />, entry: 'src/pages/PrivacyPage.jsx' },
-      { path: '/terms', element: <TermsPage />, entry: 'src/pages/TermsPage.jsx' },
-      { path: '/account', element: <AccountRoute><AccountPage /></AccountRoute> },
+      {
+        path: '/privacy',
+        lazy: () => import('./pages/PrivacyPage.jsx'),
+        entry: 'src/pages/PrivacyPage.jsx',
+      },
+      {
+        path: '/terms',
+        lazy: () => import('./pages/TermsPage.jsx'),
+        entry: 'src/pages/TermsPage.jsx',
+      },
+      {
+        element: (
+          <AccountRoute>
+            <Outlet />
+          </AccountRoute>
+        ),
+        children: [
+          {
+            path: '/account',
+            lazy: () => import('./pages/AccountPage.jsx'),
+            entry: 'src/pages/AccountPage.jsx',
+          },
+        ],
+      },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

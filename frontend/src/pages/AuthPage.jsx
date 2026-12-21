@@ -70,7 +70,7 @@ function StatusMessage({ error, success }) {
   )
 }
 
-export default function AuthPage() {
+function AuthPage() {
   const navigate = useNavigate()
   const { user, isGuest } = useAuth()
   const [mode, setMode] = useState(MODES.email)
@@ -341,3 +341,6 @@ export default function AuthPage() {
     </div>
   )
 }
+
+export { AuthPage as Component }
+export default AuthPage

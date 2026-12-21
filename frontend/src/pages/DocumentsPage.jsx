@@ -200,7 +200,7 @@ function pageWindow(page, totalPages, span = 5) {
   return Array.from({ length: end - start + 1 }, (_, i) => start + i)
 }
 
-export default function DocumentsPage() {
+function DocumentsPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -605,3 +605,6 @@ export default function DocumentsPage() {
     </div>
   )
 }
+
+export { DocumentsPage as Component }
+export default DocumentsPage
