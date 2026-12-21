@@ -80,6 +80,16 @@ class MixedLengthEmbeddingService:
         return [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
 
 
+class FailingQueryEmbeddingService(HashEmbeddingService):
+    """Fails every query embedding, simulating provider quota exhaustion."""
+
+    def __init__(self, error: Exception):
+        self.error = error
+
+    async def aembed_query(self, text: str) -> list[float]:
+        raise self.error
+
+
 def _doc(text: str, source: str, source_url: str, doc_kind: str) -> Chunk:
     return Chunk(
         page_content=text,
@@ -642,6 +652,198 @@ class PgVectorStoreSearchTests(PgVectorStoreTestCase):
             self._query(f"SELECT count(*) FROM {self._quoted_table()}"),
             [(0,)],
         )
+
+
+class PgVectorStoreKeywordFallbackTests(PgVectorStoreTestCase):
+    def _failing_store(self) -> PgVectorStore:
+        return PgVectorStore(
+            connection_url=self.url,
+            table_name=self.table,
+            embedding_service=FailingQueryEmbeddingService(
+                RuntimeError("429 RESOURCE_EXHAUSTED")
+            ),
+        )
+
+    def test_embedding_failure_falls_back_to_keyword_ranking(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc(
+                    "Capital adequacy ratio requirements: capital adequacy "
+                    "requirements for commercial banks.",
+                    "nbe",
+                    "https://x/strong.pdf",
+                    "file",
+                ),
+                _doc(
+                    "Capital adequacy requirements apply to banks with "
+                    "unrelated quarterly reporting obligations.",
+                    "nbe",
+                    "https://x/weak.pdf",
+                    "file",
+                ),
+                _doc(
+                    "Foreign exchange licensing rules for authorized dealers.",
+                    "nbe",
+                    "https://x/fx.pdf",
+                    "file",
+                ),
+            ]
+        )
+
+        results = async_to_sync(self._failing_store().asimilarity_search)(
+            "capital adequacy requirements", k=5
+        )
+
+        self.assertGreaterEqual(len(results), 2)
+        self.assertEqual(results[0].metadata["source_url"], "https://x/strong.pdf")
+        self.assertEqual(
+            {chunk.metadata["source_url"] for chunk in results},
+            {"https://x/strong.pdf", "https://x/weak.pdf"},
+        )
+
+    def test_full_sentence_question_ranks_matching_chunk_first(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc(
+                    "Capital adequacy ratio requirements for commercial banks.",
+                    "nbe",
+                    "https://x/capital.pdf",
+                    "file",
+                ),
+                _doc(
+                    "Foreign exchange licensing rules for authorized dealers.",
+                    "nbe",
+                    "https://x/fx.pdf",
+                    "file",
+                ),
+            ]
+        )
+
+        results = async_to_sync(self._failing_store().asimilarity_search)(
+            "What are the capital adequacy requirements for banks in Ethiopia today?",
+            k=5,
+        )
+
+        self.assertGreaterEqual(len(results), 1)
+        self.assertEqual(results[0].metadata["source_url"], "https://x/capital.pdf")
+
+    def test_keyword_fallback_ranks_more_matching_terms_higher(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc(
+                    "Capital adequacy standards for commercial banks.",
+                    "nbe",
+                    "https://x/two-terms.pdf",
+                    "file",
+                ),
+                _doc(
+                    "Capital instruments and shareholder rights.",
+                    "nbe",
+                    "https://x/one-term.pdf",
+                    "file",
+                ),
+            ]
+        )
+
+        results = async_to_sync(self._failing_store().asimilarity_search)(
+            "capital adequacy requirements", k=5
+        )
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0].metadata["source_url"], "https://x/two-terms.pdf")
+        self.assertEqual(results[1].metadata["source_url"], "https://x/one-term.pdf")
+
+    def test_keyword_fallback_respects_source_url_filter(self):
+        async_to_sync(self.store.ensure_table)()
+        allowed_url = "https://x/allowed.pdf"
+        other_url = "https://x/other.pdf"
+        self._seed(
+            [
+                _doc(
+                    "Capital adequacy requirements for commercial banks.",
+                    "nbe",
+                    allowed_url,
+                    "file",
+                ),
+                _doc(
+                    "Capital adequacy requirements capital adequacy "
+                    "requirements capital adequacy requirements.",
+                    "nbe",
+                    other_url,
+                    "file",
+                ),
+            ]
+        )
+
+        results = async_to_sync(self._failing_store().asimilarity_search)(
+            "capital adequacy requirements",
+            k=5,
+            filter={"source_url": {"$in": [allowed_url]}},
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].metadata["source_url"], allowed_url)
+
+    def test_keyword_fallback_returns_empty_for_stop_words_or_no_match(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc(
+                    "what is the capital adequacy ratio",
+                    "nbe",
+                    "https://x/capital.pdf",
+                    "file",
+                ),
+                _doc(
+                    "foreign exchange licensing rules",
+                    "nbe",
+                    "https://x/fx.pdf",
+                    "file",
+                ),
+            ]
+        )
+        store = self._failing_store()
+
+        self.assertEqual(
+            async_to_sync(store.asimilarity_search)("what is the", k=5), []
+        )
+        self.assertEqual(
+            async_to_sync(store.asimilarity_search)("unmatched vocabulary", k=5), []
+        )
+
+    def test_keyword_fallback_lets_sql_errors_raise(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc(
+                    "capital adequacy requirements",
+                    "nbe",
+                    "https://x/capital.pdf",
+                    "file",
+                )
+            ]
+        )
+        self._exec(f"DROP TABLE {self._quoted_table()}")
+
+        with self.assertRaises(psycopg.errors.UndefinedTable):
+            async_to_sync(self._failing_store().asimilarity_search)(
+                "capital adequacy requirements", k=5
+            )
+
+    def test_keyword_fallback_logs_exception_type_without_question(self):
+        async_to_sync(self.store.ensure_table)()
+        query = "capital adequacy requirements"
+        self._seed([_doc(query, "nbe", "https://x/capital.pdf", "file")])
+
+        with self.assertLogs("core.pgvector_store", level="WARNING") as logs:
+            async_to_sync(self._failing_store().asimilarity_search)(query, k=5)
+
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("RuntimeError", logs.output[0])
+        self.assertNotIn(query, logs.output[0])
 
 
 class VectorProviderTests(SimpleTestCase):
