@@ -5,10 +5,29 @@ Replaces langchain_google_genai.GoogleGenerativeAIEmbeddings.
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Sequence
 
+EMBEDDING_DIMENSIONS = 1536
+
 _embeddings = None
+
+
+def _normalise_vectors(vectors: Sequence[Sequence[float]]) -> list[list[float]]:
+    """Validate dimensions and L2-normalise vectors for cosine retrieval."""
+    normalised: list[list[float]] = []
+    for values in vectors:
+        if len(values) != EMBEDDING_DIMENSIONS:
+            raise RuntimeError(
+                f"Embeddings provider returned {len(values)} dimensions; "
+                f"expected {EMBEDDING_DIMENSIONS}"
+            )
+        norm = math.hypot(*values)
+        if norm == 0:
+            raise RuntimeError("Embeddings provider returned a zero vector")
+        normalised.append([float(value) / norm for value in values])
+    return normalised
 
 
 class GoogleGenAIEmbeddings:
@@ -27,7 +46,10 @@ class GoogleGenAIEmbeddings:
             return []
         from google.genai import types
 
-        config = types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
+        config = types.EmbedContentConfig(
+            task_type="RETRIEVAL_DOCUMENT",
+            output_dimensionality=EMBEDDING_DIMENSIONS,
+        )
         response = self._client.models.embed_content(
             model=self.model,
             contents=list(texts),
@@ -40,7 +62,7 @@ class GoogleGenAIEmbeddings:
                     f"Embeddings provider returned {len(embeddings)} vectors "
                     f"for {len(texts)} texts"
                 )
-            return embeddings
+            return _normalise_vectors(embeddings)
         raise RuntimeError("Embeddings provider returned empty or malformed response")
 
     def embed_query(self, text: str) -> list[float]:
@@ -49,14 +71,17 @@ class GoogleGenAIEmbeddings:
             return []
         from google.genai import types
 
-        config = types.EmbedContentConfig(task_type="RETRIEVAL_QUERY")
+        config = types.EmbedContentConfig(
+            task_type="RETRIEVAL_QUERY",
+            output_dimensionality=EMBEDDING_DIMENSIONS,
+        )
         response = self._client.models.embed_content(
             model=self.model,
             contents=text,
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            return response.embeddings[0].values
+            return _normalise_vectors([response.embeddings[0].values])[0]
         raise RuntimeError("Embeddings provider failed to embed query")
 
     async def aembed_documents(self, texts: Sequence[str]) -> list[list[float]]:
@@ -65,7 +90,10 @@ class GoogleGenAIEmbeddings:
             return []
         from google.genai import types
 
-        config = types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT")
+        config = types.EmbedContentConfig(
+            task_type="RETRIEVAL_DOCUMENT",
+            output_dimensionality=EMBEDDING_DIMENSIONS,
+        )
         response = await self._client.aio.models.embed_content(
             model=self.model,
             contents=list(texts),
@@ -78,7 +106,7 @@ class GoogleGenAIEmbeddings:
                     f"Embeddings provider returned {len(embeddings)} vectors "
                     f"for {len(texts)} texts"
                 )
-            return embeddings
+            return _normalise_vectors(embeddings)
         raise RuntimeError("Embeddings provider returned empty or malformed response")
 
     async def aembed_query(self, text: str) -> list[float]:
@@ -87,14 +115,17 @@ class GoogleGenAIEmbeddings:
             return []
         from google.genai import types
 
-        config = types.EmbedContentConfig(task_type="RETRIEVAL_QUERY")
+        config = types.EmbedContentConfig(
+            task_type="RETRIEVAL_QUERY",
+            output_dimensionality=EMBEDDING_DIMENSIONS,
+        )
         response = await self._client.aio.models.embed_content(
             model=self.model,
             contents=text,
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            return response.embeddings[0].values
+            return _normalise_vectors([response.embeddings[0].values])[0]
         raise RuntimeError("Embeddings provider failed to embed query")
 
 

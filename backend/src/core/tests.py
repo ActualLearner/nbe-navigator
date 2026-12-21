@@ -366,11 +366,13 @@ class PgVectorStoreSchemaTests(TestCase):
         from unittest.mock import AsyncMock, MagicMock
 
         from core.document import Chunk
+        from core.embeddings import EMBEDDING_DIMENSIONS
         from core.pgvector_store import PgVectorStore
 
+        unit = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
         mock_embedding = MagicMock()
-        mock_embedding.aembed_documents = AsyncMock(return_value=[[0.1] * 3072])
-        mock_embedding.aembed_query = AsyncMock(return_value=[0.1] * 3072)
+        mock_embedding.aembed_documents = AsyncMock(return_value=[unit])
+        mock_embedding.aembed_query = AsyncMock(return_value=unit)
 
         store = PgVectorStore(
             connection_url="postgresql://localhost/fake",
@@ -381,19 +383,33 @@ class PgVectorStoreSchemaTests(TestCase):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
         mock_cur.execute = AsyncMock()
-        mock_cur.fetchall = AsyncMock(
-            return_value=[("chunk text", '{"source_url": "https://x/a.pdf"}')]
-        )
+        mock_cur.executemany = AsyncMock()
+        mock_cur.fetchone = AsyncMock(side_effect=[(None,), ("halfvec(1536)",), (1,)])
+        mock_cur.fetchall = AsyncMock(return_value=[])
+        mock_tx = MagicMock()
+        mock_tx.__aenter__ = AsyncMock(return_value=None)
+        mock_tx.__aexit__ = AsyncMock(return_value=False)
+        mock_conn.transaction = MagicMock(return_value=mock_tx)
         mock_conn.cursor.return_value.__aenter__.return_value = mock_cur
         store._get_conn = AsyncMock(return_value=mock_conn)
 
-        # 1. Test ensure_table creates uuid primary key and NOT NULL embedding
+        # 1. Test ensure_table creates uuid primary key, halfvec and FTS indexes
         async_to_sync(store.ensure_table)()
-        ddl_sql = mock_cur.execute.call_args[0][0]
-        self.assertIn(
-            "langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid()", ddl_sql
+        executed = [call.args[0] for call in mock_cur.execute.await_args_list]
+        self.assertTrue(
+            any(
+                "langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid()" in sql
+                for sql in executed
+            )
         )
-        self.assertIn("embedding vector(3072) NOT NULL", ddl_sql)
+        self.assertTrue(
+            any("embedding halfvec(1536) NOT NULL" in sql for sql in executed)
+        )
+        self.assertTrue(any("USING hnsw (embedding" in sql for sql in executed))
+        self.assertTrue(any("USING gin (content_tsv)" in sql for sql in executed))
+        self.assertTrue(
+            any("langchain_metadata ->> 'source_url'" in sql for sql in executed)
+        )
 
         # 2. Test ensure_table does not swallow exceptions
         mock_cur.execute.side_effect = RuntimeError("DDL connection failed")
@@ -401,29 +417,37 @@ class PgVectorStoreSchemaTests(TestCase):
             async_to_sync(store.ensure_table)()
         mock_cur.execute.side_effect = None
 
-        # 3. Test aadd_documents uses uuid ID and %s::uuid
+        # 3. Test aadd_documents uses uuid ID, %s::uuid and executemany
         chunk = Chunk(page_content="sample", metadata={"source_url": "https://x/a.pdf"})
         async_to_sync(store.aadd_documents)([chunk])
-        insert_sql = mock_cur.execute.call_args[0][0]
+        insert_sql = mock_cur.executemany.await_args.args[0]
+        rows = mock_cur.executemany.await_args.args[1]
         self.assertIn("langchain_id", insert_sql)
         self.assertIn("%s::uuid", insert_sql)
+        self.assertIn("%s::halfvec", insert_sql)
         self.assertIn("content", insert_sql)
         self.assertIn("langchain_metadata", insert_sql)
         self.assertNotIn("text text", insert_sql)
+        self.assertEqual(len(rows), 1)
 
         # 4. Test adelete_by_source_url uses langchain_metadata->>'source_url'
         async_to_sync(store.adelete_by_source_url)("https://x/a.pdf")
-        delete_sql = mock_cur.execute.call_args[0][0]
+        delete_sql = mock_cur.execute.await_args.args[0]
         self.assertIn("langchain_metadata->>'source_url'", delete_sql)
 
         # 5. Test asimilarity_search selects content, langchain_metadata
+        mock_cur.fetchall = AsyncMock(
+            return_value=[("chunk text", '{"source_url": "https://x/a.pdf"}')]
+        )
         results = async_to_sync(store.asimilarity_search)(
             "sample",
             filter={"source": "nbe", "source_url": ["https://x/a.pdf"]},
         )
-        search_sql = mock_cur.execute.call_args[0][0]
+        search_sql = mock_cur.execute.await_args.args[0]
         self.assertIn("SELECT content, langchain_metadata", search_sql)
         self.assertIn("langchain_metadata->>'source'", search_sql)
+        self.assertIn("MATERIALIZED", search_sql)
+        self.assertIn("embedding <=> %s::halfvec", search_sql)
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].page_content, "chunk text")
 
@@ -502,6 +526,8 @@ class GoogleGenAIEmbeddingsTests(TestCase):
     RETRIEVAL_QUERY for search.
     """
 
+    UNIT_VECTOR = [1.0] + [0.0] * 1535
+
     def test_embed_documents_uses_retrieval_document_task_type(self):
         from unittest.mock import MagicMock
 
@@ -509,11 +535,11 @@ class GoogleGenAIEmbeddingsTests(TestCase):
 
         service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
         mock_response = MagicMock()
-        mock_response.embeddings = [MagicMock(values=[0.1, 0.2])]
+        mock_response.embeddings = [MagicMock(values=self.UNIT_VECTOR)]
         service._client.models.embed_content = MagicMock(return_value=mock_response)
 
         vectors = service.embed_documents(["document chunk text"])
-        self.assertEqual(vectors, [[0.1, 0.2]])
+        self.assertEqual(vectors, [self.UNIT_VECTOR])
 
         call_kwargs = service._client.models.embed_content.call_args[1]
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
@@ -526,11 +552,11 @@ class GoogleGenAIEmbeddingsTests(TestCase):
 
         service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
         mock_response = MagicMock()
-        mock_response.embeddings = [MagicMock(values=[0.1, 0.2])]
+        mock_response.embeddings = [MagicMock(values=self.UNIT_VECTOR)]
         service._client.aio.models.embed_content = AsyncMock(return_value=mock_response)
 
         vectors = async_to_sync(service.aembed_documents)(["async doc"])
-        self.assertEqual(vectors, [[0.1, 0.2]])
+        self.assertEqual(vectors, [self.UNIT_VECTOR])
 
         call_kwargs = service._client.aio.models.embed_content.call_args[1]
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_DOCUMENT")
@@ -542,11 +568,11 @@ class GoogleGenAIEmbeddingsTests(TestCase):
 
         service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
         mock_response = MagicMock()
-        mock_response.embeddings = [MagicMock(values=[0.3, 0.4])]
+        mock_response.embeddings = [MagicMock(values=self.UNIT_VECTOR)]
         service._client.models.embed_content = MagicMock(return_value=mock_response)
 
         vector = service.embed_query("search query")
-        self.assertEqual(vector, [0.3, 0.4])
+        self.assertEqual(vector, self.UNIT_VECTOR)
 
         call_kwargs = service._client.models.embed_content.call_args[1]
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")
@@ -559,11 +585,11 @@ class GoogleGenAIEmbeddingsTests(TestCase):
 
         service = GoogleGenAIEmbeddings(model="text-embedding-004", api_key="test-key")
         mock_response = MagicMock()
-        mock_response.embeddings = [MagicMock(values=[0.5, 0.6])]
+        mock_response.embeddings = [MagicMock(values=self.UNIT_VECTOR)]
         service._client.aio.models.embed_content = AsyncMock(return_value=mock_response)
 
         vector = async_to_sync(service.aembed_query)("async query")
-        self.assertEqual(vector, [0.5, 0.6])
+        self.assertEqual(vector, self.UNIT_VECTOR)
 
         call_kwargs = service._client.aio.models.embed_content.call_args[1]
         self.assertEqual(call_kwargs["config"].task_type, "RETRIEVAL_QUERY")

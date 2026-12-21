@@ -1,0 +1,686 @@
+"""Real-database tests for the halfvec + HNSW + keyword vector store."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import quote
+from uuid import uuid4
+
+import psycopg
+from asgiref.sync import async_to_sync
+from django.db import connection
+from django.test import SimpleTestCase, TestCase
+
+from core.document import Chunk
+from core.embeddings import EMBEDDING_DIMENSIONS
+from core.pgvector_store import PgVectorStore, exact_terms
+from core.vector_store import ProductionVectorAdapter, VectorProvider
+
+
+def _test_database_url() -> str:
+    config = connection.settings_dict
+    user = quote(config.get("USER") or "", safe="")
+    password = quote(config.get("PASSWORD") or "", safe="")
+    host = config.get("HOST") or "localhost"
+    port = config.get("PORT") or "5432"
+    name = quote(config.get("NAME") or "", safe="")
+    return f"postgresql://{user}:{password}@{host}:{port}/{name}"
+
+
+def _quoted(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def _vector_literal(values: list[float]) -> str:
+    return "[" + ",".join(str(value) for value in values) + "]"
+
+
+def _hash_embedding(text: str) -> list[float]:
+    vector = [0.0] * EMBEDDING_DIMENSIONS
+    for word in text.lower().split():
+        digest = hashlib.sha256(word.encode("utf-8")).digest()
+        for offset in range(0, 16, 4):
+            index = (
+                int.from_bytes(digest[offset : offset + 4], "big")
+                % EMBEDDING_DIMENSIONS
+            )
+            vector[index] += 1.0 if digest[16 + offset // 4] & 1 else -1.0
+    norm = math.sqrt(sum(value * value for value in vector))
+    if norm == 0:
+        vector[0] = 1.0
+        norm = 1.0
+    return [value / norm for value in vector]
+
+
+class HashEmbeddingService:
+    """Deterministic unit-length embeddings hashed from lowercase words."""
+
+    def embed(self, text: str) -> list[float]:
+        return _hash_embedding(text)
+
+    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [_hash_embedding(text) for text in texts]
+
+    async def aembed_query(self, text: str) -> list[float]:
+        return _hash_embedding(text)
+
+
+class MixedLengthEmbeddingService:
+    """Returns one valid vector followed by an invalid one."""
+
+    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
+        valid = [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
+        invalid = [0.1] * (EMBEDDING_DIMENSIONS - 1)
+        return [valid if index == 0 else invalid for index in range(len(texts))]
+
+    async def aembed_query(self, text: str) -> list[float]:
+        return [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1)
+
+
+def _doc(text: str, source: str, source_url: str, doc_kind: str) -> Chunk:
+    return Chunk(
+        page_content=text,
+        metadata={
+            "source": source,
+            "source_url": source_url,
+            "doc_kind": doc_kind,
+        },
+    )
+
+
+class ExactTermTests(SimpleTestCase):
+    def test_exact_terms_examples(self):
+        cases = [
+            ("SBB/89/2024", ["SBB/89/2024"]),
+            ("FXD/01/2024.", ["FXD/01/2024"]),
+            ("1159/2019", ["1159/2019"]),
+            ("MFI-12", ["MFI-12"]),
+            ("2024", []),
+            ("10%", []),
+            ("5", []),
+            ("capital", []),
+        ]
+        for query, expected in cases:
+            with self.subTest(query=query):
+                self.assertEqual(exact_terms(query), expected)
+
+    def test_exact_terms_dedupes_case_insensitively_and_caps_at_five(self):
+        query = (
+            "sbb/89/2024 SBB/89/2024 'MFI-12' (1159/2019), "
+            "FXD/01/2024, ABC/1/2020, XYZ/2/2021"
+        )
+        self.assertEqual(
+            exact_terms(query),
+            ["sbb/89/2024", "MFI-12", "1159/2019", "FXD/01/2024", "ABC/1/2020"],
+        )
+
+    def test_exact_terms_in_question(self):
+        self.assertEqual(
+            exact_terms("What does Directive SBB/89/2024 require?"),
+            ["SBB/89/2024"],
+        )
+
+
+class PgVectorStoreTestCase(TestCase):
+    def setUp(self):
+        self.url = _test_database_url()
+        self.table = f"test_chunks_{uuid4().hex[:8]}"
+        self.embedding = HashEmbeddingService()
+        self.store = PgVectorStore(
+            connection_url=self.url,
+            table_name=self.table,
+            embedding_service=self.embedding,
+        )
+        self.conn = psycopg.connect(self.url, autocommit=True)
+        with self.conn.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+
+    def tearDown(self):
+        with self.conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {_quoted(self.table)}")
+        self.conn.close()
+
+    def _exec(self, sql: str, params: tuple | None = None) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(sql, params)
+
+    def _query(self, sql: str, params: tuple | None = None) -> list[tuple]:
+        with self.conn.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.fetchall()
+
+    def _query_one(self, sql: str, params: tuple | None = None):
+        rows = self._query(sql, params)
+        return rows[0] if rows else None
+
+    def _quoted_table(self) -> str:
+        return _quoted(self.table)
+
+    def _indexes(self) -> list[tuple[str, str]]:
+        return self._query(
+            """
+            SELECT indexname, indexdef
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND tablename = %s
+            ORDER BY indexname
+            """,
+            (self.table,),
+        )
+
+    def _assert_expected_indexes(self):
+        indexes = self._indexes()
+        definitions = [definition.lower() for _, definition in indexes]
+        self.assertEqual(
+            sum("using hnsw (embedding" in definition for definition in definitions), 1
+        )
+        self.assertEqual(
+            sum("using gin (content_tsv)" in definition for definition in definitions),
+            1,
+        )
+        self.assertEqual(
+            sum(
+                "langchain_metadata ->> 'source_url'" in definition
+                for definition in definitions
+            ),
+            1,
+        )
+        return indexes
+
+    def _seed(self, docs: list[Chunk]) -> list[str]:
+        return async_to_sync(self.store.aadd_documents)(docs)
+
+
+class PgVectorStoreSchemaTests(PgVectorStoreTestCase):
+    def test_ensure_table_creates_schema_and_indexes_idempotently(self):
+        async_to_sync(self.store.ensure_table)()
+
+        embedding_type, not_null = self._query_one(
+            """
+            SELECT format_type(atttypid, atttypmod), attnotnull
+            FROM pg_attribute
+            WHERE attrelid = to_regclass(%s)
+              AND attname = 'embedding'
+              AND attnum > 0
+              AND NOT attisdropped
+            """,
+            (self._quoted_table(),),
+        )
+        self.assertEqual(embedding_type, "halfvec(1536)")
+        self.assertTrue(not_null)
+        self.assertEqual(
+            self._query(
+                """
+                SELECT attname
+                FROM pg_attribute
+                WHERE attrelid = to_regclass(%s)
+                  AND attname = 'content_tsv'
+                  AND attnum > 0
+                  AND NOT attisdropped
+                """,
+                (self._quoted_table(),),
+            ),
+            [("content_tsv",)],
+        )
+        indexes = self._assert_expected_indexes()
+
+        async_to_sync(self.store.ensure_table)()
+        self.assertEqual(self._indexes(), indexes)
+
+    def test_ensure_table_upgrades_v1_vector_3072_in_place(self):
+        self._exec(
+            f"""
+            CREATE TABLE {self._quoted_table()} (
+                langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                content text NOT NULL,
+                langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                embedding vector(3072) NOT NULL
+            )
+            """
+        )
+        rows = []
+        for index, content in enumerate(["capital adequacy", "foreign exchange"]):
+            vector = [0.0] * 3072
+            vector[index] = 3.0
+            vector[index + 1] = 4.0
+            vector[2000 + index] = 100.0
+            rows.append(
+                (
+                    content,
+                    json.dumps({"source_url": f"https://x/{index}.pdf"}),
+                    _vector_literal(vector),
+                )
+            )
+        with self.conn.cursor() as cur:
+            cur.executemany(
+                f"""
+                INSERT INTO {self._quoted_table()}
+                    (content, langchain_metadata, embedding)
+                VALUES (%s, %s, %s::vector)
+                """,
+                rows,
+            )
+        rows_before = self._query(
+            f"SELECT langchain_id, content, langchain_metadata "
+            f"FROM {self._quoted_table()} ORDER BY langchain_id"
+        )
+
+        async_to_sync(self.store.ensure_table)()
+
+        self.assertEqual(
+            self._query(
+                f"SELECT langchain_id, content, langchain_metadata "
+                f"FROM {self._quoted_table()} ORDER BY langchain_id"
+            ),
+            rows_before,
+        )
+        self.assertEqual(
+            self._query_one(
+                """
+                SELECT format_type(atttypid, atttypmod)
+                FROM pg_attribute
+                WHERE attrelid = to_regclass(%s)
+                  AND attname = 'embedding'
+                  AND attnum > 0
+                  AND NOT attisdropped
+                """,
+                (self._quoted_table(),),
+            ),
+            ("halfvec(1536)",),
+        )
+        for (norm,) in self._query(
+            f"SELECT vector_norm(embedding::vector) FROM {self._quoted_table()}"
+        ):
+            self.assertAlmostEqual(norm, 1.0, delta=2e-3)
+
+        stored = json.loads(
+            self._query_one(
+                f"SELECT embedding::text FROM {self._quoted_table()} "
+                "WHERE content = 'capital adequacy'"
+            )[0]
+        )
+        self.assertEqual(len(stored), EMBEDDING_DIMENSIONS)
+        self.assertAlmostEqual(stored[0], 0.6, delta=2e-3)
+        self.assertAlmostEqual(stored[1], 0.8, delta=2e-3)
+        self.assertTrue(
+            self._query_one(
+                f"SELECT content_tsv @@ to_tsquery('english', 'capital') "
+                f"FROM {self._quoted_table()} WHERE content = 'capital adequacy'"
+            )[0]
+        )
+        self._assert_expected_indexes()
+
+    def test_ensure_table_completes_newdb_shape_without_duplicating_indexes(self):
+        self._exec(
+            f"""
+            CREATE TABLE {self._quoted_table()} (
+                langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                content text NOT NULL,
+                langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                embedding halfvec(1536) NOT NULL
+            )
+            """
+        )
+        self._exec(
+            'CREATE INDEX "corpus_chunks_embedding_hnsw" '
+            f"ON {self._quoted_table()} USING hnsw (embedding halfvec_cosine_ops) "
+            "WITH (m = 16, ef_construction = 64)"
+        )
+        self._exec(
+            'CREATE INDEX "corpus_chunks_source_url" '
+            f"ON {self._quoted_table()} "
+            "USING btree ((langchain_metadata ->> 'source_url'))"
+        )
+
+        async_to_sync(self.store.ensure_table)()
+
+        self.assertEqual(
+            self._query(
+                """
+                SELECT attname
+                FROM pg_attribute
+                WHERE attrelid = to_regclass(%s)
+                  AND attname = 'content_tsv'
+                  AND attnum > 0
+                  AND NOT attisdropped
+                """,
+                (self._quoted_table(),),
+            ),
+            [("content_tsv",)],
+        )
+        self._assert_expected_indexes()
+        names = {name for name, _ in self._indexes()}
+        self.assertIn("corpus_chunks_embedding_hnsw", names)
+        self.assertIn("corpus_chunks_source_url", names)
+
+    def test_ensure_table_reuses_differently_named_equivalent_indexes(self):
+        self._exec(
+            f"""
+            CREATE TABLE {self._quoted_table()} (
+                langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                content text NOT NULL,
+                langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                embedding halfvec(1536) NOT NULL,
+                content_tsv tsvector GENERATED ALWAYS AS
+                    (to_tsvector('english', content)) STORED
+            )
+            """
+        )
+        custom_hnsw = f"custom_{self.table}_hnsw"
+        custom_gin = f"custom_{self.table}_gin"
+        custom_url = f"custom_{self.table}_url"
+        self._exec(
+            f"CREATE INDEX {_quoted(custom_hnsw)} ON {self._quoted_table()} "
+            "USING hnsw (embedding halfvec_cosine_ops)"
+        )
+        self._exec(
+            f"CREATE INDEX {_quoted(custom_gin)} ON {self._quoted_table()} "
+            "USING gin (content_tsv)"
+        )
+        self._exec(
+            f"CREATE INDEX {_quoted(custom_url)} ON {self._quoted_table()} "
+            "USING btree ((langchain_metadata ->> 'source_url'))"
+        )
+
+        async_to_sync(self.store.ensure_table)()
+
+        self._assert_expected_indexes()
+        names = {name for name, _ in self._indexes()}
+        self.assertTrue({custom_hnsw, custom_gin, custom_url} <= names)
+
+    def test_ensure_table_rejects_incompatible_halfvec_dimensions(self):
+        self._exec(
+            f"""
+            CREATE TABLE {self._quoted_table()} (
+                langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                content text NOT NULL,
+                langchain_metadata jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                embedding halfvec(768) NOT NULL
+            )
+            """
+        )
+        self._exec(
+            f"INSERT INTO {self._quoted_table()} (content, embedding) "
+            "VALUES (%s, %s::halfvec)",
+            ("keep me", _vector_literal([1.0] + [0.0] * 767)),
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "re-embedded"):
+            async_to_sync(self.store.ensure_table)()
+
+        self.assertEqual(
+            self._query(f"SELECT content FROM {self._quoted_table()}"),
+            [("keep me",)],
+        )
+        self.assertEqual(
+            self._query_one(
+                """
+                SELECT format_type(atttypid, atttypmod)
+                FROM pg_attribute
+                WHERE attrelid = to_regclass(%s)
+                  AND attname = 'embedding'
+                  AND attnum > 0
+                  AND NOT attisdropped
+                """,
+                (self._quoted_table(),),
+            ),
+            ("halfvec(768)",),
+        )
+
+
+class PgVectorStoreSearchTests(PgVectorStoreTestCase):
+    def test_vector_search_returns_nearest_k_and_honours_filters(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc(
+                    "capital adequacy requirements for commercial banks",
+                    "nbe",
+                    "https://x/a.pdf",
+                    "file",
+                ),
+                _doc(
+                    "capital adequacy requirements for microfinance",
+                    "nbe",
+                    "https://x/b.pdf",
+                    "html_page",
+                ),
+                _doc(
+                    "foreign exchange licensing rules",
+                    "esx",
+                    "https://y/c.pdf",
+                    "file",
+                ),
+            ]
+        )
+        query = "capital adequacy requirements for commercial banks"
+
+        nearest = async_to_sync(self.store.asimilarity_search)(query, k=1)
+        self.assertEqual(len(nearest), 1)
+        self.assertEqual(nearest[0].metadata["source_url"], "https://x/a.pdf")
+        self.assertEqual(
+            len(async_to_sync(self.store.asimilarity_search)(query, k=2)), 2
+        )
+
+        filters = [
+            ({"source_url": {"$in": ["https://x/b.pdf"]}}, ["https://x/b.pdf"]),
+            ({"source_url": "https://y/c.pdf"}, ["https://y/c.pdf"]),
+            ({"source": {"$eq": "esx"}}, ["https://y/c.pdf"]),
+            ({"doc_kind": {"$eq": "html_page"}}, ["https://x/b.pdf"]),
+            (
+                {
+                    "source_url": {"$in": ["https://x/a.pdf", "https://x/b.pdf"]},
+                    "source": {"$eq": "nbe"},
+                    "doc_kind": {"$eq": "file"},
+                },
+                ["https://x/a.pdf"],
+            ),
+        ]
+        for filter_dict, expected_urls in filters:
+            with self.subTest(filter=filter_dict):
+                results = async_to_sync(self.store.asimilarity_search)(
+                    query, k=5, filter=filter_dict
+                )
+                self.assertEqual(
+                    [chunk.metadata["source_url"] for chunk in results],
+                    expected_urls,
+                )
+
+    def test_hybrid_recovers_identifier_chunk_farthest_by_vector(self):
+        async_to_sync(self.store.ensure_table)()
+        distractors = [
+            _doc(
+                " ".join(
+                    ["what", "does", "directive", "require"]
+                    + [f"filler{index}_{item}" for item in range(index)]
+                ),
+                "nbe",
+                f"https://x/{index}.pdf",
+                "file",
+            )
+            for index in range(29)
+        ]
+        special = _doc(
+            "Directive SBB/89/2024 "
+            + " ".join(f"unrelated{index}" for index in range(20)),
+            "nbe",
+            "https://x/special.pdf",
+            "file",
+        )
+        self._seed([*distractors, special])
+
+        query = "What does SBB/89/2024 require?"
+        self.assertEqual(exact_terms(query), ["SBB/89/2024"])
+        query_vector = self.embedding.embed(query)
+        farthest = self._query_one(
+            f"SELECT content FROM {self._quoted_table()} "
+            "ORDER BY embedding <=> %s::halfvec DESC LIMIT 1",
+            (_vector_literal(query_vector),),
+        )
+        self.assertIn("SBB/89/2024", farthest[0])
+
+        results = async_to_sync(self.store.asimilarity_search)(query, k=5)
+        self.assertEqual(len(results), 5)
+        self.assertIn("SBB/89/2024", results[0].page_content)
+        self.assertEqual(
+            async_to_sync(self.store.asimilarity_search)(
+                query, k=5, filter={"source": {"$eq": "esx"}}
+            ),
+            [],
+        )
+        filtered = async_to_sync(self.store.asimilarity_search)(
+            query,
+            k=5,
+            filter={
+                "source": {"$eq": "nbe"},
+                "source_url": {"$in": ["https://x/special.pdf"]},
+            },
+        )
+        self.assertEqual(len(filtered), 1)
+        self.assertIn("SBB/89/2024", filtered[0].page_content)
+
+        plain_query = "what does a directive require"
+        self.assertEqual(exact_terms(plain_query), [])
+        expected = self._expected_vector_order(plain_query, k=5)
+        actual = async_to_sync(self.store.asimilarity_search)(plain_query, k=5)
+        self.assertEqual([chunk.page_content for chunk in actual], expected)
+
+    def _expected_vector_order(self, query: str, k: int) -> list[str]:
+        query_vector = json.loads(
+            self._query_one(
+                "SELECT (%s::halfvec)::text;",
+                (_vector_literal(self.embedding.embed(query)),),
+            )[0]
+        )
+        query_norm = math.sqrt(sum(value * value for value in query_vector))
+        scored = []
+        for content, embedding_text in self._query(
+            f"SELECT content, embedding::text FROM {self._quoted_table()}"
+        ):
+            vector = json.loads(embedding_text)
+            vector_norm = math.sqrt(sum(value * value for value in vector))
+            similarity = sum(
+                left * right for left, right in zip(query_vector, vector, strict=True)
+            ) / (query_norm * vector_norm)
+            scored.append((similarity, content))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [content for _, content in scored[:k]]
+
+    def test_selective_filter_returns_all_matching_chunks(self):
+        async_to_sync(self.store.ensure_table)()
+        target_url = "https://x/target.pdf"
+        docs = [
+            _doc(
+                f"shared topic number {index} common filler",
+                "nbe",
+                f"https://x/doc-{index % 99}.pdf",
+                "file",
+            )
+            for index in range(298)
+        ]
+        docs.extend(
+            [
+                _doc("zebra quarterly liquidity", "nbe", target_url, "file"),
+                _doc("cobalt horizontal reserve", "nbe", target_url, "file"),
+            ]
+        )
+        self.assertEqual(len(docs), 300)
+        self._seed(docs)
+
+        results = async_to_sync(self.store.asimilarity_search)(
+            "shared topic number common filler",
+            k=5,
+            filter={"source_url": {"$in": [target_url]}},
+        )
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(
+            {chunk.metadata["source_url"] for chunk in results}, {target_url}
+        )
+        self.assertEqual(
+            {chunk.page_content for chunk in results},
+            {"zebra quarterly liquidity", "cobalt horizontal reserve"},
+        )
+
+    def test_delete_by_source_url_removes_only_that_document(self):
+        async_to_sync(self.store.ensure_table)()
+        self._seed(
+            [
+                _doc("keep this document", "nbe", "https://x/keep.pdf", "file"),
+                _doc("drop this document", "nbe", "https://x/drop.pdf", "file"),
+            ]
+        )
+
+        async_to_sync(self.store.adelete_by_source_url)("https://x/drop.pdf")
+
+        self.assertEqual(
+            self._query(
+                f"SELECT langchain_metadata->>'source_url' FROM {self._quoted_table()}"
+            ),
+            [("https://x/keep.pdf",)],
+        )
+
+    def test_add_documents_rejects_wrong_length_before_writing(self):
+        async_to_sync(self.store.ensure_table)()
+        store = PgVectorStore(
+            connection_url=self.url,
+            table_name=self.table,
+            embedding_service=MixedLengthEmbeddingService(),
+        )
+        docs = [
+            _doc("first valid", "nbe", "https://x/a.pdf", "file"),
+            _doc("second invalid", "nbe", "https://x/b.pdf", "file"),
+        ]
+
+        with self.assertRaisesRegex(RuntimeError, "dimensions"):
+            async_to_sync(store.aadd_documents)(docs)
+
+        self.assertEqual(
+            self._query(f"SELECT count(*) FROM {self._quoted_table()}"),
+            [(0,)],
+        )
+
+
+class VectorProviderTests(SimpleTestCase):
+    def _patched_provider(self, fake_store):
+        return (
+            patch("core.vector_store.PgVectorStore", return_value=fake_store),
+            patch("core.vector_store.get_embeddings", return_value="embeddings"),
+            patch(
+                "core.vector_store._async_database_url",
+                return_value="postgresql://db/test",
+            ),
+        )
+
+    def test_adapter_does_not_run_ddl(self):
+        fake_store = MagicMock()
+        fake_store.ensure_table = AsyncMock()
+        store_patch, embeddings_patch, url_patch = self._patched_provider(fake_store)
+        with store_patch as store_cls, embeddings_patch, url_patch:
+            provider = VectorProvider(kind="production")
+            adapter = async_to_sync(provider.adapter)()
+
+        store_cls.create.assert_not_called()
+        fake_store.ensure_table.assert_not_called()
+        store_cls.assert_called_once_with(
+            connection_url="postgresql://db/test",
+            table_name="corpus_chunks",
+            embedding_service="embeddings",
+            vector_size=EMBEDDING_DIMENSIONS,
+        )
+        self.assertIsInstance(adapter, ProductionVectorAdapter)
+        self.assertIs(adapter._store, fake_store)
+
+    def test_ensure_table_runs_ddl_on_the_store(self):
+        fake_store = MagicMock()
+        fake_store.ensure_table = AsyncMock()
+        store_patch, embeddings_patch, url_patch = self._patched_provider(fake_store)
+        with store_patch as store_cls, embeddings_patch, url_patch:
+            provider = VectorProvider(kind="production")
+            async_to_sync(provider.ensure_table)()
+
+        store_cls.create.assert_not_called()
+        fake_store.ensure_table.assert_awaited_once_with()
