@@ -6,6 +6,8 @@ import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
+from config import sentry
+
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,18 +21,10 @@ if not SECRET_KEY:
 
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-# D43 observability: error tracking is active only when SENTRY_DSN is set.
-# Init stays at the top so startup and import errors are captured too.
-SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
-if SENTRY_DSN:
-    import sentry_sdk
-
-    sentry_sdk.init(
-        dsn=SENTRY_DSN,
-        environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
-        traces_sample_rate=0.1,
-        send_default_pii=False,
-    )
+# D43 observability: error reports go to Sentry only when SENTRY_DSN is set
+# (config/sentry.py). Init stays at the top so startup and import errors are
+# captured too.
+sentry.init()
 
 
 def _env_list(name: str, default: str) -> list[str]:

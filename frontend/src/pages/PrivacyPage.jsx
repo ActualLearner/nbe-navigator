@@ -3,7 +3,7 @@ import AppTopbar from '../components/AppTopbar'
 import Footer from '../components/Footer'
 import Seo from '../components/Seo'
 
-const UPDATED = 'September 2026'
+const UPDATED = 'December 2026'
 
 /*
   Shared shell + prose primitives for the legal pages. Same app-shell scroll
@@ -57,10 +57,11 @@ function PrivacyPage() {
         </Section>
         <Section title="Data we process">
           <ul className="list-disc space-y-2 pl-5">
-            <li><b className="text-foreground">Account data</b> — your email address and (if you set one) display name, processed by our authentication provider Supabase to create and secure your account.</li>
+            <li><b className="text-foreground">Account data</b> — your email address and, if you set them, a display name and a password (stored only as a one-way hash). We use them to create and secure your account, and send sign-in codes through the email provider Resend.</li>
             <li><b className="text-foreground">Chat content</b> — your questions and the assistant&apos;s answers, stored so your chat history survives across sessions and devices. You can delete individual messages and sessions at any time in the app.</li>
             <li><b className="text-foreground">Saved documents &amp; alert subscriptions</b> — the documents you save and the email address used for &quot;new document&quot; alerts (sent via the email provider Resend).</li>
             <li><b className="text-foreground">Analytics events</b> — page views, questions asked, and documents opened, captured only after you accept analytics in the consent banner. Events go to PostHog, hosted in the EU. If you decline, no analytics are collected at all.</li>
+            <li><b className="text-foreground">Error reports</b> — when something fails on our server, a report goes to Sentry, hosted in the EU: what broke, where in the code, and which part of the service was being used. Reports leave out what you typed, your email address, your IP address and your cookies.</li>
           </ul>
         </Section>
         <Section title="AI processing of your questions">
@@ -84,7 +85,7 @@ function PrivacyPage() {
         </Section>
         <Section title="Storage &amp; retention">
           <p>
-            Data is stored on Supabase infrastructure. Chat history is kept until you delete it
+            Data is stored in a PostgreSQL database run by Heroku (Salesforce) in the EU. Chat history is kept until you delete it
             (message by message, or session by session). Account data is kept until you ask us to
             delete your account. Alert-subscription data is kept until you unsubscribe or ask us to
             remove it.
