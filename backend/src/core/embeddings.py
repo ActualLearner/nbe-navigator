@@ -5,6 +5,7 @@ Replaces langchain_google_genai.GoogleGenerativeAIEmbeddings.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 from collections.abc import Sequence
@@ -33,12 +34,46 @@ def _normalise_vectors(vectors: Sequence[Sequence[float]]) -> list[list[float]]:
 class GoogleGenAIEmbeddings:
     """In-house embeddings client using google-genai SDK directly."""
 
-    def __init__(self, model: str | None = None, api_key: str | None = None):
+    def __init__(
+        self,
+        model: str | None = None,
+        api_key: str | None = None,
+        http_options=None,
+    ):
         import google.genai as genai
 
         self.model = model or os.environ.get("EMBEDDINGS_MODEL", "text-embedding-004")
         self.api_key = api_key or os.environ.get("GOOGLE_API_KEY")
-        self._client = genai.Client(api_key=self.api_key)
+        self._http_options = http_options
+        self._client = genai.Client(api_key=self.api_key, http_options=http_options)
+        self._aio = None
+        self._aio_loop = None
+
+    def _aio_models(self):
+        """The async API of a client opened in the running event loop.
+
+        An async client pools connections bound to the loop that opened them.
+        The embedding pass runs each document in its own ``asyncio.run()``, so
+        one shared async client failed every other document with "Event loop
+        is closed" (#256). The web process has one loop and keeps one client.
+        """
+        loop = asyncio.get_running_loop()
+        if self._aio_loop is not loop:
+            import google.genai as genai
+
+            client = genai.Client(api_key=self.api_key, http_options=self._http_options)
+            self._aio, self._aio_loop = client.aio, loop
+        return self._aio.models
+
+    async def aclose(self) -> None:
+        """Close the async client the running loop opened, inside that loop.
+
+        Left open, it is closed when garbage collected, from whichever loop is
+        running then, and that fails on the old loop's connections.
+        """
+        if self._aio is not None and self._aio_loop is asyncio.get_running_loop():
+            aio, self._aio, self._aio_loop = self._aio, None, None
+            await aio.aclose()
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         """Embed a list of documents synchronously with RETRIEVAL_DOCUMENT task type."""
@@ -94,7 +129,7 @@ class GoogleGenAIEmbeddings:
             task_type="RETRIEVAL_DOCUMENT",
             output_dimensionality=EMBEDDING_DIMENSIONS,
         )
-        response = await self._client.aio.models.embed_content(
+        response = await self._aio_models().embed_content(
             model=self.model,
             contents=list(texts),
             config=config,
@@ -119,7 +154,7 @@ class GoogleGenAIEmbeddings:
             task_type="RETRIEVAL_QUERY",
             output_dimensionality=EMBEDDING_DIMENSIONS,
         )
-        response = await self._client.aio.models.embed_content(
+        response = await self._aio_models().embed_content(
             model=self.model,
             contents=text,
             config=config,
@@ -127,6 +162,12 @@ class GoogleGenAIEmbeddings:
         if hasattr(response, "embeddings") and response.embeddings:
             return _normalise_vectors([response.embeddings[0].values])[0]
         raise RuntimeError("Embeddings provider failed to embed query")
+
+
+async def aclose_embeddings() -> None:
+    """Close the shared service's client for the running loop, if it has one."""
+    if _embeddings is not None:
+        await _embeddings.aclose()
 
 
 def get_embeddings() -> GoogleGenAIEmbeddings:

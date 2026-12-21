@@ -319,6 +319,17 @@ def _one_at_a_time(queryset):
             yield row
 
 
+async def _embed_in_own_loop(doc, markdown_text: str) -> int:
+    """Embed one document in this asyncio.run(), then close the Gemini client
+    the loop opened: its pooled connections must not outlive the loop (#256)."""
+    from core.embeddings import aclose_embeddings
+
+    try:
+        return await embed_document(doc, markdown_text)
+    finally:
+        await aclose_embeddings()
+
+
 def _embed_pending_documents(source=None) -> tuple[int, int]:
     """Run only after acquiring the shared embedding-stage lock."""
     embed_ok = embed_err = 0
@@ -336,7 +347,7 @@ def _embed_pending_documents(source=None) -> tuple[int, int]:
     for doc in _one_at_a_time(queryset.order_by("created_at")):
         markdown_text = doc.extracted_markdown or ""
         try:
-            n = asyncio.run(embed_document(doc, markdown_text))
+            n = asyncio.run(_embed_in_own_loop(doc, markdown_text))
             logger.info("Embedded %s chunks: %s", n, doc.filename)
             Document.objects.filter(pk=doc.pk).update(embedded=True)
             embed_ok += 1
