@@ -197,6 +197,27 @@ class SummarizerFailFastTests(TestCase):
             ok, errors = etl.summarize_pending_documents()
         self.assertEqual((ok, errors, failing.await_count), (0, 1, 1))
 
+    def test_passes_never_hold_a_server_side_cursor(self):
+        # A break out of .iterator() left the cursor for the GC to close
+        # mid-query on the same connection, deadlocking psycopg.
+        create_document(
+            filename="x.pdf",
+            source_url=f"{BASE}/x.pdf",
+            extracted_markdown="Long enough directive text. " * 20,
+        )
+        with (
+            patch(
+                "django.db.models.query.QuerySet.iterator", side_effect=AssertionError
+            ),
+            patch(
+                "documents.services.summarizer.generate_summary",
+                AsyncMock(return_value="S"),
+            ),
+            patch("documents.services.etl.embed_document", AsyncMock(return_value=1)),
+        ):
+            self.assertEqual(etl.summarize_pending_documents(), (1, 0))
+            self.assertEqual(etl.embed_pending_documents(), (1, 0))
+
     def test_auth_error_detection(self):
         class SdkError(Exception):
             status_code = 401
