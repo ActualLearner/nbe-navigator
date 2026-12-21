@@ -45,16 +45,46 @@ Invariants:
 
 ## Vector Store
 
-Source: `backend/src/core/vector_store.py`
+Source: `backend/src/core/pgvector_store.py` (raw SQL; created and upgraded by
+`ensure_table`). Design: [ADR 0004](../adr/0004-vector-store-v2.md).
 
 Chunk text and embeddings are stored in a pgvector table named
-`nbe_directives`. LangChain owns the vector row format for MVP.
+`corpus_chunks`.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `langchain_id` | `uuid` | Primary key. |
+| `content` | `text` | Chunk text, not null. |
+| `langchain_metadata` | `jsonb` | Chunk metadata, not null, default `{}`. |
+| `embedding` | `halfvec(1536)` | L2-normalised Gemini embedding, not null. |
+| `content_tsv` | `tsvector` | Generated from `to_tsvector('english', content)` and stored for keyword search. |
+
+Indexes:
+
+- `corpus_chunks_pkey` — btree on `langchain_id`.
+- `corpus_chunks_embedding_hnsw` — hnsw on `embedding` with
+  `halfvec_cosine_ops`, `m = 16`, `ef_construction = 64`.
+- `corpus_chunks_content_tsv` — gin on `content_tsv`.
+- `corpus_chunks_source_url` — btree on
+  `((langchain_metadata ->> 'source_url'))`.
+
+`ensure_table` is idempotent. It converts an existing `vector(N)` column with
+`N >= 1536` in place by truncating, renormalising and casting to
+`halfvec(1536)`; it adds the generated `content_tsv` column and any missing
+indexes. Incompatible embedding dimensions raise `RuntimeError` because the
+corpus must be re-embedded.
+
+Search runs vector-only when the query has no identifiers, or blends a vector
+arm with an identifier keyword arm using Reciprocal Rank Fusion when
+`exact_terms` finds identifiers. Metadata filters (`source_url`, `source`,
+`doc_kind`) apply to both arms.
 
 The embedding metadata includes:
 
 - `source`: document filename.
 - `source_title`: document title or filename.
 - `source_url`: official NBE source URL.
+- `doc_kind`: `file` or `html_page`.
 
 The application does not maintain a custom `VectorChunk` Django model.
 

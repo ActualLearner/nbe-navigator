@@ -16,11 +16,11 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from .document import Chunk
-from .embeddings import get_embeddings
+from .embeddings import EMBEDDING_DIMENSIONS, get_embeddings
 from .pgvector_store import PgVectorStore
 
 VECTOR_TABLE = "corpus_chunks"
-VECTOR_SIZE = 3072
+VECTOR_SIZE = EMBEDDING_DIMENSIONS
 
 
 def metadata_source_filter(slug: str, doc_kind: str | None = None) -> dict:
@@ -211,7 +211,7 @@ class VectorProvider:
         if self.kind == "dummy":
             self._adapter = DummyVectorAdapter()
         elif self.kind == "production":
-            store = await PgVectorStore.create(
+            store = PgVectorStore(
                 connection_url=_async_database_url(),
                 table_name=VECTOR_TABLE,
                 embedding_service=get_embeddings(),
@@ -228,7 +228,7 @@ class VectorProvider:
     async def ensure_table(self) -> None:
         """Create the vector table if running with production adapter."""
         if self.kind == "production":
-            store = await PgVectorStore.create(
+            store = PgVectorStore(
                 connection_url=_async_database_url(),
                 table_name=VECTOR_TABLE,
                 embedding_service=get_embeddings(),
