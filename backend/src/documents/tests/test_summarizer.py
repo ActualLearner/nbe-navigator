@@ -8,8 +8,24 @@ from documents.services.summarizer import (
     MAX_INPUT_TOKENS,
     fit_to_token_budget,
 )
-from documents.services.token_utils import estimate_tokens
+from documents.services.token_utils import estimate_prompt_tokens, estimate_tokens
 from documents.tests.factories import create_document
+
+# Counted offline with tiktoken's o200k_base, the tokenizer family of gpt-oss.
+AMHARIC = (
+    "የኢትዮጵያ ብሔራዊ ባንክ ለሁሉም ባንኮች ዝቅተኛ የተከፈለ ካፒታል መስፈርት አውጥቷል። "
+    "ባንኮች ይህንን መመሪያ በአንድ ዓመት ውስጥ ማሟላት አለባቸው።"
+)
+AMHARIC_REAL_TOKENS = 171
+
+
+class PromptTokenEstimateTests(SimpleTestCase):
+    def test_ethiopic_text_is_not_undercounted(self):
+        self.assertGreaterEqual(estimate_prompt_tokens(AMHARIC), AMHARIC_REAL_TOKENS)
+
+    def test_english_counts_as_before(self):
+        text = "Banks must hold the minimum paid-up capital. " * 50
+        self.assertEqual(estimate_prompt_tokens(text), estimate_tokens(text))
 
 
 class FitToTokenBudgetTests(SimpleTestCase):
@@ -25,6 +41,17 @@ class FitToTokenBudgetTests(SimpleTestCase):
         self.assertIn(ELISION_MARKER.strip(), trimmed)
         # Small tolerance for the elision marker itself.
         self.assertLessEqual(estimate_tokens(trimmed), MAX_INPUT_TOKENS + 50)
+
+    def test_an_amharic_document_is_cut_to_what_the_model_accepts(self):
+        # Like the 59 documents Groq refused every hour (Dec 2026): ~38k chars.
+        text = "# ገቢ ለልማት\n\n" + (AMHARIC + "\n\n") * 400
+        trimmed = fit_to_token_budget(text)
+        self.assertTrue(trimmed.startswith("# ገቢ ለልማት"))
+        self.assertIn(ELISION_MARKER.strip(), trimmed)
+        self.assertLessEqual(estimate_prompt_tokens(trimmed), MAX_INPUT_TOKENS)
+        # At over two tokens a character, 4,000 tokens is under 2,000
+        # characters. The old cut kept 16,000 (~29,000 tokens).
+        self.assertLess(len(trimmed), MAX_INPUT_TOKENS // 2)
 
 
 class SummarizeQueueTests(TestCase):
