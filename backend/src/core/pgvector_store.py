@@ -56,7 +56,7 @@ def exact_terms(query: str) -> list[str]:
 
 
 def _build_where_clause(filter_dict: dict | None) -> tuple[str, list[Any]]:
-    """Build the metadata WHERE clause shared by both search arms."""
+    """Build the metadata WHERE clause shared by all search arms."""
     clauses: list[str] = []
     params: list[Any] = []
     if filter_dict:
@@ -371,35 +371,76 @@ class PgVectorStore:
         k: int = 5,
         filter: dict | None = None,
     ) -> list[Chunk]:
-        """Cosine similarity search, blending an identifier keyword arm via RRF."""
-        query_emb = await self.embedding_service.aembed_query(query)
-        if not query_emb:
-            return []
-        emb_str = "[" + ",".join(str(value) for value in query_emb) + "]"
-        terms = exact_terms(query)
-        pool = min(max(4 * k, 40), 1000)
+        """Cosine similarity search, falling back to keyword search on embedding errors."""
+        try:
+            query_emb = await self.embedding_service.aembed_query(query)
+        except Exception as exc:
+            logger.warning(
+                "Query embedding failed (%s); using keyword search",
+                type(exc).__name__,
+            )
+            rows = await self._keyword_search(query, k, filter)
+        else:
+            if not query_emb:
+                return []
+            emb_str = "[" + ",".join(str(value) for value in query_emb) + "]"
+            terms = exact_terms(query)
+            pool = min(max(4 * k, 40), 1000)
 
-        conn = await self._get_conn()
+            conn = await self._get_conn()
+            async with conn:
+                async with conn.cursor() as cur:
+                    await _configure_hnsw(cur, pool)
+                    if terms:
+                        rows = await self._hybrid_search(
+                            cur, emb_str, terms, k, pool, filter
+                        )
+                    else:
+                        rows = await self._vector_search(cur, emb_str, k, filter)
+
         chunks: list[Chunk] = []
+        for content_val, meta_val in rows:
+            if isinstance(meta_val, str):
+                try:
+                    meta_val = json.loads(meta_val)
+                except Exception:
+                    meta_val = {}
+            chunks.append(Chunk(page_content=content_val, metadata=meta_val or {}))
+        return chunks
+
+    async def _keyword_search(
+        self,
+        query: str,
+        k: int,
+        filter_dict: dict | None,
+    ) -> list[tuple[Any, Any]]:
+        """Keyword-only fallback: any term (OR), ranked by ts_rank_cd."""
+        where_sql, filter_params = _build_where_clause(filter_dict)
+        table = _quote_ident(self.table_name)
+        ts_clause = "q.tsq <> ''::tsquery AND content_tsv @@ q.tsq"
+        keyword_where = (
+            f"{where_sql} AND {ts_clause}" if where_sql else f"WHERE {ts_clause}"
+        )
+        sql = f"""
+            WITH q AS (
+                SELECT replace(
+                    plainto_tsquery('english', %s)::text, ' & ', ' | '
+                )::tsquery AS tsq
+            )
+            SELECT content, langchain_metadata
+            FROM {table}
+            CROSS JOIN q
+            {keyword_where}
+            ORDER BY ts_rank_cd(content_tsv, q.tsq) DESC,
+                     langchain_id
+            LIMIT %s;
+        """
+        params: list[Any] = [query, *filter_params, k]
+        conn = await self._get_conn()
         async with conn:
             async with conn.cursor() as cur:
-                await _configure_hnsw(cur, pool)
-                if terms:
-                    rows = await self._hybrid_search(
-                        cur, emb_str, terms, k, pool, filter
-                    )
-                else:
-                    rows = await self._vector_search(cur, emb_str, k, filter)
-                for content_val, meta_val in rows:
-                    if isinstance(meta_val, str):
-                        try:
-                            meta_val = json.loads(meta_val)
-                        except Exception:
-                            meta_val = {}
-                    chunks.append(
-                        Chunk(page_content=content_val, metadata=meta_val or {})
-                    )
-        return chunks
+                await cur.execute(sql, tuple(params))
+                return await cur.fetchall()
 
     async def _vector_search(
         self,
