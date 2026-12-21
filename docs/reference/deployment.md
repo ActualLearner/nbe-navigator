@@ -1,6 +1,6 @@
-# Deployment Runbook — Heroku Migration (#75)
+# Deployment Runbook
 
-Backend moves from Render to **Heroku** (container stack). Frontend stays on **Vercel**. Database stays on **Supabase** via the session-mode pooler (D39) — Heroku Postgres is not used. Decisions: D38 (deployment shape), D39 (database connections), D43 (observability), D7 (schedulers).
+The backend runs on **Heroku** (container stack), the frontend on **Vercel**, and the database is **Heroku Postgres** (essential-0, pgvector) attached as `DATABASE_URL`. Supabase is no longer used: sign-in moved into the backend (ADR 0003) and the data moved to Heroku Postgres on 2026-12-21 (see "Database" below). Decisions: D38 (deployment shape), D43 (observability), D7 (schedulers).
 
 Cost target: ≤ $13/mo, covered by the GitHub Student Developer Pack Heroku credit ($13/mo × 24 months).
 
@@ -8,15 +8,36 @@ Cost target: ≤ $13/mo, covered by the GitHub Student Developer Pack Heroku cre
 
 ```
 Vercel (frontend) ──CORS──> Heroku Basic web dyno, region eu (Docker, heroku.yml)
-                                │ session pooler :5432
+                                │ DATABASE_URL (attachment, rotates with the add-on)
                                 ▼
-                          Supabase Postgres, eu-central-1
+                          Heroku Postgres essential-0 (pgvector 0.8), eu
 Heroku Scheduler (hourly, one-off dyno) ── sync_docs --all
 ```
 
 - `heroku.yml` builds `backend/Dockerfile` (build context = `backend/`, which the Dockerfile expects).
 - **Release phase** (`backend/scripts/release.sh`) runs migrations + vector init exactly once per deploy.
 - The image entrypoint skips migration when `SKIP_MIGRATE=true` — set this config var or every dyno migrates on boot.
+
+## Database
+
+Heroku Postgres **essential-0** (1 GB, pgvector 0.8), attached as `DATABASE`.
+About 230 MB is in use, mostly `corpus_chunks` (about 22k chunks of
+`halfvec(1536)` under HNSW; see ADR 0004).
+
+- **Never set `DATABASE_URL` by hand.** The attachment owns it and follows
+  credential rotation. `heroku pg:info` shows the size and connections.
+- **Backups:** take one before any risky migration with
+  `heroku pg:backups:capture -a birr-ai-api-eu`, and list them with
+  `heroku pg:backups`.
+- **Moved from Supabase on 2026-12-21.** The Supabase project exceeded its
+  egress quota, because 3072-dim unindexed vectors meant every question
+  scanned the whole table, and it was suspended.
+  - The move: maintenance on, web scaled to 0, then a one-off dyno
+    binary-COPYed every table, converting embeddings with
+    `l2_normalize(subvector(embedding, 1, 1536))::halfvec(1536)`.
+  - Then `heroku pg:promote`, then a deploy with
+    `RATE_LIMIT_MIGRATION_DRAINED=true`.
+  - Row counts matched the source.
 
 ## One-time human steps
 
@@ -34,14 +55,14 @@ App `birr-ai-api-eu` created 2026-08-21 (stack container, region eu) per D45; we
 
 ### 3. Config vars
 
-Set all of these (`heroku config:set KEY=value`, values from the current Render service / Supabase dashboard — never commit real secrets):
+Set all of these (`heroku config:set KEY=value`, never commit real secrets):
 
 | Key | Value | Notes |
 |---|---|---|
 | `SECRET_KEY` | existing Django secret | copy from Render |
 | `DEBUG` | `False` | |
 | `ALLOWED_HOSTS` | `birr-ai-api-eu-98896651617d.herokuapp.com` | |
-| `DATABASE_URL` | Supabase **session-pooler** URL, port **5432**, `sslmode=require` | D39; NOT transaction pooler by default |
+| `DATABASE_URL` | set by the Heroku Postgres attachment | never set by hand: the add-on rotates credentials and updates the attachment |
 | `GROQ_API_KEY` | existing | |
 | `GOOGLE_API_KEY` | existing | embeddings + extraction |
 | `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural |
@@ -137,7 +158,7 @@ succeeded, restore the old code, then resume web traffic and scheduling.
 `.github/workflows/deploy.yml` releases `main` after CI passes on a push: it
 force-pushes the commit to Heroku's git remote (which builds the image and runs
 the release phase: guard, migrations, vector-table upgrade), waits for
-`/api/health/`, then builds and deploys the frontend to Vercel production. The
+`/api/health/`, then has Vercel build and deploy the frontend to production (`vercel deploy --prod`). The build runs on Vercel, not on the runner, because the production variables are Vercel secrets that `vercel pull` only returns as `[SENSITIVE]`. The
 backend always goes first, so a frontend never ships ahead of the API it calls.
 
 - **Off switch:** the workflow does nothing unless the repository variable
@@ -158,7 +179,6 @@ for the site.
 
 - [ ] Delete the `nbe-navigator` web service on Render (after cutover is verified).
 - [ ] Delete the Telegram chatbot service on Render (confirmed unwanted, 2026-08-21).
-- [ ] Keep Supabase unchanged — it outlives both compute platforms.
 
 ## Rollback
 

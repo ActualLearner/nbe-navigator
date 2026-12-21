@@ -73,11 +73,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # The project's root directory on Vercel is frontend/, so these run
-      # from the repository root.
       - run: npm install --global vercel@69.6.1
-      - run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-      - run: vercel build --prod --token="$VERCEL_TOKEN"
-      - run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      # Vercel builds it: the production variables (VITE_API_URL,
+      # VITE_POSTHOG_KEY) are stored as secrets, which `vercel pull` only
+      # returns as "[SENSITIVE]", so a build on this runner would ship
+      # without them. The project's root directory is frontend/, so this
+      # runs from the repository root.
+      - run: vercel deploy --prod --yes --token="$VERCEL_TOKEN"
       - name: Site answers
         run: curl -fsS --max-time 15 -o /dev/null "$SITE_URL/"
