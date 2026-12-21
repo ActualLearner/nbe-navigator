@@ -281,8 +281,13 @@ else:
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.resend.com")
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "resend")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_PASSWORD") or os.environ.get(
-    "RESEND_API_KEY", ""
+# Heroku stores the Resend key as EMAIL_HOST_PASSWORD (Django's own name).
+# Until Dec 2026 only the aliases were read, so SMTP never logged in and every
+# alert email failed with "530 authentication required".
+EMAIL_HOST_PASSWORD = (
+    os.environ.get("EMAIL_HOST_PASSWORD")
+    or os.environ.get("EMAIL_PASSWORD")
+    or os.environ.get("RESEND_API_KEY", "")
 )
 EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "True") == "True"
 DEFAULT_FROM_EMAIL = os.environ.get(
@@ -340,6 +345,9 @@ if not DEBUG and "collectstatic" not in sys.argv:
         "EMBEDDINGS_MODEL",
     ]
     missing = [var for var in required_vars if not os.environ.get(var)]
+    if EMAIL_BACKEND.endswith("smtp.EmailBackend") and not EMAIL_HOST_PASSWORD:
+        # Without it Django skips SMTP login and every email is refused.
+        missing.append("EMAIL_HOST_PASSWORD")
     if missing:
         raise ImproperlyConfigured(
             f"Missing required production configuration: {', '.join(missing)}"
