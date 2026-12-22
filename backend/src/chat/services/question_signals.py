@@ -130,7 +130,7 @@ def _term_pattern(term: str) -> re.Pattern[str]:
     return re.compile(rf"\b{re.escape(base)}s?\b", re.IGNORECASE)
 
 
-def _detect_categories(text: str) -> tuple[str, ...]:
+def detect_categories(text: str) -> tuple[str, ...]:
     """Recognize category words using active Sources' declared vocabulary.
 
     Each Source carries a ``category_vocab`` of ``{name, aliases}`` entries
@@ -162,7 +162,7 @@ def question_subject(text: str, categories: tuple[str, ...]) -> str | None:
     # Dates and category words embedded in filenames/codes are literal names:
     # "MAR-2024.pdf" must never become "2024.pdf" or match an unrelated file.
     candidate = _DOCUMENT_IDENTIFIER_RE.sub(preserve_identifier, candidate)
-    category_names = set(categories or _detect_categories(text or ""))
+    category_names = set(categories or detect_categories(text or ""))
     category_terms: set[str] = set()
     for entry in active_category_vocab():
         if entry["name"] in category_names:
@@ -386,7 +386,7 @@ def build_regex_plan(
     wants_list = list_match is not None and not wants_count
 
     date_window = _detect_date_window(text, today)
-    categories = _detect_categories(text)
+    categories = detect_categories(text)
     is_content = bool(content_match or summary_match or comparison_match)
 
     intent: Intent
