@@ -264,6 +264,7 @@ class SavedDocumentApiTests(TestCase):
 
         list_response = self.client.get("/api/documents/saved/")
         filter_response = self.client.get("/api/documents/", {"saved": "true"})
+        unsaved_response = self.client.get("/api/documents/", {"saved": "false"})
 
         self.assertEqual(list_response.status_code, 200)
         self.assertEqual(list_response.data["count"], 1)
@@ -271,6 +272,9 @@ class SavedDocumentApiTests(TestCase):
         self.assertEqual(filter_response.status_code, 200)
         self.assertEqual(filter_response.data["count"], 1)
         self.assertTrue(filter_response.data["results"][0]["saved_by_current_user"])
+        self.assertNotIn(
+            self.document.pk, [row["id"] for row in unsaved_response.data["results"]]
+        )
 
     def test_invalid_filter_returns_clear_error(self):
         response = self.client.get("/api/documents/", {"year_from": "soon"})

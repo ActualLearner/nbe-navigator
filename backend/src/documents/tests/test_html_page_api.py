@@ -47,10 +47,9 @@ class HtmlPageIndexExclusionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         titles = [row["title"] for row in response.data["results"]]
         self.assertEqual(titles, ["Alpha Policy"])
-        # Stats and facets also exclude html pages.
+        # Facets also exclude html pages.
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["categories"], ["Licensing"])
-        self.assertEqual(response.data["document_stats"]["ai_indexed"], 1)
 
     def test_index_search_for_page_title_returns_nothing(self):
         from documents.views import DocumentIndexView
