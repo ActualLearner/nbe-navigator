@@ -166,7 +166,8 @@ Document.objects.filter(embedded=False)
 ```
 
 Rules come first, then whatever was registered in the last seven days, then the
-shortest. A directive harvested today does not wait behind the backlog, and the daily
+shortest, with a proclamation counted at a tenth of its length because it is the main
+law. A directive harvested today does not wait behind the backlog, and the daily
 budget covers as many documents as it can. For each document:
 
 1. Split the persisted Markdown into chunks.

@@ -10,7 +10,15 @@ from pathlib import Path
 
 import requests
 from django.conf import settings
-from django.db.models import BooleanField, ExpressionWrapper, F, Q, QuerySet
+from django.db.models import (
+    BooleanField,
+    Case,
+    ExpressionWrapper,
+    F,
+    Q,
+    QuerySet,
+    When,
+)
 from django.db.models.functions import Length
 from django.utils import timezone
 
@@ -304,15 +312,19 @@ def _short_laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:
     """Order the embedding backlog so each day's budget covers the most documents.
 
     Rules come first, and what was registered this week goes ahead of the older
-    ones. Then the shortest: one long report costs as much as 50 directives.
+    ones. Then the shortest: one long report costs as much as 50 directives. A
+    proclamation counts as a tenth of its length. It is the law the directives
+    fill in, so it must not wait for all of them because it is long.
     """
+    length = Length("extracted_markdown")
+    weight = Case(
+        When(category__icontains="proclamation", then=length / 10), default=length
+    )
     is_new = ExpressionWrapper(
         Q(created_at__gte=timezone.now() - timedelta(days=7)),
         output_field=BooleanField(),
     )
-    return queryset.order_by(
-        _IS_LAW.desc(), is_new.desc(), Length("extracted_markdown"), "pk"
-    )
+    return queryset.order_by(_IS_LAW.desc(), is_new.desc(), weight, "pk")
 
 
 def _laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:

@@ -365,7 +365,8 @@ class EmbedPendingQuotaTests(TransactionTestCase):
         for name, category, length, created_at in (
             ("report.pdf", "Annual Report", 50, backlog),
             ("long rule.pdf", "Directives", 900, backlog),
-            ("short rule.pdf", "Proclamation", 100, backlog),
+            ("short rule.pdf", "Directives", 100, backlog),
+            ("proclamation.pdf", "Income Tax Proclamation", 2000, backlog),
             ("new long rule.pdf", "Directives", 900, timezone.now()),
         ):
             document = self._doc(name)
@@ -383,10 +384,16 @@ class EmbedPendingQuotaTests(TransactionTestCase):
         with patch.object(etl, "embed_document", side_effect=_fake_embed):
             ok, err = etl.embed_pending_documents()
 
-        self.assertEqual((ok, err), (4, 0))
+        self.assertEqual((ok, err), (5, 0))
         self.assertEqual(
             order,
-            ["new long rule.pdf", "short rule.pdf", "long rule.pdf", "report.pdf"],
+            [
+                "new long rule.pdf",
+                "short rule.pdf",
+                "proclamation.pdf",
+                "long rule.pdf",
+                "report.pdf",
+            ],
         )
 
     def test_budget_already_spent_never_calls_embed_document(self):
