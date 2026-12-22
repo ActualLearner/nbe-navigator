@@ -1,0 +1,437 @@
+[
+ {
+  "id": "fact-01",
+  "kind": "fact",
+  "question": "How much can one bank lend to a single customer?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/06/SBB872024LARGE-EXPOSURES-DIRECTIVE.pdf"
+  ],
+  "passage": "exceed twenty five percent"
+ },
+ {
+  "id": "fact-02",
+  "kind": "fact",
+  "question": "How much can a bank lend to its own shareholders and related companies in total?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/06/SBB882024.-RELATED-PARTY-TRANSACTION.pdf"
+  ],
+  "passage": "all related \\W*parties\\W* at any one time shall not exceed thirty five"
+ },
+ {
+  "id": "fact-03",
+  "kind": "fact",
+  "question": "How much cash can I withdraw from my bank in one day?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/12/FIS-03-2020-Cash-Withdrawal-Limit.pdf",
+   "https://nbe.gov.et/wp-content/uploads/2023/04/fis-03-2020.pdf"
+  ],
+  "passage": "200,000\\.00"
+ },
+ {
+  "id": "fact-04",
+  "kind": "fact",
+  "question": "What is the minimum capital to start a microfinance company?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/mif-36.pdf"
+  ],
+  "passage": "seventy five million|75 million"
+ },
+ {
+  "id": "fact-05",
+  "kind": "fact",
+  "question": "What share of their liabilities must banks keep as liquid assets?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/sbb-57-rep-2014.pdf"
+  ],
+  "passage": "not less than fifteen percent"
+ },
+ {
+  "id": "fact-06",
+  "kind": "fact",
+  "question": "How much Birr can I carry when I leave Ethiopia?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/fxd-49-2017.pdf"
+  ],
+  "passage": "maximum of Birr 1,000"
+ },
+ {
+  "id": "fact-07",
+  "kind": "fact",
+  "question": "How much do I need to deposit to open a dollar savings account?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/fxd-68-2020.pdf"
+  ],
+  "passage": "minimum of USD 50"
+ },
+ {
+  "id": "fact-08",
+  "kind": "fact",
+  "question": "How much of my export earnings can I keep in foreign currency?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/07/FXD012024-FOREIGN-EXCHANGE-1-1.pdf"
+  ],
+  "passage": "remaining 50 percent"
+ },
+ {
+  "id": "fact-09",
+  "kind": "fact",
+  "question": "How soon must someone arriving in Ethiopia exchange foreign cash?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/07/FXD012024-FOREIGN-EXCHANGE-1-1.pdf"
+  ],
+  "passage": "within 30 days \\(thirty days\\) from date of entry"
+ },
+ {
+  "id": "fact-10",
+  "kind": "fact",
+  "question": "How much provision must a bank hold for a doubtful loan?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/06/SBB902024-ASSET-CLASSIFICATION-AND-PROVISIONING.pdf"
+  ],
+  "passage": "Doubtful\\W* 50%"
+ },
+ {
+  "id": "fact-11",
+  "kind": "fact",
+  "question": "How much of its capital can a bank keep in open currency positions?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2025/11/SBB962025-LICENSING-AND-SUPERVISION-OF-BANKING-BUSINESS-FOREIGN-EXCHANGE-EXPOSURE-LIMITS-OF-BANKS-DIRECTIVE-.pdf"
+  ],
+  "passage": "18% of the bank"
+ },
+ {
+  "id": "fact-12",
+  "kind": "fact",
+  "question": "What experience does the CEO of a bank need?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/06/SBB892024-FREQUIREMENTS-FOR-PERSONS-WITH-SIGNIFICANT-INFLUENCE-IN-A-BANK.pdf"
+  ],
+  "passage": "twelve \\(12\\) years"
+ },
+ {
+  "id": "fact-13",
+  "kind": "fact",
+  "question": "How much of its net worth can a bank put into real estate?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/SBB-65-2017.pdf"
+  ],
+  "passage": "more than 10% of its net worth in real estate"
+ },
+ {
+  "id": "fact-14",
+  "kind": "fact",
+  "question": "What is the fine when a bank breaks a central bank directive?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/sbb-35-04.pdf"
+  ],
+  "passage": "Birr ?10,000"
+ },
+ {
+  "id": "fact-15",
+  "kind": "fact",
+  "question": "How many hours of training does a microinsurance agent need?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/03/DIRECTIVE-NO.-SMIB-4-2026-LICENSING-AND-SUPERVISION-OF-MICROINSURANCE-AGENTS-.pdf"
+  ],
+  "passage": "sixteen \\(16\\) hours"
+ },
+ {
+  "id": "fact-16",
+  "kind": "fact",
+  "question": "Do insurance brokers need indemnity cover?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/03/DIRECTIVE-NO.-SIB-62-2026-LICENSING-OF-INSURANCE-BROKER-.pdf"
+  ],
+  "passage": "maintain a valid professional indemnity"
+ },
+ {
+  "id": "fact-17",
+  "kind": "fact",
+  "question": "How long can the same auditor serve an insurance company?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/03/DIRECTIVE-NO.-SIB-64-2026-EXTERNAL-AUDITOR-OF-AN-INSURANCE-COMPANY-.pdf"
+  ],
+  "passage": "more than one term of office|three consecutive years"
+ },
+ {
+  "id": "fact-18",
+  "kind": "fact",
+  "question": "Who sets the interest rate on savings accounts?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/01/DIRECTIVE-NO.NBE-INT-13-2026-INTEREST-RATES-AS-AMENDED-.pdf"
+  ],
+  "passage": "Saving interest rate shall be freely determined"
+ },
+ {
+  "id": "fact-19",
+  "kind": "fact",
+  "question": "Can the public buy Dangote refinery shares in Ethiopia?",
+  "expected": [
+   "https://ecma.gov.et/download/proposed-offering-of-dangote-petroleum-and-petrochemicals-securities/?wpdmdl=7374"
+  ],
+  "passage": "100 \\(One Hundred\\) Qualified Investors"
+ },
+ {
+  "id": "fact-20",
+  "kind": "fact",
+  "question": "How many new shares did Habesha Breweries register?",
+  "expected": [
+   "https://ecma.gov.et/download/notice-of-registration-of-securities-of-habesha-breweries-s-c-2/?wpdmdl=7889"
+  ],
+  "passage": "249,837"
+ },
+ {
+  "id": "fact-21",
+  "kind": "fact",
+  "question": "How much yearly profit must a bank move to its legal reserve?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/sbb-4-95.pdf"
+  ],
+  "passage": "25 ?%|twenty.?five"
+ },
+ {
+  "id": "fact-22",
+  "kind": "fact",
+  "question": "How often must bank directors attend board meetings?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/06/SBB912024-BANK-CORPORATE-GOVERNANCE-.pdf"
+  ],
+  "passage": "seventy five percent \\(75%\\) of the board meetings"
+ },
+ {
+  "id": "fact-23",
+  "kind": "fact",
+  "question": "How large an unsecured loan can a bank give its directors?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/sbb-10-95.pdf"
+  ],
+  "passage": "30,000"
+ },
+ {
+  "id": "fact-24",
+  "kind": "fact",
+  "question": "How long did shareholders above 5% have to sell down their bank shares?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/sbb-47-10.pdf"
+  ],
+  "passage": "Within 36 months"
+ },
+ {
+  "id": "fact-25",
+  "kind": "fact",
+  "question": "What is the value limit for personal goods imported without a bank permit?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/05/DIRECTIVE-NO.-FVD012026-IMPORT-ON-FRANCO-VALUTA.pdf"
+  ],
+  "passage": "USD 5,000"
+ },
+ {
+  "id": "fact-26",
+  "kind": "fact",
+  "question": "Can foreigners own shares in an Ethiopian bank under the 2008 law?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/BANKING-BUSINESS-592.pdf"
+  ],
+  "passage": "Foreign nationals or organizations fully or partially owned"
+ },
+ {
+  "id": "topic-01",
+  "kind": "topic",
+  "question": "Who may import goods with their own foreign currency held abroad?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/05/DIRECTIVE-NO.-FVD012026-IMPORT-ON-FRANCO-VALUTA.pdf"
+  ],
+  "passage": "may utilize Franco Valuta|Eligible Persons"
+ },
+ {
+  "id": "topic-02",
+  "kind": "topic",
+  "question": "What happens when a solvent bank runs short of cash?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/10/NBEELA0012024-EMERGENCY-LIQUIDITY-ASSISTANCE-DIRECTIVE.pdf"
+  ],
+  "passage": "Emergency Liquidity Assistance"
+ },
+ {
+  "id": "topic-03",
+  "kind": "topic",
+  "question": "How do I get a licence to run a payment system?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/A-complete-Guide-on-licensing-process.pdf"
+  ],
+  "passage": "Phase"
+ },
+ {
+  "id": "topic-04",
+  "kind": "topic",
+  "question": "What does a bank need before it opens a branch in a special economic zone?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/01/DIRECTIVE-NO.-SBB992026-REQUIREMENTS-FOR-LICENSING-A-BANK-BRANCH-TO-OPERATE-IN-SPECIAL-ECONOMIC-ZONE-1-1.pdf"
+  ],
+  "passage": "special economic zone"
+ },
+ {
+  "id": "topic-05",
+  "kind": "topic",
+  "question": "What do I hand in to have my company's shares traded over the counter?",
+  "expected": [
+   "https://esx.et/wp-content/uploads/2025/09/Unlisted-Securities-Platform-Rules-Final-copy-2.pdf"
+  ],
+  "passage": "shall submit the following documents to the OTC market"
+ },
+ {
+  "id": "topic-06",
+  "kind": "topic",
+  "question": "How are paper government bonds turned into electronic ones?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2025/07/MFAD0012025-DEMATERIALIZATION-OF-GOVERNMENT-AND-NBE-SECURITIES-DIRECTIVE-.pdf"
+  ],
+  "passage": "dematerial"
+ },
+ {
+  "id": "topic-07",
+  "kind": "topic",
+  "question": "How do coffee buyers have to pay at the auction?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/sbb-26-01.pdf"
+  ],
+  "passage": "special account"
+ },
+ {
+  "id": "topic-08",
+  "kind": "topic",
+  "question": "How can foreign employees send their salary home?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/fxd-10-1998.pdf"
+  ],
+  "passage": "salar"
+ },
+ {
+  "id": "topic-09",
+  "kind": "topic",
+  "question": "How do Islamic banks lend to each other for a short time?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/11/EPD022026-INTEREST-FREE-INTERBANK-MONEY-MARKET-DIRECTIVE.pdf"
+  ],
+  "passage": "interest.free"
+ },
+ {
+  "id": "topic-10",
+  "kind": "topic",
+  "question": "How should a microfinance institution move or close a branch?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/mif-35-2022.pdf"
+  ],
+  "passage": "clos"
+ },
+ {
+  "id": "number-01",
+  "kind": "number",
+  "question": "What does directive SBB/90/2024 require?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/06/SBB902024-ASSET-CLASSIFICATION-AND-PROVISIONING.pdf"
+  ],
+  "passage": "."
+ },
+ {
+  "id": "number-02",
+  "kind": "number",
+  "question": "What changed with FXD/04/2026?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/02/DIRECTIVE-NO.-FXD042026.pdf"
+  ],
+  "passage": "."
+ },
+ {
+  "id": "number-03",
+  "kind": "number",
+  "question": "Explain directive MFI/34/2022",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/mif-34-2022.pdf"
+  ],
+  "passage": "."
+ },
+ {
+  "id": "number-04",
+  "kind": "number",
+  "question": "What is FXD/59/2019 about?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/04/fxd-59-2019.pdf"
+  ],
+  "passage": "."
+ },
+ {
+  "id": "number-05",
+  "kind": "number",
+  "question": "What does SIB/63/2026 say about directors?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2026/03/DIRECTIVE-NO.-SIB-63-2026-REQUIREMENTS-FOR-PERSONS-WITH-SIGNIFICANT-INFLUENCE-IN-AN-INSURANCE-COMPANY-.pdf"
+  ],
+  "passage": "director"
+ },
+ {
+  "id": "report-01",
+  "kind": "report",
+  "question": "How fast did the economy grow in 2016/17?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/05/Annual-Report-2016-2017.pdf"
+  ],
+  "passage": "10\\.9 ?(percent|%)"
+ },
+ {
+  "id": "report-02",
+  "kind": "report",
+  "question": "How fast did the economy grow in 2009/10?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/05/Annual-Report-2009-2010.pdf"
+  ],
+  "passage": "10\\.4 ?(percent|%)"
+ },
+ {
+  "id": "report-03",
+  "kind": "report",
+  "question": "What was GDP growth in the 2023/24 fiscal year?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2025/06/Annual-Report-2023-2024.pdf",
+   "https://nbe.gov.et/wp-content/uploads/2026/07/Annual-Report-2023-24.pdf"
+  ],
+  "passage": "8\\.1 ?(percent|%)"
+ },
+ {
+  "id": "report-04",
+  "kind": "report",
+  "question": "What was GDP growth in 2013/14?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2024/05/Annual-report-2013-2014.pdf"
+  ],
+  "passage": "10\\.3 ?(percent|%)"
+ },
+ {
+  "id": "report-05",
+  "kind": "report",
+  "question": "What was inflation in the second quarter of 2024/25?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2025/11/Second-Quarter-Report-2024-25-1.pdf"
+  ],
+  "passage": "17\\.7 ?(percent|%)"
+ },
+ {
+  "id": "report-06",
+  "kind": "report",
+  "question": "How much did the money supply grow by the end of 2020/21?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/09/2020-21-Fourth-Quarter.pdf",
+   "https://nbe.gov.et/wp-content/uploads/2024/09/Annual-Report-2020-2021.pdf"
+  ],
+  "passage": "(29\\.9|30) ?(\\.\\d )?(percent|%)"
+ },
+ {
+  "id": "report-07",
+  "kind": "report",
+  "question": "What was headline inflation in the first quarter of 2019/20?",
+  "expected": [
+   "https://nbe.gov.et/wp-content/uploads/2023/09/2019-20-First-Quarter.pdf"
+  ],
+  "passage": "6\\.0 ?(percent|%)"
+ }
+]

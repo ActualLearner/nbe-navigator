@@ -43,8 +43,9 @@ from .citations import (
 from .question_signals import QueryPlan, build_plan
 from .structured_retrieval import StructuredContext, build_structured_context
 
-# How many chunks semantic retrieval fetches per question.
-RETRIEVAL_K = 5
+# How many chunks semantic retrieval fetches per question. Check a change with
+# `manage.py run_retrieval_eval`: 5 chunks missed 5 of 48 passages that 10 find.
+RETRIEVAL_K = 10
 
 # D21: the answer LLM may place this marker on its own line where a
 # document-list UI belongs; it is stripped before display/persistence and the

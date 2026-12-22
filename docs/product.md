@@ -60,7 +60,7 @@ settings). A failed answer is refunded. Browsing is never rate-limited.
 
 Django/DRF API on a Heroku Basic dyno. React/Vite frontend on Vercel, with public pages
 prerendered for SEO. Heroku Postgres holds the documents plus chunk embeddings
-(`halfvec(1536)`, HNSW index) and full-text search vectors; retrieval is hybrid (vector +
+(`halfvec(1536)`, searched exactly) and full-text search vectors; retrieval is hybrid (vector +
 keyword, fused by rank). Sign-in is the backend's own: emailed codes with optional passwords,
 and backend-issued guest identities. Answers come from Groq, with Gemini as fallback; embeddings come from Gemini.
 Email goes through Resend. Heroku Scheduler runs an hourly quick sync and a daily full sync.

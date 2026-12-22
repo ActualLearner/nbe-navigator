@@ -405,7 +405,7 @@ class PgVectorStoreSchemaTests(TestCase):
         self.assertTrue(
             any("embedding halfvec(1536) NOT NULL" in sql for sql in executed)
         )
-        self.assertTrue(any("USING hnsw (embedding" in sql for sql in executed))
+        self.assertFalse(any("hnsw" in sql for sql in executed))
         self.assertTrue(any("USING gin (content_tsv)" in sql for sql in executed))
         self.assertTrue(
             any("langchain_metadata ->> 'source_url'" in sql for sql in executed)

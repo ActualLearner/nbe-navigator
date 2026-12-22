@@ -4,7 +4,7 @@ from datetime import date
 
 from django.test import TestCase, TransactionTestCase
 
-from chat.services.rag_chain import RagChatBot
+from chat.services.rag_chain import RETRIEVAL_K, RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
 from documents.tests import factories
@@ -351,7 +351,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
         result = done["result"]
         # Fail closed: the unrelated corpus chunk must NOT leak in.
         self.assertNotIn("https://nbe.gov.et/files/other.pdf", result.source_urls)
-        self.assertEqual(bot.vector_store.calls[0]["k"], 5)
+        self.assertEqual(bot.vector_store.calls[0]["k"], RETRIEVAL_K)
 
     def test_qa_prompt_carries_scoped_note_only_when_scoped(self):
         from chat.services.rag_chain import _SCOPED_DOCUMENT_NOTE

@@ -184,9 +184,7 @@ class PgVectorStoreTestCase(TestCase):
     def _assert_expected_indexes(self):
         indexes = self._indexes()
         definitions = [definition.lower() for _, definition in indexes]
-        self.assertEqual(
-            sum("using hnsw (embedding" in definition for definition in definitions), 1
-        )
+        self.assertFalse([d for d in definitions if "hnsw" in d])
         self.assertEqual(
             sum("using gin (content_tsv)" in definition for definition in definitions),
             1,
@@ -363,7 +361,6 @@ class PgVectorStoreSchemaTests(PgVectorStoreTestCase):
         )
         self._assert_expected_indexes()
         names = {name for name, _ in self._indexes()}
-        self.assertIn("corpus_chunks_embedding_hnsw", names)
         self.assertIn("corpus_chunks_source_url", names)
 
     def test_ensure_table_reuses_differently_named_equivalent_indexes(self):
@@ -399,7 +396,7 @@ class PgVectorStoreSchemaTests(PgVectorStoreTestCase):
 
         self._assert_expected_indexes()
         names = {name for name, _ in self._indexes()}
-        self.assertTrue({custom_hnsw, custom_gin, custom_url} <= names)
+        self.assertTrue({custom_gin, custom_url} <= names)
 
     def test_ensure_table_rejects_incompatible_halfvec_dimensions(self):
         self._exec(

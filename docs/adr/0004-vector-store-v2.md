@@ -1,6 +1,7 @@
 # ADR 0004: Vector Store v2 — halfvec(1536), HNSW and Hybrid RRF
 
-Status: accepted (2026-12-21).
+Status: accepted (2026-12-21). The HNSW index and its settings are replaced by
+[ADR 0005](0005-exact-vector-search.md).
 
 ## Context
 
