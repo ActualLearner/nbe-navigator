@@ -1,11 +1,19 @@
 import { Check, ChevronDown, Copy, ExternalLink, FileText, Library, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import BrandMark from './brand/BrandMark'
-import { urlFileName } from '../lib/format'
+import { urlFileName, urlHost } from '../lib/format'
+import {
+  citationAriaLabel,
+  citationHref,
+  citationMap,
+  citationTitle,
+  pageLabel,
+  remarkCitations,
+} from '../lib/citations'
 
 // D21: the answer LLM marks where a document-list UI belongs with
 // <<documents:id1,id2>>. The backend strips it before persisting, but raw
@@ -61,6 +69,9 @@ function Message({ message, onDelete, onFeedback }) {
   // repeat them in the grounding-sources footer (two species, no overlap).
   const documentUrls = new Set(displayDocuments.map((d) => d.source_url).filter(Boolean))
   const urls = (message.source_urls || []).filter((url) => !documentUrls.has(url))
+  // #270: answers with numbered citations list exactly the cited sources.
+  // Older answers (and ones that cited nothing) keep the plain URL footer.
+  const citations = useMemo(() => (isHuman ? new Map() : citationMap(message.citations)), [isHuman, message.citations])
   const feedbackable = !isHuman && !message.streaming && !message.error
 
   function rate(value) {
@@ -93,14 +104,19 @@ function Message({ message, onDelete, onFeedback }) {
             <TypingDots />
           ) : (
             <>
-              <AiContent content={stripDocumentTags(message.content) || ''} />
+              <AiContent
+                content={stripDocumentTags(message.content) || ''}
+                citations={citations}
+                streaming={Boolean(message.streaming)}
+              />
               {message.streaming && <span className="type-caret text-primary" aria-hidden="true" />}
             </>
           )}
         </div>
 
         {!message.streaming && displayDocuments.length > 0 && <MatchedDocuments documents={displayDocuments} />}
-        {!message.streaming && !isHuman && urls.length > 0 && <SourcesFooter urls={urls} />}
+        {!message.streaming && !isHuman && citations.size > 0 && <CitationList citations={[...citations.values()].sort((a, b) => a.n - b.n)} />}
+        {!message.streaming && !isHuman && citations.size === 0 && urls.length > 0 && <SourcesFooter urls={urls} />}
 
         {feedbackable && (
           <div className="flex items-center gap-1" role="group" aria-label="Rate this answer">
@@ -276,10 +292,99 @@ function SourcesFooter({ urls }) {
   )
 }
 
-function AiContent({ content }) {
+// Shared chip shape for inline markers and list numbers. Raised with a
+// relative offset rather than vertical-align, so a marker never changes the
+// line height of the sentence it sits in.
+const CITATION_CHIP =
+  'not-prose inline-flex h-4 min-w-4 items-center justify-center rounded bg-accent px-1 text-[10px] leading-none tabular-nums text-accent-foreground no-underline'
+
+// An inline [n]. While the answer streams, the numbers are still the model's
+// raw ones, so they render as inert chips of the same shape; the final
+// message swaps in the corrected text and real links without reflowing.
+function CitationMarker({ n, citation, pending }) {
+  const className = cn(CITATION_CHIP, 'relative -top-[0.4em] ml-0.5 align-baseline')
+  if (pending) return <span className={className}>{n}</span>
+  if (!citation) return `[${n}]`
+  const href = citationHref(citation)
+  const label = citationAriaLabel(citation)
+  const linkClass = cn(
+    className,
+    'transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary'
+  )
+  if (!href) return <span className={className} aria-label={label}>{n}</span>
+  if (href.startsWith('/')) {
+    return <Link to={href} className={linkClass} aria-label={label}>{n}</Link>
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={label}>
+      {n}
+    </a>
+  )
+}
+
+// The numbered list under an answer: one row per marker, same targets.
+function CitationList({ citations }) {
+  return (
+    <section className="w-full max-w-[min(36rem,100%)] border-t pt-2" aria-label="Sources">
+      <h3 className="mb-1 px-2 text-xs text-muted-foreground">Sources</h3>
+      <ol className="grid gap-0.5">
+        {citations.map((citation) => (
+          <li key={citation.n}>
+            <CitationRow citation={citation} />
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function CitationRow({ citation }) {
+  const href = citationHref(citation)
+  const external = Boolean(href) && !href.startsWith('/')
+  const meta = [pageLabel(citation), citation.source_url ? urlHost(citation.source_url) : 'Birr AI library']
+    .filter(Boolean)
+    .join(' · ')
+  const body = (
+    <>
+      <span className={CITATION_CHIP}>{citation.n}</span>
+      <span className="min-w-0 truncate text-xs text-foreground">{citationTitle(citation)}</span>
+      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+        {meta}
+        {external && <ExternalLink className="h-3 w-3" aria-hidden="true" />}
+      </span>
+    </>
+  )
+  const className = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-1.5'
+  const linkClass = cn(className, 'transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary')
+  if (!href) return <div className={className}>{body}</div>
+  if (!external) return <Link to={href} className={linkClass}>{body}</Link>
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+      {body}
+    </a>
+  )
+}
+
+function AiContent({ content, citations, streaming }) {
+  // Markers become chips while streaming (provisional) and when the answer
+  // has citations; an old answer renders exactly as it was stored.
+  const withMarkers = streaming || citations.size > 0
+  const components = useMemo(
+    () => (withMarkers
+      ? {
+          sup: ({ 'data-citation': marker }) => {
+            const n = Number(marker)
+            return <CitationMarker n={n} citation={citations.get(n)} pending={streaming} />
+          },
+        }
+      : undefined),
+    [withMarkers, citations, streaming]
+  )
   return (
     <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-p:leading-relaxed prose-pre:bg-muted prose-pre:text-foreground prose-code:rounded prose-code:bg-accent prose-code:px-1 prose-code:py-0.5 prose-code:text-accent-foreground prose-code:before:content-[''] prose-code:after:content-[''] prose-a:text-primary">
-      <ReactMarkdown>{content}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={withMarkers ? [remarkCitations] : []} components={components}>
+        {content}
+      </ReactMarkdown>
     </div>
   )
 }
