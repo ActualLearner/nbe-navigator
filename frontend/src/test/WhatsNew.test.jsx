@@ -47,7 +47,7 @@ describe("What's new", () => {
 
   it('groups the newest documents by month and links to the feed', async () => {
     api.documents.list.mockResolvedValue({ results: [
-      { id: 9, display_title: 'Capital draft', publication_date: '2026-12-01', source_name: 'NBE', category: 'Public Notice', created_at: '2026-12-18T08:00:00Z' },
+      { id: 9, display_title: 'Capital draft', publication_date: '2026-12-01', source_name: 'NBE', category: 'Public Notice', created_at: '2026-12-17T22:30:00Z' },
       { id: 8, display_title: 'Sandbox directive', publication_date: '2026-11', source_name: 'NBE', created_at: '2026-11-17T08:00:00Z' },
     ] })
     show()

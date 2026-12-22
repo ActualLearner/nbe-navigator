@@ -54,6 +54,10 @@ class DocumentSerializer(serializers.ModelSerializer):
         # Prefer the date parsed from the document itself; fall back to the
         # coarser WordPress upload-path year/month.
         if obj.publication_date:
+            # Dates that only name a month are stored as its first day. Showing
+            # "Dec 1" for them would be a guess; "Dec 2026" is true either way.
+            if obj.publication_date.day == 1:
+                return f"{obj.publication_date:%Y-%m}"
             return obj.publication_date.isoformat()
         if obj.upload_year and obj.upload_month:
             return f"{obj.upload_year}-{obj.upload_month:02d}"

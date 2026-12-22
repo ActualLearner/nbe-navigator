@@ -62,6 +62,17 @@ class LibraryStatusTests(TestCase):
         self.assertEqual((by_slug["esx"], by_slug["nbe"]), (expected, None))
 
 
+class PublicationDateTests(TestCase):
+    def test_a_date_that_only_names_a_month_is_not_shown_as_a_day(self):
+        for stored, shown in (
+            (date(2026, 12, 1), "2026-12"),
+            (date(2025, 6, 25), "2025-06-25"),
+        ):
+            document = _document(shown, publication_date=stored)
+            detail = self.client.get(f"/api/documents/{document.pk}/").json()
+            self.assertEqual(detail["publication_date"], shown)
+
+
 @override_settings(SITE_URL="https://birrai.tech")
 class FeedTests(TestCase):
     def _items(self) -> list[dict]:

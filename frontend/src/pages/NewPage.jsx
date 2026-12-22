@@ -22,9 +22,8 @@ function groupByMonth(documents) {
   return [...groups]
 }
 
-function addedOn(document) {
-  return new Date(document.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-}
+// A fixed time zone: the prerendered page and the browser must agree on the day.
+const DAY = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Africa/Addis_Ababa' })
 
 function NewPage() {
   const { user } = useAuth()
@@ -33,7 +32,7 @@ function NewPage() {
 
   useEffect(() => {
     let current = true
-    api.documents.list({ sort: '-upload_year', page_size: newestDocuments.length || 48 })
+    api.documents.list({ sort: '-upload_year', page_size: 48 })
       .then(data => { if (current && data?.results?.length) setDocuments(data.results) }, () => {})
     return () => { current = false }
   }, [])
@@ -72,7 +71,7 @@ function NewPage() {
                       <p className="publication-row-meta">
                         {document.source_name && <span>{document.source_name}</span>}
                         {document.category && <span>{document.category}</span>}
-                        {document.created_at && <span>Added {addedOn(document)}</span>}
+                        {document.created_at && <span>Added {DAY.format(new Date(document.created_at))}</span>}
                       </p>
                     </div>
                   </li>
