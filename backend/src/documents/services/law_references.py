@@ -10,6 +10,7 @@ References are written one way: "SBB/97/2025", "PROCLAMATION/1360".
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -30,7 +31,14 @@ _PROCLAMATION = re.compile(
     r"(?P<number>\d{2,4})\s?/\s?(?P<year>\d{4})",
     re.IGNORECASE,
 )
-_NOT_A_SERIES = {"NO", "NOS", "ON", "OF", "PAGE", "ART", "DATE", "FAX", "TEL", "BIRR"}
+_NOT_A_SERIES = {
+    *("NO", "NOS", "ON", "OF", "PAGE", "ART", "DATE", "FAX", "TEL", "BIRR", "PDF"),
+    *(month.upper() for month in (*calendar.month_name[1:], *calendar.month_abbr[1:])),
+}
+# "Proclamation No. 1360/2025" in a title or file name.
+_NAMED_PROCLAMATION = re.compile(
+    r"PROCLAMATION\D{0,40}?(?P<number>\d{2,4})\s?[-/]\s?\d{4}"
+)
 
 _REPEALED = re.compile(
     r"\b(?:is|are|has been|have been|shall be)\s+(?:hereby\s+)?(?:being\s+)?"
@@ -109,14 +117,18 @@ def own_reference(title: str, filename: str, category: str, text: str) -> str:
     if is_proclamation and (match := re.search(r"\(No\. (\d{2,4})\)", title)):
         return f"PROCLAMATION/{int(match[1])}"
     for name in (title, filename):
-        words = name.replace("_", "-")
-        if match := re.search(
-            r"proclamation\D{0,40}?(\d{2,4})\s?[-/]\s?\d{4}", words, re.IGNORECASE
-        ):
-            return f"PROCLAMATION/{int(match[1])}"
-        if match := _DIRECTIVE.search(words.upper()):
-            if code := _directive(match):
-                return code
+        words = name.replace("_", "-").upper()
+        found = [
+            (match.start(), code)
+            for match in _DIRECTIVE.finditer(words)
+            if (code := _directive(match))
+        ]
+        if match := _NAMED_PROCLAMATION.search(words):
+            found.append((match.start(), f"PROCLAMATION/{int(match['number'])}"))
+        if found:
+            # "MFI/14/2002 Penalty for failure to comply with Proclamation No.
+            # 40/1996": a title names its own law first.
+            return min(found)[1]
     if is_proclamation:
         # A proclamation repeats its own number in its heading and page headers.
         numbers = [match["number"] for match in _PROCLAMATION.finditer(text[:6000])]

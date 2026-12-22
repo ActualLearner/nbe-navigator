@@ -18,6 +18,10 @@ class OwnReferenceTests(SimpleTestCase):
             ("Operational Modality Directives N0. CGFB/10/2019", "CGFB/10/2019"),
             ("Banking Business Proclamation No. 1360/2025", "PROCLAMATION/1360"),
             ("Capital Market Proclamation No.1248-2021", "PROCLAMATION/1248"),
+            # A title names its own law first.
+            ("MFI/14/2002Penalty under Proclamation No. 40/1996", "MFI/14/2002"),
+            ("Rules, First Amendment, May 6 2026", ""),
+            ("1755175195171-pdf-114-2008", ""),
             ("National Digital Payment Strategy", ""),
             ("Annual Report 2023/24", ""),
         ):
