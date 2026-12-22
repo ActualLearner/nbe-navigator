@@ -1,11 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import DocumentsPage from '../pages/DocumentsPage'
 import { api } from '../lib/api'
 
-const { authState, documents } = vi.hoisted(() => ({
+const { authState, documents, groups } = vi.hoisted(() => ({
   authState: { user: null, loading: false },
+  groups: [{
+    slug: 'nbe', name: 'National Bank of Ethiopia',
+    categories: [{ name: 'Directives', count: 1 }, { name: 'Forms', count: 1 }, { name: 'Reports', count: 3 }],
+  }],
   documents: [
     {
       id: 7, title: 'Foreign exchange directive', category: 'Directives',
@@ -28,7 +32,9 @@ vi.mock('../lib/api', () => ({
 }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => authState }))
 vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-vi.mock('library:library', () => ({ default: { documents: { results: documents, count: 2, total_pages: 1 }, groups: [] } }))
+vi.mock('library:library', () => ({
+  default: { documents: { results: [], count: 0, total_pages: 1, category_counts: {}, sources: [] }, groups },
+}))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))
 vi.mock('../components/documents/LibraryFreshness', () => ({ default: () => null }))
@@ -44,17 +50,28 @@ function response(overrides = {}) {
   }
 }
 
-function Location() {
+function Layout() {
   const location = useLocation()
-  return <span data-testid="search-params">{location.search}</span>
+  return <>
+    <Link to="/documents">Documents</Link>
+    <span data-testid="search-params">{location.search}</span>
+    <span data-testid="state">{JSON.stringify(location.state)}</span>
+    <Outlet />
+  </>
 }
 
+let router
 async function renderIndex(path = '/documents') {
-  render(<MemoryRouter initialEntries={[path]}><DocumentsPage /><Location /></MemoryRouter>)
-  await waitFor(() => expect(api.documents.list).toHaveBeenCalled())
-  // The sources facet is returned only by the API, so it confirms the seed
-  // render has been replaced before interactions begin.
-  await screen.findByRole('checkbox', { name: /National Bank of Ethiopia/ })
+  router = createMemoryRouter([{
+    element: <Layout />,
+    children: [
+      { path: '/documents', element: <DocumentsPage /> },
+      { path: '/documents/:id', element: <p>One document</p> },
+      { path: '/auth', element: <p>Sign in</p> },
+    ],
+  }], { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  await act(async () => {}) // the API's answers
 }
 
 function queryParams() {
@@ -76,7 +93,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   authState.user = null
   api.documents.list.mockResolvedValue(response())
-  api.documents.categoriesGrouped.mockResolvedValue([])
+  api.documents.categoriesGrouped.mockResolvedValue(groups)
 })
 
 describe('document index clarity and filters', () => {
@@ -85,7 +102,7 @@ describe('document index clarity and filters', () => {
     expect(screen.getByRole('link', { name: 'Foreign exchange directive' })).toHaveAttribute('href', '/documents/7')
     expect(screen.getByRole('link', { name: 'Reporting template' })).toHaveAttribute('href', '/documents/8')
     expect(screen.getByRole('link', { name: /DOCX/i })).toHaveAttribute('href', documents[1].source_url)
-    expect(screen.getByText('Uploaded 2025')).toBeInTheDocument()
+    expect(screen.getByText('No date')).toBeInTheDocument()
   })
 
   it('announces the current result count politely', async () => {
@@ -225,5 +242,84 @@ describe('document index clarity and filters', () => {
     expect(rowControls.queryByRole('alert')).not.toBeInTheDocument()
     expect(api.documents.save).toHaveBeenCalledTimes(2)
     expect(api.documents.save).toHaveBeenLastCalledWith(7)
+  })
+
+  it('takes a document off the list of saved ones', async () => {
+    authState.user = { id: 'reader' }
+    api.documents.unsave.mockResolvedValue({})
+    api.documents.list.mockResolvedValue(response({ results: [{ ...documents[0], saved_by_current_user: true }], count: 1 }))
+    await renderIndex('/documents?saved=true')
+    api.documents.list.mockResolvedValue(response({ results: [], count: 0 }))
+    fireEvent.click(screen.getByRole('button', { name: /^Remove Foreign exchange directive/ }))
+    expect(await screen.findByRole('heading', { name: 'No documents matched' })).toBeInTheDocument()
+  })
+
+  it('returns to the same list after signing in', async () => {
+    await renderIndex('/documents?q=exchange&page=2')
+    fireEvent.click(screen.getByRole('button', { name: 'Save Foreign exchange directive' }))
+    expect(await screen.findByText('Sign in')).toBeInTheDocument()
+    expect(screen.getByTestId('state')).toHaveTextContent('{"from":"/documents?q=exchange&page=2"}')
+  })
+})
+
+describe('the address holds the list', () => {
+  const requested = () => api.documents.list.mock.calls.map(([{ q, category, page }]) => [q, category, page])
+  const currentPage = () => screen.getByRole('navigation', { name: 'Document pages' }).querySelector('[aria-current=page]')
+  const scroller = () => screen.getByRole('main').parentElement
+
+  beforeEach(() => { api.documents.list.mockResolvedValue(response({ count: 100, total_pages: 5 })) })
+
+  it('opens the page a link names, with one request', async () => {
+    await renderIndex('/documents?page=3')
+    expect(requested()).toEqual([['', '', 3]])
+    expect(currentPage()).toHaveTextContent('3')
+    expect(screen.getByText('Showing 49–50 of 100')).toBeInTheDocument()
+  })
+
+  it.each(['0', '-2', '1.5', 'x'])('reads page=%s as the first page', async value => {
+    await renderIndex(`/documents?page=${value}`)
+    expect(requested()).toEqual([['', '', 1]])
+  })
+
+  it('starts a new page at its top, and going back returns to the page and place', async () => {
+    await renderIndex('/documents?q=back')
+    scroller().scrollTop = 900
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }))
+    await waitFor(() => expect(currentPage()).toHaveTextContent('2'))
+    expect(scroller().scrollTop).toBe(0)
+
+    scroller().scrollTop = 700
+    fireEvent.click(screen.getByRole('link', { name: 'Foreign exchange directive' }))
+    await screen.findByText('One document')
+    await act(() => router.navigate(-1))
+    expect(currentPage()).toHaveTextContent('2')
+    expect(screen.getByRole('link', { name: 'Foreign exchange directive' })).toBeInTheDocument()
+    expect(scroller().scrollTop).toBe(700)
+  })
+
+  it('starts at page 1 when a filter changes, with one request', async () => {
+    await renderIndex('/documents?page=4')
+    fireEvent.click(screen.getByRole('checkbox', { name: /Directives/ }))
+    await waitFor(() => expect(queryParams().toString()).toBe('category=Directives'))
+    expect(requested()).toEqual([['', '', 4], ['', 'Directives', 1]])
+  })
+
+  it('shows everything again after a click on "Documents"', async () => {
+    await renderIndex('/documents?q=exchange&category=Directives')
+    scroller().scrollTop = 500
+    fireEvent.click(screen.getByRole('link', { name: 'Documents' }))
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search documents' })).toHaveValue(''))
+    expect(queryParams().toString()).toBe('')
+    expect(requested().at(-1)).toEqual(['', '', 1])
+    expect(scroller().scrollTop).toBe(0)
+    expect(screen.queryByRole('group', { name: 'Applied filters' })).not.toBeInTheDocument()
+  })
+
+  it('never shows the whole library as the answer to a search', async () => {
+    api.documents.list.mockReturnValue(new Promise(() => {}))
+    await renderIndex('/documents?q=unanswered')
+    expect(screen.getByRole('status')).toHaveTextContent('Updating documents…')
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /No documents/ })).not.toBeInTheDocument()
   })
 })

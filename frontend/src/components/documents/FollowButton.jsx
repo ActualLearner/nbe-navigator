@@ -1,26 +1,22 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
 import { Bell, BellRing } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { toast } from '../../lib/toast'
 import { api, getErrorMessage } from '../../lib/api'
+import { useSignIn } from '../../hooks/useSignIn'
 
 /**
  * Follow a law: an email when a later law replaces or amends it.
  * `followId` is the reader's entry, or null when they don't follow it.
  */
 export default function FollowButton({ documentId, followId, user, onChange }) {
-  const navigate = useNavigate()
-  const location = useLocation()
+  const signIn = useSignIn()
   const [busy, setBusy] = useState(false)
   const following = Boolean(followId)
 
   async function toggle() {
-    if (!user) {
-      navigate('/auth', { state: { from: location.pathname } })
-      return
-    }
+    if (!user) return signIn()
     setBusy(true)
     try {
       if (following) {

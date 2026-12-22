@@ -88,7 +88,7 @@ describe('Document detail route changes', () => {
     expect(screen.queryByText('Text for document 1')).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'AI summary' })).toHaveAttribute('aria-selected', 'true')
     openExtractedText()
-    await waitFor(() => expect(api.documents.get).toHaveBeenCalledWith('2', { includeMarkdown: true }))
+    await waitFor(() => expect(api.documents.get).toHaveBeenCalledWith(2, { includeMarkdown: true }))
     expect(await screen.findByText('Text for document 2')).toBeInTheDocument()
   })
 
@@ -96,7 +96,7 @@ describe('Document detail route changes', () => {
     const first = deferred()
     const second = deferred()
     api.documents.get.mockImplementation((id, options) => options?.includeMarkdown
-      ? (id === '1' ? first.promise : second.promise)
+      ? (id === 1 ? first.promise : second.promise)
       : Promise.resolve({ id: Number(id), title: `Document ${id}` }))
     renderRoute('/documents/1')
     openExtractedText()
