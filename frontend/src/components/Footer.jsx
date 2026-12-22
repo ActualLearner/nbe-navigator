@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 const PRODUCT_LINKS = [
   { label: 'Ask Birr AI', to: '/chat' },
   { label: 'Document index', to: '/documents' },
+  { label: "What's new", to: '/new' },
   { label: 'Account & alerts', to: '/account' },
 ]
 

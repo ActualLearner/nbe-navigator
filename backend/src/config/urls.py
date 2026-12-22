@@ -7,8 +7,10 @@ from django.conf import settings
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
+from django.views.decorators.cache import cache_control
 from django.views.decorators.csrf import csrf_exempt
 
+from documents.feeds import NewestDocumentsFeed
 from documents.views import SourceListView
 
 logger = logging.getLogger(__name__)
@@ -125,4 +127,6 @@ urlpatterns = [
     path("api/documents/", include("documents.urls")),
     path("api/alerts/", include("alerts.urls")),
     path("api/", include("chat.urls")),
+    # The site rewrites its /feed.xml to this one (frontend/vercel.json).
+    path("feed.xml", cache_control(public=True, max_age=900)(NewestDocumentsFeed())),
 ]

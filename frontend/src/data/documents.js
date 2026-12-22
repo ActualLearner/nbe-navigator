@@ -66,7 +66,12 @@ export const corpusStats = (() => {
   }
 })()
 
-/** Newest documents by publication date, for the landing "recently indexed" strip. */
-export const recentDocuments = [...snapshot]
-  .sort((a, b) => String(b.publication_date || '').localeCompare(String(a.publication_date || '')))
-  .slice(0, 4)
+const byNewest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''))
+
+/** Newest first, like the API: by publication date, then by when the library found them. */
+export const newestDocuments = [...snapshot]
+  .sort((a, b) => byNewest('publication_date')(a, b) || byNewest('created_at')(a, b))
+  .slice(0, 48)
+
+/** The landing "recently indexed" strip. */
+export const recentDocuments = newestDocuments.slice(0, 4)

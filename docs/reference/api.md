@@ -127,6 +127,27 @@ over the whole public index. HTML-page documents are never included.
 
 Auth: public (anonymous-friendly).
 
+### `GET /api/documents/status/`
+
+Auth: none. Cached for a minute. How fresh the library is and how much of it can be
+searched, in total and per active source:
+
+```json
+{
+  "last_checked_at": "2026-12-22T07:03:00Z", "documents": 985, "searchable": 164,
+  "sources": [{ "slug": "nbe", "name": "National Bank of Ethiopia", "last_checked_at": "…", "documents": 555, "searchable": 158 }]
+}
+```
+
+`last_checked_at` is the end of the last run that found the source's listings. A run
+during an outage, or one that only embedded, doesn't count.
+
+### `GET /feed.xml`
+
+Auth: none. Cached for 15 minutes. RSS 2.0 with the 50 newest library documents. Readers
+use the site's address, `https://birrai.tech/feed.xml`, which `frontend/vercel.json`
+rewrites to the API. `pubDate` is when the library found the document.
+
 ### `GET /api/documents/<document_id>/`
 
 Fetches one document metadata record.

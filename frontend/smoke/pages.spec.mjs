@@ -22,6 +22,7 @@ function respond(path) {
   if (path === '/api/sessions/7/') return session
   if (path === `/api/documents/${unseen.id}/`) return unseen
   if (path === `/api/documents/${known.id}/`) return known
+  if (path === '/api/documents/status/') return { last_checked_at: new Date().toISOString(), documents: 985, searchable: 164, sources: [] }
   if (path === '/api/documents/') return { count: 1, total_pages: 1, results: [known], categories: [], sources: [] }
   return []
 }
@@ -29,6 +30,7 @@ function respond(path) {
 const PAGES = [
   ['/', /official|documents/i],
   ['/documents', /official publications|documents/i],
+  ['/new', 'Sources checked just now · 985 documents · 164 ready for questions'],
   [`/documents/${known.id}`, known.title],
   [`/documents/${unseen.id}`, unseen.title],
   ['/chat', 'What would you like to know?'],

@@ -179,6 +179,7 @@ export const api = {
   documents: {
     // Public reads (anonymous-friendly); saving still requires auth.
     list: (params = {}) => publicRequest(withQuery('/api/documents/', params)),
+    status: () => publicRequest('/api/documents/status/'),
     saved: (params = {}) => request(withQuery('/api/documents/saved/', params)),
     get: (id, { includeMarkdown = false } = {}) =>
       publicRequest(withQuery(`/api/documents/${id}/`, { include_markdown: includeMarkdown ? 'true' : '' })),
