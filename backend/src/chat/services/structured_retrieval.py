@@ -18,8 +18,11 @@ from __future__ import annotations
 import calendar
 import re
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
-from django.db.models import Q
+from django.contrib.postgres.search import SearchQuery, SearchVector
+from django.db.models import F, Func, Q, QuerySet, Value
+from django.db.models.functions import Concat
 
 from documents.models import Document
 
@@ -48,6 +51,13 @@ class StructuredContext:
     matched_documents: tuple[MatchedDocument, ...] = field(default_factory=tuple)
     window_label: str | None = None
     categories: tuple[str, ...] = field(default_factory=tuple)
+    # Set when documents were narrowed by what they are about.
+    subject: str | None = None
+    # How many there were before a subject that matched none of them.
+    total_without_subject: int | None = None
+    temporal_selection: str | None = None
+    # Every matching document, not only the listed ones: what to search in.
+    scope_urls: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:
@@ -62,49 +72,61 @@ class StructuredContext:
                 urls.append(doc.source_url)
         return urls
 
-    def _fact_lines(self) -> list[str]:
-        """The factual lines, without any prompt header."""
-        scope_parts: list[str] = []
-        if self.categories:
-            scope_parts.append("category " + ", ".join(self.categories))
-        if self.window_label:
-            scope_parts.append(self.window_label)
-        scope = (" matching " + " / ".join(scope_parts)) if scope_parts else ""
+    def _scope(self) -> str:
+        """' in Directives (2024)': the category and date part of the filter."""
+        text = " in " + " or ".join(self.categories) if self.categories else ""
+        return text + (f" ({self.window_label})" if self.window_label else "")
 
-        lines = [f"- Total matching documents{scope}: {self.total_count}"]
-        if self.matched_documents:
-            shown = len(self.matched_documents)
-            lines.append(
-                f"- Showing {shown} of {self.total_count} (most recent first):"
-            )
-            for doc in self.matched_documents:
-                date_part = (
-                    f" — {doc.publication_label}" if doc.publication_label else ""
+    def _headline(self) -> str:
+        """One exact sentence on how many documents match."""
+        total, scope = self.total_count, self._scope()
+        if self.is_empty:
+            if not self.subject:
+                return f"No documents{scope} are in the collection."
+            text = f"No documents{scope} mention “{self.subject}” in their title or summary."
+            if self.total_without_subject:
+                text += (
+                    f" The collection has {self.total_without_subject}{scope} in all."
                 )
-                cat_part = f" [{doc.category}]" if doc.category else ""
-                lines.append(
-                    f"  * {doc.title}{cat_part}{date_part} "
-                    f"(document id {doc.id}; {doc.source_url})"
-                )
-        elif self.total_count == 0:
-            lines.append("- No documents in the collection match this request.")
-        return lines
+            return text
+        shown = len(self.matched_documents)
+        if self.temporal_selection in ("latest", "earliest") and shown == 1:
+            which = "most recent" if self.temporal_selection == "latest" else "earliest"
+            about = f" on “{self.subject}”" if self.subject else ""
+            return f"The {which} document{scope}{about}:"
+        documents = f"{total} document{'' if total == 1 else 's'}{scope}"
+        if self.subject:
+            verb, its = ("mentions", "its") if total == 1 else ("mention", "their")
+            documents += f" that {verb} “{self.subject}” in {its} title or summary"
+        if shown < total:
+            return f"The collection has {documents}. The {shown} most recent:"
+        return f"The collection has {documents}:"
 
     def as_prompt_block(self) -> str:
         """Render a compact, factual block for the generation prompt."""
-        header = (
+        lines = [
             "STRUCTURED DOCUMENT FACTS (from the document database — these "
-            "counts and dates are exact):"
-        )
-        return "\n".join([header] + self._fact_lines())
+            "counts and dates are exact):",
+            self._headline(),
+        ]
+        for doc in self.matched_documents:
+            date_part = f" — {doc.publication_label}" if doc.publication_label else ""
+            cat_part = f" [{doc.category}]" if doc.category else ""
+            lines.append(
+                f"  * {doc.title}{cat_part}{date_part} "
+                f"(document id {doc.id}; {doc.source_url})"
+            )
+        return "\n".join(lines)
 
     def as_answer_block(self) -> str:
-        """Render the facts as a user-facing answer (no prompt header).
-
-        The typed hand-off between retrieval and answering: callers never
-        strip headers off the prompt block with string surgery.
-        """
-        return "\n".join(self._fact_lines()).strip()
+        """Render the facts as a user-facing answer, in Markdown."""
+        items = [
+            f"- [{re.sub(r'([\[\]])', r'\\\1', doc.title)}]"
+            f"({quote(doc.source_url, safe=':/?&=%#+,;@~')})"
+            + (f", {doc.publication_label}" if doc.publication_label else "")
+            for doc in self.matched_documents
+        ]
+        return "\n".join([self._headline(), "", *items]).strip()
 
 
 def _publication_label(year: int | None, month: int | None) -> str:
@@ -150,6 +172,48 @@ def _matched_documents(docs) -> tuple[MatchedDocument, ...]:
     )
 
 
+def _about(
+    queryset: QuerySet[Document], subject: str, *, names_only: bool = False
+) -> QuerySet[Document]:
+    """Documents that are called, or whose summary mentions, ``subject``."""
+    if re.search(r"\.\w+$", subject):
+        # A literal filename needs an exact match: "March.pdf" does not
+        # establish the existence of "OtherMarch.pdf" (or vice versa).
+        return queryset.filter(Q(title__iexact=subject) | Q(filename__iexact=subject))
+    names = ("title", "filename")
+    # Word forms: "requirement" finds "requirements".
+    words = SearchVector(*names, *([] if names_only else ["summary"]), config="english")
+    matches = Q(words=SearchQuery(subject, config="english"))
+    # Names by letters and digits alone: "SBB/90/2024" finds "SBB-90-2024".
+    squeezed = re.sub(r"[\W_]+", "", subject)
+    if squeezed:
+        matches |= Q(names_squeezed__icontains=squeezed)
+    return queryset.alias(
+        words=words,
+        names_squeezed=Func(
+            Concat(*(Concat(name, Value("\n")) for name in names)),
+            Value(r"[ [:punct:]]"),
+            Value(""),
+            Value("g"),
+            function="regexp_replace",
+        ),
+    ).filter(matches)
+
+
+def _about_subject(
+    queryset: QuerySet[Document], plan: QueryPlan
+) -> QuerySet[Document] | None:
+    """Narrow to the plan's subject; None when it does not tell documents apart."""
+    subject = plan.subject or ""
+    if not plan.temporal_selection:
+        return _about(queryset, subject)
+    # "The latest X" is one document, so look for one that is called X. In "what
+    # does the latest annual report say about inflation?" none is: the subject
+    # is inside the report.
+    named = _about(queryset, subject, names_only=True)
+    return None if plan.topic_text and not named.exists() else named
+
+
 def build_structured_context(plan: QueryPlan) -> StructuredContext:
     """Run the metadata queries implied by the plan. Synchronous ORM."""
     queryset = Document.objects.without_text()
@@ -162,14 +226,15 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
         # Regulation).
         queryset = queryset.filter(id__in=list(plan.explicit_document_ids))
         total_count = queryset.count()
-        ordered = queryset.order_by("-upload_year", "-upload_month", "title", "id")[
-            :MAX_LISTED_DOCUMENTS
-        ]
+        matched = _matched_documents(
+            queryset.order_by("-upload_year", "-upload_month", "title", "id")[
+                :MAX_LISTED_DOCUMENTS
+            ]
+        )
         return StructuredContext(
             total_count=total_count,
-            matched_documents=_matched_documents(ordered),
-            window_label=None,
-            categories=(),
+            matched_documents=matched,
+            scope_urls=tuple(doc.source_url for doc in matched),
         )
 
     if plan.categories:
@@ -177,31 +242,15 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
     if plan.date_windows:
         queryset = _filter_by_windows(queryset, plan.date_windows)
 
-    if (
-        plan.topic_text
-        and plan.intent == "list"
-        and not plan.categories
-        and not plan.date_windows
-    ):
-        # Topic discovery: semantic handles it.
-        pass
-
-    if plan.availability_topic:
-        # Availability must not treat every document in a category as proof
-        # that a specifically requested subject exists.
-        # A literal filename also needs an exact match: "March.pdf" does not
-        # establish the existence of "OtherMarch.pdf" (or vice versa).
-        lookup = (
-            "iexact" if re.search(r"\.\w+$", plan.availability_topic) else "icontains"
-        )
-        matching_topic = Document.objects.filter(
-            Q(**{f"title__{lookup}": plan.availability_topic})
-            | Q(**{f"filename__{lookup}": plan.availability_topic})
-        )
-        if matching_topic.exists():
-            queryset = queryset.filter(id__in=matching_topic.values("id"))
+    subject, total_without_subject = plan.subject, None
+    if subject:
+        about = _about_subject(queryset, plan)
+        if about is None:
+            subject = None
         else:
-            queryset = queryset.none()
+            if not about.exists():
+                total_without_subject = queryset.count()
+            queryset = about
     elif plan.topic_text:
         exact_match = Document.objects.filter(
             Q(title__iexact=plan.topic_text) | Q(filename__iexact=plan.topic_text)
@@ -211,7 +260,8 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
 
     total_count = queryset.count()
 
-    sort_base = ["-upload_year", "-upload_month", "title", "id"]
+    newest_day = F("publication_date").desc(nulls_last=True)
+    sort_base = ["-upload_year", "-upload_month", newest_day, "title", "id"]
     if plan.temporal_selection == "earliest":
         sort_base = ["upload_year", "upload_month", "title", "id"]
         # Explicit handling of missing metadata: exclude them
@@ -227,13 +277,21 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
     elif plan.temporal_selection == "top_n":
         limit = 2
 
-    ordered = queryset.order_by(*sort_base)[:limit]
+    matched = _matched_documents(queryset.order_by(*sort_base)[:limit])
+    if plan.temporal_selection:
+        scope_urls = tuple(doc.source_url for doc in matched)
+    else:
+        scope_urls = tuple(queryset.order_by().values_list("source_url", flat=True))
 
     return StructuredContext(
         total_count=total_count,
-        matched_documents=_matched_documents(ordered),
+        matched_documents=matched,
         window_label=(
             ", ".join(w.label for w in plan.date_windows) if plan.date_windows else None
         ),
         categories=plan.categories,
+        subject=subject,
+        total_without_subject=total_without_subject,
+        temporal_selection=plan.temporal_selection,
+        scope_urls=scope_urls,
     )

@@ -81,7 +81,7 @@ class AnswerPipelineTests(TransactionTestCase):
         self.assertTrue(result.came_from_structured_facts)
         self.assertEqual(
             result.answer.splitlines()[0],
-            "- Total matching documents matching category Directives / 2024: 1",
+            "The collection has 1 document in Directives (2024):",
         )
         self.assertIn("Directive C", result.answer)
         self.assertEqual(result.source_urls, [doc.source_url])

@@ -4,7 +4,7 @@ import uuid
 
 from django.test import TestCase
 
-from chat.services.question_signals import build_plan
+from chat.services.question_signals import QueryPlan, build_plan
 from chat.services.structured_retrieval import build_structured_context
 from documents.tests.factories import create_document
 
@@ -69,7 +69,7 @@ class StructuredRetrievalTests(TestCase):
         plan = build_plan("Do you have the Space Laser directive?", today=_TODAY)
         ctx = build_structured_context(plan)
 
-        self.assertEqual(plan.availability_topic, "space laser")
+        self.assertEqual(plan.subject, "space laser")
         self.assertEqual(ctx.total_count, 0)
         self.assertEqual(ctx.matched_documents, ())
 
@@ -80,7 +80,7 @@ class StructuredRetrievalTests(TestCase):
         plan = build_plan("Do you have any directives?", today=_TODAY)
         ctx = build_structured_context(plan)
 
-        self.assertIsNone(plan.availability_topic)
+        self.assertIsNone(plan.subject)
         self.assertEqual(ctx.total_count, 2)
 
     def test_named_availability_matches_document_title(self):
@@ -105,7 +105,7 @@ class StructuredRetrievalTests(TestCase):
         ctx = build_structured_context(plan)
 
         self.assertTrue(plan.is_content_question)
-        self.assertEqual(plan.availability_topic, "foreign exchange")
+        self.assertEqual(plan.subject, "foreign exchange")
         self.assertEqual(ctx.total_count, 1)
         self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
 
@@ -124,7 +124,7 @@ class StructuredRetrievalTests(TestCase):
                 plan = build_plan(question, today=_TODAY)
                 ctx = build_structured_context(plan)
 
-                self.assertIsNone(plan.availability_topic)
+                self.assertIsNone(plan.subject)
                 self.assertEqual(ctx.total_count, 1)
                 self.assertEqual(
                     [doc.id for doc in ctx.matched_documents], [document.id]
@@ -137,7 +137,7 @@ class StructuredRetrievalTests(TestCase):
         plan = build_plan("Do you have any annual reports?", today=_TODAY)
         ctx = build_structured_context(plan)
 
-        self.assertIsNone(plan.availability_topic)
+        self.assertIsNone(plan.subject)
         self.assertEqual(ctx.total_count, 1)
         self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
 
@@ -179,7 +179,7 @@ class StructuredRetrievalTests(TestCase):
         plan = build_plan("Do you have SBB-90-2024.pdf?", today=_TODAY)
         ctx = build_structured_context(plan)
 
-        self.assertEqual(plan.availability_topic, "sbb-90-2024.pdf")
+        self.assertEqual(plan.subject, "sbb-90-2024.pdf")
         self.assertIsNone(plan.date_window)
         self.assertEqual(ctx.total_count, 1)
         self.assertEqual([doc.id for doc in ctx.matched_documents], [document.id])
@@ -200,7 +200,7 @@ class StructuredRetrievalTests(TestCase):
                 plan = build_plan(f"Do you have {filename}?", today=_TODAY)
                 missing = build_structured_context(plan)
 
-                self.assertEqual(plan.availability_topic, filename.lower())
+                self.assertEqual(plan.subject, filename.lower())
                 self.assertIsNone(plan.date_window)
                 self.assertEqual(missing.total_count, 0)
                 self.assertEqual(missing.matched_documents, ())
@@ -222,7 +222,7 @@ class StructuredRetrievalTests(TestCase):
 
         self.assertIn("Directives", plan.categories)
         self.assertIn("Regulation", plan.categories)
-        self.assertIsNone(plan.availability_topic)
+        self.assertIsNone(plan.subject)
         self.assertEqual(ctx.total_count, 2)
 
     def test_structured_facts_include_document_ids_for_inline_tags(self):
@@ -243,6 +243,102 @@ class StructuredRetrievalTests(TestCase):
         self.assertEqual(ctx.total_count, 3)
         self.assertEqual(
             [doc.id for doc in ctx.matched_documents], [latest.id, older.id]
+        )
+
+
+class SubjectTests(TestCase):
+    """Counts and lists cover what the question is about, not the whole category."""
+
+    def _make(self, title, summary="", month=1, category="Directives"):
+        return create_document(
+            filename=f"{title}.pdf",
+            title=title,
+            summary=summary,
+            category=category,
+            upload_year=2024,
+            upload_month=month,
+            source_url=f"https://nbe.gov.et/files/{uuid.uuid4().hex}.pdf",
+        )
+
+    def _context(self, question):
+        return build_structured_context(build_plan(question, today=_TODAY))
+
+    def test_count_covers_only_documents_about_the_subject(self):
+        named = self._make("Micro-Finance Licensing")
+        summarized = self._make("MFI/01/2024", "Rules for microfinance institutions.")
+        self._make("Reserve Requirements", "Rules for banks.")
+        self._make("Microfinance Proclamation", category="Proclamation")
+
+        ctx = self._context("How many directives are there about microfinance?")
+        self.assertEqual(
+            {doc.id for doc in ctx.matched_documents}, {named.id, summarized.id}
+        )
+        self.assertTrue(
+            ctx.as_answer_block().startswith(
+                "The collection has 2 documents in Directives or Domestic Directives that"
+                " mention “microfinance” in their title or summary:"
+            )
+        )
+
+    def test_a_subject_nothing_mentions_still_gives_the_total(self):
+        self._make("Reserve Requirements")
+        self._make("Capital Adequacy")
+        ctx = self._context("How many directives are there about space lasers?")
+        self.assertEqual(ctx.matched_documents, ())
+        self.assertEqual(
+            ctx.as_answer_block(),
+            "No documents in Directives or Domestic Directives mention “space lasers” in"
+            " their title or summary. The collection has 2 in Directives or Domestic"
+            " Directives in all.",
+        )
+
+    def test_a_directive_number_matches_however_it_is_written(self):
+        wanted = self._make("SBB-90-2024 Capital Rules")
+        self._make("SBB-91-2024 Other Rules")
+        for number in ("SBB/90/2024", "SBB-90-2024", "SBB 90 2024"):
+            with self.subTest(number=number):
+                plan = QueryPlan(
+                    intent="availability",
+                    temporal_selection=None,
+                    categories=(),
+                    subject=number.lower(),
+                    wants_availability=True,
+                )
+                ctx = build_structured_context(plan)
+                self.assertEqual([d.id for d in ctx.matched_documents], [wanted.id])
+
+    def test_latest_document_on_a_subject(self):
+        wanted = self._make("Foreign Exchange Directive", month=3)
+        self._make("Capital Directive", "Mentions foreign exchange.", month=5)
+        ctx = self._context("What is the latest directive on foreign exchange?")
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [wanted.id])
+
+    def test_a_subject_inside_the_latest_document_does_not_hide_it(self):
+        self._make("Annual Report 2022", category="Annual Report")
+        latest = self._make("Annual Report 2023", month=6, category="Annual Report")
+        ctx = self._context("What does the latest annual report say about inflation?")
+        self.assertEqual([doc.id for doc in ctx.matched_documents], [latest.id])
+
+    def test_questions_without_a_subject(self):
+        for question in (
+            "How many directives are there?",
+            "How many directives do you have in total?",
+            "List all directives",
+            "Show me the directives issued in the last 3 years",
+            "What directives were published in March 2024?",
+            "List directives from February or April 2026",
+            "What do the directives from last month require?",
+            "Compare the latest two directives",
+        ):
+            with self.subTest(question=question):
+                self.assertIsNone(build_plan(question, today=_TODAY).subject)
+
+    def test_answer_links_titles_without_internal_ids(self):
+        document = self._make("Rules [Amended]")
+        self.assertEqual(
+            self._context("List all directives").as_answer_block(),
+            "The collection has 1 document in Directives or Domestic Directives:\n\n"
+            f"- [Rules \\[Amended\\]]({document.source_url}), January 2024",
         )
 
 

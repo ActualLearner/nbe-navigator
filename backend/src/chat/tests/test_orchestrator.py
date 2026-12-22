@@ -90,7 +90,8 @@ class OrchestratorWiringTests(TransactionTestCase):
 
         # No prompt-header artifact may leak into the user-facing answer.
         self.assertNotIn("STRUCTURED DOCUMENT FACTS", result.answer)
-        self.assertIn("Total matching documents", result.answer)
+        self.assertIn("1 document in Directives (last month)", result.answer)
+        self.assertNotIn("document id", result.answer)
 
     def test_named_availability_does_not_add_unrelated_semantic_matches(self):
         unrelated = OrchestratorContentPathTests._make_doc(
@@ -187,6 +188,35 @@ class OrchestratorContentPathTests(TransactionTestCase):
         )
         # Unscoped retrieval passes no source_urls into the search call.
         self.assertIsNone(bot.vector_store.calls[0]["source_urls"])
+
+    def test_content_question_searches_every_document_of_the_category(self):
+        """A category says where to look: in all of it, not in its newest 20,
+        whose titles are not sources of the answer either."""
+        urls = [f"https://nbe.gov.et/files/{n}.pdf" for n in range(25)]
+        for n, url in enumerate(urls):
+            create_document(
+                filename=f"{n}.pdf",
+                title=f"Directive {n}",
+                category="Directives",
+                source_url=url,
+                upload_year=2000 + n,
+                upload_month=1,
+            )
+        bot = self._bot_with_docs(
+            "Bureaus need a licence [1].", [self._make_doc(urls[0], "bureau rules")]
+        )
+        events = list(
+            _drain(
+                bot.stream_answer(
+                    "Explain the directive on exchange bureaus", history=[]
+                )
+            )
+        )
+        done = events[-1]
+        self.assertEqual(set(bot.vector_store.calls[0]["source_urls"]), set(urls))
+        self.assertEqual(done["documents"], [])
+        self.assertEqual(done["result"].source_urls, [urls[0]])
+        self.assertEqual([c["source_url"] for c in done["citations"]], [urls[0]])
 
     def test_list_question_hits_group_by_document_path(self):
         """A 'list' intent question sets group_by_document=True; retrieval must

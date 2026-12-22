@@ -155,7 +155,7 @@ _DOCUMENT_TAG_INSTRUCTION = (
     "UI should appear in your answer, place on its own line the marker "
     "<<documents:id1,id2,...>> listing ONLY ids taken verbatim from those "
     "facts. Use the marker at most twice and only when matched documents "
-    "exist."
+    "exist. Never mention document ids anywhere else in your answer."
 )
 
 _SCOPED_DOCUMENT_NOTE = (
@@ -331,7 +331,7 @@ class RagChatBot:
 
         pinned_urls: list[str] = []
         if plan.explicit_document_ids and structured:
-            pinned_urls = structured.source_urls()
+            pinned_urls = list(structured.scope_urls)
 
         docs: list = []
         if plan.topic_text or not plan.has_structured_intent:
@@ -341,13 +341,13 @@ class RagChatBot:
             if plan.explicit_document_ids:
                 source_urls = pinned_urls
             elif plan.wants_availability:
-                source_urls = structured.source_urls() if structured else []
+                source_urls = list(structured.scope_urls) if structured else []
             elif (
                 structured
                 and structured.matched_documents
                 and plan.intent in ("fact", "summary", "comparison")
             ):
-                source_urls = structured.source_urls()
+                source_urls = list(structured.scope_urls)
             with sentry_sdk.start_span(
                 name="retrieval.semantic", op="retrieval.semantic"
             ):
@@ -356,6 +356,9 @@ class RagChatBot:
                     group_by_document=group_by_doc,
                     source_urls=source_urls,
                 )
+
+        if structured and not self._names_documents(plan, structured):
+            structured = None
 
         comparison_warning = None
         if plan.intent == "comparison":
@@ -398,6 +401,19 @@ class RagChatBot:
                         balanced_docs.append(d)
                 docs = balanced_docs
         return plan, structured, docs, comparison_warning
+
+    @staticmethod
+    def _names_documents(plan: QueryPlan, structured: StructuredContext) -> bool:
+        """Whether the listed documents belong in the answer.
+
+        In "explain the directive on exchange bureaus" the category only says where
+        to search. Listing its newest documents would present them as sources.
+        "Directives from last month" are a set worth showing, if all of it fits.
+        """
+        if plan.explicit_document_ids or plan.wants_documents or structured.is_empty:
+            return True
+        listed_all = structured.total_count == len(structured.matched_documents)
+        return bool(plan.date_windows) and listed_all
 
     def _qa_prompt(
         self, is_new_session: bool, *, is_document_scoped: bool = False
@@ -537,7 +553,8 @@ class RagChatBot:
                 return
 
             if structured and (
-                not plan.topic_text or (plan.availability_topic and structured.is_empty)
+                not plan.topic_text
+                or (plan.wants_availability and plan.subject and structured.is_empty)
             ):
                 result = AnswerResult(
                     answer=structured.as_answer_block(),
