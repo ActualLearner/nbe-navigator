@@ -5,6 +5,8 @@ Injection convention (issue #92): fakes are passed straight into
 patching, no environment mutation.
 """
 
+from unittest.mock import ANY, AsyncMock, call
+
 from asgiref.sync import async_to_sync
 from django.test import TestCase
 
@@ -47,28 +49,50 @@ class EmbedderIdempotencyTests(TestCase):
         self.assertEqual(len(second_results), len(first_results))
 
 
-class EmbedderUpsertSeamTests(TestCase):
-    """embed_document must clear a document's previous chunks before adding
-    new ones — on the production adapter this is what turns re-embedding from
-    an append into an upsert."""
-
-    def test_embed_document_deletes_previous_chunks_first(self):
-        from unittest.mock import AsyncMock
-
+class EmbedderReplaceTests(TestCase):
+    def test_old_chunks_are_deleted_after_the_new_ones_are_stored(self):
+        """The document stays searchable while it is embedded again."""
         doc = create_document(
-            filename="upsert.pdf",
-            title="Upsert",
-            source_url="https://nbe.gov.et/files/upsert.pdf",
+            filename="again.pdf", source_url="https://nbe.gov.et/files/again.pdf"
         )
         adapter = AsyncMock()
-        async_to_sync(embed_document)(
-            doc, "# Title\n\nBody content." * 10, adapter=adapter
+        adapter.aadd_documents.return_value = ["new-id"]
+
+        async_to_sync(embed_document)(doc, "Body content. " * 10, adapter=adapter)
+
+        self.assertEqual(
+            adapter.mock_calls,
+            [
+                call.aadd_documents(ANY, per_vector=1),
+                call.adelete_by_source_url(doc.source_url, keep=["new-id"]),
+            ],
         )
 
-        adapter.adelete_by_source_url.assert_awaited_once_with(
-            "https://nbe.gov.et/files/upsert.pdf"
+    def test_a_failed_run_leaves_the_old_chunks(self):
+        doc = create_document(filename="fails.pdf", source_url="https://x/fails.pdf")
+        adapter = AsyncMock()
+        adapter.aadd_documents.side_effect = RuntimeError("provider down")
+
+        with self.assertRaises(RuntimeError):
+            async_to_sync(embed_document)(doc, "Body content.", adapter=adapter)
+
+        adapter.adelete_by_source_url.assert_not_awaited()
+
+    def test_passages_without_english_are_left_out(self):
+        doc = create_document(filename="gazette.pdf", source_url="https://x/g.pdf")
+        adapter = AsyncMock()
+        english = "A person who makes taxable supplies shall register for tax. " * 16
+        amharic = "ታክስ የሚከፈልበት አቅርቦት የሚያከናውን ሰው ለታክስ መመዝገብ አለበት። " * 18
+
+        written = async_to_sync(embed_document)(
+            doc, f"{english}\n\n{amharic}", adapter=adapter
         )
-        adapter.aadd_documents.assert_awaited()
+
+        stored = [c for c_ in adapter.aadd_documents.mock_calls for c in c_.args[0]]
+        self.assertEqual(written, len(stored))
+        self.assertTrue(stored)
+        for chunk in stored:
+            self.assertIn("taxable supplies", chunk.page_content)
 
 
 class EmbedderMetadataTests(TestCase):

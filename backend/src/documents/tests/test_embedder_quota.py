@@ -28,7 +28,7 @@ from documents.services.errors import (
     EmbeddingDeferred,
     EmbeddingTooLarge,
 )
-from documents.tests.factories import create_document
+from documents.tests.factories import create_document, source
 
 PRODUCTION_TEXT = (
     "You exceeded your current quota, please check your plan and billing details. "
@@ -403,6 +403,71 @@ class EmbedPendingQuotaTests(TransactionTestCase):
                 "report.pdf",
             ],
         )
+
+    def _run(self, **kwargs):
+        adapter = AsyncMock()
+        with patch(
+            "documents.services.embedder.get_vector_store",
+            AsyncMock(return_value=adapter),
+        ):
+            result = etl.embed_pending_documents(**kwargs)
+        return result, [
+            (len(batch.args[0]), batch.kwargs["per_vector"])
+            for batch in adapter.aadd_documents.await_args_list
+        ]
+
+    def _long(self, name: str, paragraphs: int, **fields):
+        return create_document(
+            filename=name,
+            source_url=f"https://example.com/{name}",
+            extracted_markdown="\n\n".join(
+                f"Article {i} " + ("banking policy " * 60) for i in range(paragraphs)
+            ),
+            **fields,
+        )
+
+    @override_settings(EMBED_DAILY_CHUNK_BUDGET=20, EMBED_CHUNKS_PER_MINUTE=10**9)
+    def test_passages_share_vectors_when_the_backlog_exceeds_the_day(self):
+        doc = self._long("long law.pdf", 40)
+
+        result, batches = self._run()
+
+        self.assertEqual((result, batches), ((1, 0), [(20, 4), (20, 4)]))
+        doc.refresh_from_db()
+        self.assertEqual((doc.embedded, doc.rough_vectors), (True, True))
+        self.assertEqual(EmbeddingUsage.objects.get(day=self.today).chunks, 10)
+
+    @override_settings(EMBED_DAILY_CHUNK_BUDGET=50, EMBED_CHUNKS_PER_MINUTE=10**9)
+    def test_rough_documents_are_redone_once_nothing_waits(self):
+        rough = self._long("rough.pdf", 20, embedded=True, rough_vectors=True)
+        self._long("too long to redo.pdf", 60, embedded=True, rough_vectors=True)
+        new = self._long("new.pdf", 10)
+
+        result, batches = self._run()
+
+        self.assertEqual((result, batches), ((2, 0), [(10, 1), (20, 1)]))
+        rough.refresh_from_db()
+        new.refresh_from_db()
+        self.assertFalse(rough.rough_vectors or new.rough_vectors)
+
+    @override_settings(EMBED_DAILY_CHUNK_BUDGET=50, EMBED_CHUNKS_PER_MINUTE=10**9)
+    def test_rough_documents_wait_for_the_other_sources(self):
+        self._long("rough.pdf", 20, embedded=True, rough_vectors=True)
+        self._long("new.pdf", 10, source=source("mor"))
+
+        result, batches = self._run(source=source("nbe"))
+
+        self.assertEqual((result, batches), ((0, 0), []))
+
+    def test_a_document_without_english_leaves_the_queue(self):
+        doc = self._doc("amharic.pdf")
+        Document.objects.filter(pk=doc.pk).update(extracted_markdown="ታክስ ከፋይ " * 9)
+
+        result, batches = self._run()
+
+        self.assertEqual((result, batches), ((0, 0), []))
+        doc.refresh_from_db()
+        self.assertEqual((doc.embedded, doc.english_extracted), (False, False))
 
     def test_budget_already_spent_never_calls_embed_document(self):
         self._doc("spent.pdf")

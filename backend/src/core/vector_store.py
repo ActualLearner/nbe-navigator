@@ -11,6 +11,7 @@ calling for the adapter is cheap everywhere.
 
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -37,9 +38,13 @@ def metadata_source_filter(slug: str, doc_kind: str | None = None) -> dict:
 
 @runtime_checkable
 class VectorAdapter(Protocol):
-    async def aadd_documents(self, docs: list[Chunk]): ...
+    async def aadd_documents(
+        self, docs: list[Chunk], *, per_vector: int = 1
+    ) -> list[str]: ...
 
-    async def adelete_by_source_url(self, source_url: str) -> None: ...
+    async def adelete_by_source_url(
+        self, source_url: str, *, keep: Sequence[str] = ()
+    ) -> None: ...
 
     async def asearch(
         self,
@@ -69,12 +74,17 @@ class ProductionVectorAdapter:
     def __init__(self, store: PgVectorStore):
         self._store = store
 
-    async def aadd_documents(self, docs: list[Chunk]):
-        return await self._store.aadd_documents(docs)
+    async def aadd_documents(
+        self, docs: list[Chunk], *, per_vector: int = 1
+    ) -> list[str]:
+        """Store chunks and return their ids; ``per_vector`` neighbours share one."""
+        return await self._store.aadd_documents(docs, per_vector=per_vector)
 
-    async def adelete_by_source_url(self, source_url: str) -> None:
-        """Delete every chunk previously embedded for a document."""
-        await self._store.adelete_by_source_url(source_url)
+    async def adelete_by_source_url(
+        self, source_url: str, *, keep: Sequence[str] = ()
+    ) -> None:
+        """Delete a document's chunks, except the ids in ``keep``."""
+        await self._store.adelete_by_source_url(source_url, keep=keep)
 
     async def asearch(
         self,
@@ -96,49 +106,26 @@ class ProductionVectorAdapter:
 
 
 class DummyVectorAdapter:
-    """In-memory adapter for tests.
-
-    Stores documents grouped by `source` metadata key and supports
-    idempotent upserts by replacing previous entries for a source.
-    """
+    """In-memory adapter for tests, with the production adapter's contract."""
 
     def __init__(self):
-        # source_url -> list of documents
-        self._store: dict[str, list[dict]] = {}
+        self._chunks: dict[str, Chunk] = {}
 
-    async def aadd_documents(self, docs: list[Chunk]):
-        if not docs:
-            return
-        # Group incoming docs by source for idempotent upsert per source
-        grouped: dict[str, list[dict]] = {}
-        for d in docs:
-            meta = getattr(d, "metadata", {}) or {}
-            src = meta.get("source") or "unknown"
-            if src not in grouped:
-                grouped[src] = []
-            grouped[src].append(
-                {
-                    "text": getattr(d, "page_content", None)
-                    or getattr(d, "content", None),
-                    "metadata": meta,
-                }
-            )
-        for src, items in grouped.items():
-            self._store[src] = items
+    async def aadd_documents(
+        self, docs: list[Chunk], *, per_vector: int = 1
+    ) -> list[str]:
+        ids = [str(uuid4()) for _ in docs]
+        self._chunks.update(zip(ids, docs, strict=True))
+        return ids
 
-    async def adelete_by_source_url(self, source_url: str) -> None:
-        for key, docs in list(self._store.items()):
-            remaining = [
-                d for d in docs if d["metadata"].get("source_url") != source_url
-            ]
-            if len(remaining) != len(docs):
-                if remaining:
-                    self._store[key] = remaining
-                else:
-                    del self._store[key]
-
-    def clear(self) -> None:
-        self._store.clear()
+    async def adelete_by_source_url(
+        self, source_url: str, *, keep: Sequence[str] = ()
+    ) -> None:
+        self._chunks = {
+            chunk_id: chunk
+            for chunk_id, chunk in self._chunks.items()
+            if chunk_id in keep or chunk.metadata.get("source_url") != source_url
+        }
 
     async def asearch(
         self,
@@ -157,19 +144,15 @@ class DummyVectorAdapter:
             return []
         allowed_urls = set(source_urls) if source_urls is not None else None
         out: list[Chunk] = []
-        for docs in self._store.values():
-            for d in docs:
-                if query.lower() not in (d["text"] or "").lower():
-                    continue
-                meta = d["metadata"]
-                if (
-                    allowed_urls is not None
-                    and meta.get("source_url") not in allowed_urls
-                ):
-                    continue
-                if metadata_filter and not _metadata_matches(meta, metadata_filter):
-                    continue
-                out.append(Chunk(page_content=d["text"], metadata=meta))
+        for chunk in self._chunks.values():
+            if query.lower() not in chunk.page_content.lower():
+                continue
+            meta = chunk.metadata
+            if allowed_urls is not None and meta.get("source_url") not in allowed_urls:
+                continue
+            if metadata_filter and not _metadata_matches(meta, metadata_filter):
+                continue
+            out.append(chunk)
         return out[:k]
 
 

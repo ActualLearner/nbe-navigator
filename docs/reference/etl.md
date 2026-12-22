@@ -172,18 +172,25 @@ seven days, then the shortest, with a proclamation counted at a tenth of its len
 law. A directive harvested today does not wait behind the backlog, and the daily
 budget covers as many documents as it can. For each document:
 
-1. Split the persisted Markdown into chunks.
+1. Split the persisted Markdown into chunks. Chunks with almost no English (Amharic
+   text, rows of bare figures) are left out. A document with none left gets
+   `english_extracted=False`.
 2. Call the Gemini embedding provider through google-genai.
-3. Write vectors to the pgvector table.
+3. Write vectors to the pgvector table, then delete the document's older chunks.
 4. Mark `Document.embedded = True`.
 
-Batches are paced by `EMBED_CHUNKS_PER_MINUTE` and counted per Los Angeles day
-in `EmbeddingUsage` against `EMBED_DAILY_CHUNK_BUDGET`. Per-minute 429s wait
+While more documents wait than one day's budget covers, four neighbouring chunks share
+one vector and the document gets `rough_vectors=True`. Once no document waits, in any
+source, those are embedded again with one vector per chunk
+([ADR 0006](../adr/0006-shared-vectors-while-documents-wait.md)).
+
+Batches are paced by `EMBED_CHUNKS_PER_MINUTE`, in chunks. Vectors are counted per Los
+Angeles day in `EmbeddingUsage` against `EMBED_DAILY_CHUNK_BUDGET`. Per-minute 429s wait
 out the provider's retry hint (capped at 90 s) and retry the same batch; a
 daily quota signal raises `DailyQuotaError` and stops the stage cleanly. A
-document that does not fit today's remaining budget is deferred without
-deleting its old chunks, and is tried again in the next run. A
-document larger than the whole daily budget is an error. The stage stops
+document that does not fit today's remaining budget is deferred and tried again in
+the next run. A document larger than the whole daily budget is an error, unless it
+already has shared vectors, which it then keeps. The stage stops
 starting new documents after `EMBED_PASS_SECONDS`, and `sync_docs` caps the
 deadline so the stage finishes before the next hourly scheduler run. The
 document remains `embedded=False` with Markdown already saved, so the next run
@@ -270,12 +277,11 @@ Embedding behavior:
 - Batch chunks using `CHUNKS_PER_BATCH`.
 - Pace batches with `EMBED_CHUNKS_PER_MINUTE` (default 60) to leave per-minute
   headroom for chat question embeddings.
-- Track chunks sent each Los Angeles day in `EmbeddingUsage` and stop at
+- Track vectors requested each Los Angeles day in `EmbeddingUsage` and stop at
   `EMBED_DAILY_CHUNK_BUDGET` (default 800), preserving per-day headroom for
   chat.
-- Defer a document that does not fit today's remaining budget without deleting
-  its old chunks, so it stays first in line tomorrow. A document larger than
-  the whole daily budget is an error.
+- Defer a document that does not fit today's remaining budget, so it stays first in
+  line tomorrow.
 - Stop starting new documents after `EMBED_PASS_SECONDS` (default 1200);
   `sync_docs` caps the stage deadline at 45 minutes after the command starts.
 - Wait and retry per-minute 429/resource-exhaustion errors; raise

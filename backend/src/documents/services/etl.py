@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from django.db.models import (
     F,
     Q,
     QuerySet,
+    Sum,
     When,
 )
 from django.db.models.functions import Length
@@ -32,7 +34,12 @@ from documents.connectors.base import (
 )
 from documents.models import Document, Source
 from documents.services import ocr
-from documents.services.embedder import EmbedPass, embed_document
+from documents.services.chunking import NEW_CHARACTERS_PER_CHUNK
+from documents.services.embedder import (
+    ROUGH_CHUNKS_PER_VECTOR,
+    EmbedPass,
+    embed_document,
+)
 from documents.services.embedding_lock import embedding_run_lock, ocr_run_lock
 from documents.services.errors import (
     DailyQuotaError,
@@ -497,15 +504,48 @@ def _one_at_a_time(queryset):
             yield row
 
 
-async def _embed_in_own_loop(doc, markdown_text: str, embed_pass: EmbedPass) -> int:
+async def _embed_in_own_loop(doc, embed_pass: EmbedPass, per_vector: int) -> int:
     """Embed one document in this asyncio.run(), then close the Gemini client
     the loop opened: its pooled connections must not outlive the loop (#256)."""
     from core.embeddings import aclose_embeddings
 
     try:
-        return await embed_document(doc, markdown_text, embed_pass=embed_pass)
+        return await embed_document(
+            doc, doc.extracted_markdown, embed_pass=embed_pass, per_vector=per_vector
+        )
     finally:
         await aclose_embeddings()
+
+
+def _embedding_queue(source, budget: int) -> Iterator[tuple[Document, int]]:
+    """Yield documents to embed, each with how many passages share a vector.
+
+    Documents without vectors come first, several passages to one vector unless all
+    of them fit today's budget. When none is left, in any source, the documents that
+    were embedded that way are redone passage by passage.
+    """
+    with_text = (
+        # English-only extraction (#69, D4/D5): documents without English stay out
+        # of the vector store for good.
+        Document.objects.exclude(english_extracted=False)
+        .exclude(extracted_markdown__isnull=True)
+        .exclude(extracted_markdown="")
+    )
+    waiting = with_text.filter(embedded=False)
+    rough = with_text.filter(embedded=True, rough_vectors=True)
+
+    def in_order(queryset):
+        if source is not None:
+            queryset = queryset.filter(source=source)
+        return _one_at_a_time(_short_laws_first(queryset))
+
+    characters = waiting.aggregate(total=Sum(Length("extracted_markdown")))["total"]
+    all_fit = (characters or 0) / NEW_CHARACTERS_PER_CHUNK <= budget
+    for document in in_order(waiting):
+        yield document, 1 if all_fit else ROUGH_CHUNKS_PER_VECTOR
+    if not waiting.exists():
+        for document in in_order(rough):
+            yield document, 1
 
 
 def _embed_pending_documents(
@@ -515,37 +555,28 @@ def _embed_pending_documents(
     embed_ok = embed_err = 0
     embed_pass = EmbedPass.from_settings(deadline)
 
-    queryset = (
-        Document.objects.filter(embedded=False)
-        # English-only extraction (#69, D4/D5): documents that are >90%
-        # Ethiopic stay out of the vector store for good.
-        .exclude(english_extracted=False)
-        .exclude(extracted_markdown__isnull=True)
-        .exclude(extracted_markdown="")
-    )
-    if source is not None:
-        queryset = queryset.filter(source=source)
-    for doc in _one_at_a_time(_short_laws_first(queryset)):
+    for doc, per_vector in _embedding_queue(source, embed_pass.remaining_today()):
         if embed_pass.expired():
             logger.info("Embedding time budget reached; stopping pass.")
             break
-        remaining = embed_pass.remaining_today()
-        if remaining <= 0:
+        if embed_pass.remaining_today() <= 0:
             logger.info(
-                "Daily embedding budget spent (%d chunks today); stopping pass.",
+                "Daily embedding budget spent (%d vectors today); stopping pass.",
                 embed_pass.used_today(),
             )
             break
-        markdown_text = doc.extracted_markdown or ""
         try:
-            n = asyncio.run(_embed_in_own_loop(doc, markdown_text, embed_pass))
-            logger.info("Embedded %s chunks: %s", n, doc.filename)
-            Document.objects.filter(pk=doc.pk).update(embedded=True)
-            embed_ok += 1
+            n = asyncio.run(_embed_in_own_loop(doc, embed_pass, per_vector))
+            if n:
+                logger.info("Embedded %s chunks: %s", n, doc.filename)
+                embed_ok += 1
+            else:
+                Document.objects.filter(pk=doc.pk).update(english_extracted=False)
         except EmbeddingDeferred as exc:
             logger.info("Deferred %s: %s", doc.filename, exc)
-            continue
         except EmbeddingTooLarge as exc:
+            if doc.embedded:
+                continue  # it keeps the vectors it has
             logger.error(
                 "Error embedding %s: %s; raise EMBED_DAILY_CHUNK_BUDGET",
                 doc.filename,
@@ -554,7 +585,7 @@ def _embed_pending_documents(
             embed_err += 1
         except DailyQuotaError:
             logger.warning(
-                "Gemini daily quota reached after %d chunks today (budget %d); "
+                "Gemini daily quota reached after %d vectors today (budget %d); "
                 "stopping.",
                 embed_pass.used_today(),
                 embed_pass.daily_budget,

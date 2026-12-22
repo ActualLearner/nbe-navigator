@@ -153,6 +153,9 @@ class Document(models.Model):
     # change in place; a re-harvest skips re-embedding unless this changes.
     content_hash = models.CharField(max_length=64, null=True, blank=True)  # noqa: DJ001  # NULL = never hashed
     embedded = models.BooleanField(default=False)
+    # Several passages share one vector (ADR 0006). Redone passage by passage once
+    # no document waits for its first vectors.
+    rough_vectors = models.BooleanField(default=False, db_default=False)
     # Fetch backoff: consecutive failed downloads, and when to try again.
     # Dead links cost one request per backoff window instead of every run.
     fetch_failures = models.PositiveSmallIntegerField(default=0)

@@ -11,6 +11,7 @@ from documents.services.language_filter import (
     NON_ENGLISH_RATIO,
     ethiopic_ratio,
     filter_english_blocks,
+    has_english,
 )
 
 AMHARIC_BLOCK = "ይህ የአማርኛ መግለጫ ነው። ሁሉም ቃላት የኢትዮጵያ ፊደል ይጠቀማሉ።"
@@ -59,6 +60,22 @@ class EthiopicRatioTests(TestCase):
     def test_empty_text_is_zero(self):
         self.assertEqual(ethiopic_ratio(""), 0.0)
         self.assertEqual(ethiopic_ratio("   \n  "), 0.0)
+
+
+class HasEnglishTests(TestCase):
+    def test_what_a_question_can_find(self):
+        for text, expected in (
+            ("The registration threshold is 2,000,000 Birr.", True),
+            ("የምዝገባ ወሰን The registration threshold is 2,000,000 Birr.", True),
+            ("ታክስ የሚከፈልበት አቅርቦት VAT", False),
+            # Amharic in a font from before Unicode, as extracted from a gazette.
+            ("¾T>cÖ¨< ¾¨<k“ ðnÉ፡ G) ¾}sS<” eU“ ›É^h”' K) ¾}sS<” Å[Í'", False),
+            ("121.6 129.1 113.0 144.8 130.8 93.1 137.9 89.4", False),
+            ("Coffee 121.6 129.1 113.0 Oilseeds 130.8 93.1", True),
+            ("", False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(has_english(text), expected)
 
 
 class FilterEnglishBlocksTests(TestCase):
