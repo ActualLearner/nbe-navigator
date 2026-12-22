@@ -21,8 +21,10 @@ markers back to documents and pages afterwards (``citations``, #270).
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
+from math import ceil
 from textwrap import shorten
 from typing import Any
 
@@ -33,6 +35,7 @@ from django.utils import timezone
 from core.llm import build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
+from documents.services.law_status import later_law_urls
 
 from .citations import (
     Citation,
@@ -49,6 +52,9 @@ from .structured_retrieval import StructuredContext, build_structured_context
 # How many chunks semantic retrieval fetches per question. Check a change with
 # `manage.py run_retrieval_eval`: 5 chunks missed 5 of 48 passages that 10 find.
 RETRIEVAL_K = 10
+# Passages added from laws that replaced or amended the ones found. For ten questions
+# answered by an amendment (Dec 2026) the search alone found 4; 4 more found 9, 6 all.
+LATER_LAWS_K = 6
 
 # D21: the answer LLM may place this marker on its own line where a
 # document-list UI belongs; it is stripped before display/persistence and the
@@ -136,7 +142,8 @@ _BASE_SYSTEM = (
     '- An excerpt headed "No longer in force" is history: never give its rule as '
     "today's. If the law that replaced it isn't among the excerpts, say that the "
     'rule was replaced and by which law. Where an excerpt is headed "Amended by" '
-    "and the amendment is here too, the amendment wins.\n"
+    "and the amendment is here too, the amendment wins, for the cases it names; "
+    "the older rule still holds for the others.\n"
     "- The reader can't see the excerpts, so never mention excerpts, context or "
     "structured facts. If the answer isn't there, say in one sentence that you "
     "couldn't find it in the documents you can search, then give the closest thing "
@@ -307,9 +314,42 @@ class RagChatBot:
         )
         return number_excerpts(docs, documents)
 
+    async def _from_later_laws(self, query: str, docs: list) -> list:
+        """The best passages of the laws that replaced or amended the ones found.
+
+        An amendment is a few lines long and names articles, not subjects, so the
+        search ranks it below the older text it changes.
+        """
+        urls = {url for doc in docs if (url := self._doc_source_url(doc))}
+        later = await sync_to_async(later_law_urls)(urls) if urls else []
+        if not later:
+            return []
+        return await self.vector_store.asearch(query, k=LATER_LAWS_K, source_urls=later)
+
+    @classmethod
+    def _balance_comparison(cls, docs: list) -> tuple[list, str | None]:
+        """Give each compared document an equal share, or warn that there is only one."""
+        documents = {url for doc in docs if (url := cls._doc_source_url(doc))}
+        if len(documents) < 2:
+            return docs, (
+                "Only one document was found for this comparison. Compare what "
+                "it says about both sides. If one side needs another document, "
+                "say that you couldn't find it."
+            )
+        share = ceil(len(docs) / len(documents))
+        taken: Counter[str] = Counter()
+        balanced = []
+        for doc in docs:
+            url = cls._doc_source_url(doc)
+            if url and taken[url] >= share:
+                continue
+            taken[url or ""] += 1
+            balanced.append(doc)
+        return balanced, None
+
     # ── Context assembly ──────────────────────────────────────────────────────
 
-    async def _gather_context(  # noqa: C901  # baseline 2026-12; split when next changed
+    async def _gather_context(
         self,
         question: str,
         history: list[BaseMessage],
@@ -338,6 +378,7 @@ class RagChatBot:
             pinned_urls = list(structured.scope_urls)
 
         docs: list = []
+        standalone = question
         if plan.topic_text or not plan.has_structured_intent:
             standalone = await self._standalone_question(question, history)
             group_by_doc = plan.intent == "list" and not structured
@@ -366,45 +407,9 @@ class RagChatBot:
 
         comparison_warning = None
         if plan.intent == "comparison":
-            from math import ceil
-
-            doc_urls = []
-            for d in docs:
-                m = (
-                    getattr(d, "metadata", {})
-                    if not isinstance(d, dict)
-                    else d.get("metadata", {})
-                )
-                u = m.get("source_url")
-                if u:
-                    doc_urls.append(u)
-            unique_urls = list(set(doc_urls))
-            if len(unique_urls) < 2:
-                comparison_warning = (
-                    "Only one document was found for this comparison. Compare what "
-                    "it says about both sides. If one side needs another document, "
-                    "say that you couldn't find it."
-                )
-            elif unique_urls:
-                max_per_source = ceil(len(docs) / len(unique_urls))
-                from collections import Counter
-
-                url_counts: Counter[str] = Counter()
-                balanced_docs = []
-                for d in docs:
-                    m = (
-                        getattr(d, "metadata", {})
-                        if not isinstance(d, dict)
-                        else d.get("metadata", {})
-                    )
-                    url = m.get("source_url")
-                    if url:
-                        if url_counts[url] < max_per_source:
-                            balanced_docs.append(d)
-                            url_counts[url] += 1
-                    else:
-                        balanced_docs.append(d)
-                docs = balanced_docs
+            docs, comparison_warning = self._balance_comparison(docs)
+        elif plan.intent in ("fact", "summary") and not plan.explicit_document_ids:
+            docs = docs + await self._from_later_laws(standalone, docs)
         return plan, structured, docs, comparison_warning
 
     @staticmethod
