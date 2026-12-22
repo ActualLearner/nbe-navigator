@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 */
 const ROTATIONS = Array.from({ length: 24 }, (_, i) => i * 7.5)
 
-export default function Guilloche({ className, style }) {
+export default function Guilloche({ className = '', style = undefined }) {
   return (
     <svg
       viewBox="0 0 600 600"

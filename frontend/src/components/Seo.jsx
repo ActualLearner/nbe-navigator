@@ -5,7 +5,7 @@ import { canonicalUrl } from '@/lib/seo'
  * Per-route document head for SEO. Rendered into the prerendered HTML at build
  * time (via vite-react-ssg / react-helmet-async) and updated on the client.
  */
-export default function Seo({ title, description, path, type = 'website', jsonLd }) {
+export default function Seo({ title, description, path, type = 'website', jsonLd = null }) {
   const url = canonicalUrl(path)
   return (
     <Head>

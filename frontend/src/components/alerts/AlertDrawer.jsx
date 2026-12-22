@@ -15,7 +15,7 @@ import { api, getErrorMessage } from '../../lib/api'
 import { toast } from '../../hooks/useToast'
 import { cn } from '../../lib/utils'
 
-export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
+export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
   const navigate = useNavigate()
   const [alerts, setAlerts] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -185,9 +185,8 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
               {alerts.map((item) => (
                 <div
                   key={item.id}
-                  onClick={() => handleAlertClick(item)}
                   className={cn(
-                    'group relative flex cursor-pointer items-start gap-3 rounded-lg p-3 text-left transition-colors hover:bg-muted/60',
+                    'group relative flex items-start gap-3 rounded-lg p-3 text-left transition-colors hover:bg-muted/60',
                     !item.is_read ? 'bg-accent/40 font-medium' : 'text-muted-foreground'
                   )}
                 >
@@ -208,9 +207,14 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
                         <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="Unread" />
                       )}
                     </div>
-                    <p className="line-clamp-2 text-xs text-foreground mt-0.5">
+                    {/* The overlay makes the whole row the click target. */}
+                    <button
+                      type="button"
+                      onClick={() => handleAlertClick(item)}
+                      className="mt-0.5 line-clamp-2 text-left text-xs text-foreground after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                    >
                       {item.document_title || item.document_filename}
-                    </p>
+                    </button>
                     <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                       <span>{item.category || 'Directives'}</span>
                       {item.publication_date && (
@@ -224,7 +228,7 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="size-7 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="relative size-7 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
                     title={item.is_read ? 'Mark as unread' : 'Mark as read'}
                     onClick={(e) => handleMarkRead(e, item.id, item.is_read)}
                   >
@@ -259,5 +263,3 @@ export function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
     </Sheet>
   )
 }
-
-export default AlertDrawer

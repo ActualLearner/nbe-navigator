@@ -167,3 +167,6 @@ backend/test.db
 # Claude Code: settings.json and hooks are shared, the rest is personal
 .claude/settings.local.json
 .claude/worktrees/
+
+# Left behind by an interrupted frontend build
+frontend/.vite-react-ssg-temp/

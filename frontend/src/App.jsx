@@ -16,12 +16,6 @@ function LoadingScreen() {
   )
 }
 
-function PrivateRoute({ children }) {
-  const { user, loading } = useAuth()
-  if (loading) return <LoadingScreen />
-  return user ? children : <Navigate to="/auth" replace />
-}
-
 // Account settings belong to a signed-in account, so guests are sent to
 // /auth; signing in there brings their chats into the account. Chat itself
 // is not gated: a guest identity is provisioned silently on /chat (see

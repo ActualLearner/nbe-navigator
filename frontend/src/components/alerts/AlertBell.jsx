@@ -1,12 +1,11 @@
 import { lazy, Suspense, useState, useEffect, useCallback } from 'react'
 
 import { Bell } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { api } from '../../lib/api'
 
 const AlertDrawer = lazy(() => import('./AlertDrawer'))
 
-export function AlertBell({ user }) {
+export default function AlertBell({ user }) {
   const [open, setOpen] = useState(false)
   const [drawerMounted, setDrawerMounted] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -66,5 +65,3 @@ export function AlertBell({ user }) {
     </>
   )
 }
-
-export default AlertBell

@@ -1,5 +1,5 @@
 import { History, Menu } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Composer from '../components/Composer'
 import MessageList from '../components/MessageList'
@@ -54,18 +54,15 @@ function saveSidebarPrefs(prefs) {
   }
 }
 
+function subscribeToResize(onChange) {
+  window.addEventListener('resize', onChange)
+  return () => window.removeEventListener('resize', onChange)
+}
+
+// /chat is prerendered without a window, as the narrow layout. The third
+// argument makes hydration start from that same layout, then switch.
 function useIsNarrow() {
-  // SSR-safe: /chat is prerendered by vite-react-ssg (ungated default identity),
-  // so the initial read must not touch window during the Node render pass.
-  const [narrow, setNarrow] = useState(() =>
-    typeof window === 'undefined' ? true : window.innerWidth < 768
-  )
-  useEffect(() => {
-    const update = () => setNarrow(window.innerWidth < 768)
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-  }, [])
-  return narrow
+  return useSyncExternalStore(subscribeToResize, () => window.innerWidth < 768, () => true)
 }
 
 function ChatPage() {
@@ -110,20 +107,23 @@ function ChatPage() {
   // provisioned silently — no guest concept, no auth step.
   useEffect(() => {
     if (!authLoading && !user) {
-      ensureSession().catch(() => {})
+      ensureSession().catch(() => setSessionsLoading(false))
     }
   }, [authLoading, user, ensureSession])
 
-  useEffect(() => {
-    api.sessions.list()
-      .then(data => setSessions(Array.isArray(data) ? data : (data.results || [])))
-      .catch(console.error)
-      .finally(() => setSessionsLoading(false))
-  }, [])
-
-  // Follows the identity: a first visit provisions the guest after mount,
-  // and signing in swaps it for the account's own allowance.
+  // Both follow the identity: a first visit provisions the guest after mount,
+  // and signing in swaps it for the account's own chats and allowance.
   const userId = user?.id
+  useEffect(() => {
+    if (!userId) return undefined
+    let alive = true
+    api.sessions.list()
+      .then(data => { if (alive) setSessions(Array.isArray(data) ? data : (data.results || [])) })
+      .catch(console.error)
+      .finally(() => { if (alive) setSessionsLoading(false) })
+    return () => { alive = false }
+  }, [userId])
+
   useEffect(() => {
     if (!userId) return undefined
     let alive = true

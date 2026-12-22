@@ -1,7 +1,10 @@
 /* Shared formatting helpers for document metadata and URLs. */
 
-/** "YYYY" | "YYYY-MM" | "YYYY-MM-DD" → "Mar 2026" / "March 2026" / "Mar 21, 2026". */
-export function formatPublicationLabel(value, { fallbackYear, style = 'short' } = {}) {
+/**
+ * @param {string | null | undefined} value
+ * @param {{ fallbackYear?: number | null, style?: "short" | "long" }} [options]
+ * "YYYY" | "YYYY-MM" | "YYYY-MM-DD" → "Mar 2026" / "March 2026" / "Mar 21, 2026". */
+export function formatPublicationLabel(value, { fallbackYear = null, style = 'short' } = {}) {
   if (!value) return fallbackYear ? String(fallbackYear) : 'Unknown'
   const [year, month, day] = String(value).split('-')
   if (!month) return year

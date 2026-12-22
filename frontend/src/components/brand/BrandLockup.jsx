@@ -8,7 +8,7 @@ const SIZES = {
   lg: { mark: 'lg', name: 'text-xl' },
 }
 
-export default function BrandLockup({ size = 'md', to = '/', className }) {
+export default function BrandLockup({ size = 'md', to = '/', className = '' }) {
   const tokens = SIZES[size] || SIZES.md
   const content = (
     <>

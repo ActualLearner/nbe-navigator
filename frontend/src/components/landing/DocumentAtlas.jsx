@@ -72,7 +72,7 @@ export default function DocumentAtlas() {
   }
 
   return (
-    <figure className="document-atlas research-enter" style={{ '--entry-delay': '90ms' }}>
+    <figure className="document-atlas research-enter" style={/** @type {React.CSSProperties} */ ({ '--entry-delay': '90ms' })}>
       {document ? (
         <>
           <div className="atlas-scene" role="group" aria-label="Featured publications" ref={sceneRef} onPointerMove={followPointer} onPointerLeave={resetPointer}>
@@ -102,7 +102,7 @@ export default function DocumentAtlas() {
                     data-active={selected === index}
                     onPointerEnter={() => setSelected(index)}
                     onFocus={() => setSelected(index)}
-                    style={{ '--paper-x': placement.x, '--paper-y': placement.y, '--paper-angle': placement.angle }}
+                    style={/** @type {React.CSSProperties} */ ({ '--paper-x': placement.x, '--paper-y': placement.y, '--paper-angle': placement.angle })}
                   >
                     <DocumentCover document={item} />
                     <span className="atlas-paper-tab">{item.category || 'Publication'}</span>

@@ -71,7 +71,7 @@ function DocumentDetail({ documentId }) {
   // detail (per-user saved state, created_at) and merges it in. Extracted
   // markdown is lazy-fetched the first time its tab is opened.
   const seed = getDocumentById(documentId)
-  const [doc, setDoc] = useState(seed)
+  const [doc, setDoc] = useState(/** @type {any} */ (seed)) // the snapshot is a subset of the API document
   const [loading, setLoading] = useState(!seed)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

@@ -45,7 +45,7 @@ function loadPosthog() {
           posthogPromise = null
           return null
         }
-        const posthog = module.default ?? module
+        const posthog = module.default
         if (!initialized) {
           posthog.init(posthogKey, POSTHOG_OPTIONS)
           initialized = true
