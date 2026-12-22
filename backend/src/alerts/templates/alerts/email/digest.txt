@@ -1,0 +1,21 @@
+{% autoescape off %}{{ subject }}
+{% for item in changes %}
+{{ item.title }}
+This changes {{ item.law }}, which you follow.
+{% if item.summary %}{{ item.summary }}
+{% endif %}{{ item.url }}
+Official file: {{ item.official_url }}
+{% endfor %}{% for item in new %}
+{{ item.title }}
+{{ item.source }}{% if item.category %} · {{ item.category }}{% endif %}{% if item.date %} · {{ item.date|date:"F Y" }}{% endif %}
+{% if item.summary %}{{ item.summary }}
+{% endif %}{{ item.url }}
+Official file: {{ item.official_url }}
+{% endfor %}{% if more %}
+{{ more }} more: {{ new_url }}
+{% endif %}
+---
+You asked Birr AI for these emails.
+Choose what you get: {{ preferences_url }}
+Stop all emails: {{ unsubscribe_url }}
+{% endautoescape %}

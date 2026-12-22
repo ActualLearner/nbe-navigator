@@ -36,6 +36,7 @@ class AlertSubscription(models.Model):
         blank=True,
         related_name="alert_subscriptions",
     )
+    # Unused since emails carry a signed link; to be dropped once that is live.
     unsubscribe_token = models.CharField(
         max_length=64, unique=True, default=generate_unsubscribe_token
     )

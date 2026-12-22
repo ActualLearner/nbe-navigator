@@ -1,0 +1,7 @@
+          <div style="margin:18px 0 0 0;padding:18px 0 0 0;border-top:1px solid #e8decf;">
+            <a href="{{ item.url }}" style="font-size:16px;line-height:1.45;color:#b1552b;text-decoration:none;">{{ item.title }}</a>
+            {% if item.law %}<p style="margin:6px 0 0 0;font-size:14px;line-height:1.6;">This changes {{ item.law }}.</p>{% endif %}
+            <p style="margin:4px 0 0 0;font-size:13px;color:#6e645e;">{{ item.source }}{% if item.category %} &middot; {{ item.category }}{% endif %}{% if item.date %} &middot; {{ item.date|date:"F Y" }}{% endif %}</p>
+            {% if item.summary %}<p style="margin:10px 0 0 0;font-size:14px;line-height:1.6;">{{ item.summary }}</p>{% endif %}
+            <p style="margin:10px 0 0 0;font-size:13px;"><a href="{{ item.official_url }}" style="color:#6e645e;">Official file</a></p>
+          </div>

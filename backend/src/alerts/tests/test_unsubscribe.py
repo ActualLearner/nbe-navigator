@@ -1,100 +1,72 @@
 import uuid
+from urllib.parse import urlsplit
 
 from django.test import TestCase, override_settings
-from django.urls import resolve
 from rest_framework.test import APIClient
 
-from alerts.models import AlertSubscription
+from alerts.models import AlertSubscription, WatchlistEntry
 from alerts.services.mailer import unsubscribe_url
-from documents.tests.factories import source
+from documents.tests.factories import create_document, source
 from users.models import User
 
+ONE_CLICK = {"List-Unsubscribe": "One-Click"}
 
+
+def _user(name: str) -> User:
+    return User.objects.create(public_id=uuid.uuid4(), email=f"{name}@example.com")
+
+
+@override_settings(SITE_URL="https://site.example", BACKEND_URL="https://api.example")
 class UnsubscribeTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
-        self.user = User.objects.create(public_id=uuid.uuid4(), email="bye@example.com")
-        self.nbe = source("nbe")
-
-    def test_one_click_unsubscribe_without_login(self):
-        sub = AlertSubscription.objects.create(user=self.user, source=self.nbe)
-
-        response = self.client.get(f"/api/alerts/unsubscribe/{sub.unsubscribe_token}/")
-
-        # Logged-out GET on an API path must still land on the confirmation
-        # page — no auth header, no DRF 401.
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("text/html", response["Content-Type"])
-        self.assertFalse(AlertSubscription.objects.filter(pk=sub.pk).exists())
-
-    def test_confirmation_page_offers_reenable_path(self):
-        sub = AlertSubscription.objects.create(user=self.user)
-
-        response = self.client.get(f"/api/alerts/unsubscribe/{sub.unsubscribe_token}/")
-
-        self.assertContains(response, "/account")
-        self.assertIn("unsubscribed", response.content.decode().lower())
-
-    @override_settings(
-        SITE_URL="https://frontend.example", BACKEND_URL="https://api.example"
-    )
-    def test_email_link_targets_reachable_backend_route(self):
-        from urllib.parse import urlsplit
-
-        sub = AlertSubscription.objects.create(user=self.user, source=self.nbe)
-        url = urlsplit(unsubscribe_url(sub))
-
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.user = _user("bye")
+        AlertSubscription.objects.create(user=self.user, source=source("nbe"))
+        AlertSubscription.objects.create(user=self.user)
+        WatchlistEntry.objects.create(user=self.user, document=create_document())
+        url = urlsplit(unsubscribe_url(self.user))
         self.assertEqual(url.netloc, "api.example")
-        self.assertEqual(resolve(url.path).url_name, "alert-unsubscribe")
-        self.assertEqual(self.client.get(url.path).status_code, 200)
+        self.path = url.path
 
-    def test_one_click_post_unsubscribes_without_authentication_or_csrf(self):
-        sub = AlertSubscription.objects.create(user=self.user, source=self.nbe)
-        other = AlertSubscription.objects.create(user=self.user, source=source("esx"))
-        unrelated_user = User.objects.create(
-            public_id=uuid.uuid4(), email="stay@example.com"
+    def _still_gets_emails(self, user) -> bool:
+        return (
+            AlertSubscription.objects.filter(user=user).exists()
+            or WatchlistEntry.objects.filter(user=user).exists()
         )
-        untouched = AlertSubscription.objects.create(user=unrelated_user)
-        client = APIClient(enforce_csrf_checks=True)
 
-        response = client.post(
-            f"/api/alerts/unsubscribe/{sub.unsubscribe_token}/",
+    def test_opening_the_link_changes_nothing_and_shows_a_button(self):
+        response = self.client.get(self.path)
+
+        self.assertContains(response, "Stop all emails")
+        self.assertContains(response, 'name="List-Unsubscribe" value="One-Click"')
+        self.assertTrue(self._still_gets_emails(self.user))
+
+    def test_the_button_stops_everything_for_this_person_only(self):
+        stays = _user("stays")
+        AlertSubscription.objects.create(user=stays)
+
+        response = self.client.post(self.path, ONE_CLICK)
+
+        self.assertContains(response, "unsubscribed")
+        self.assertContains(response, "https://site.example/account")
+        self.assertFalse(self._still_gets_emails(self.user))
+        self.assertTrue(self._still_gets_emails(stays))
+        self.assertEqual(self.client.post(self.path, ONE_CLICK).status_code, 200)
+
+    def test_a_mail_program_can_send_the_request_itself(self):
+        response = self.client.post(
+            self.path,
             "List-Unsubscribe=One-Click",
             content_type="application/x-www-form-urlencoded",
         )
-
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(
-            AlertSubscription.objects.filter(pk__in=[sub.pk, other.pk]).exists()
+        self.assertFalse(self._still_gets_emails(self.user))
+
+    def test_other_requests_and_forged_links_do_nothing(self):
+        self.assertEqual(self.client.post(self.path, {}).status_code, 400)
+        forged = f"{self.path.rstrip('/')}x/"
+        self.assertEqual(self.client.post(forged, ONE_CLICK).status_code, 404)
+        self.assertContains(
+            self.client.get(forged), "This link isn't valid", status_code=404
         )
-        self.assertTrue(AlertSubscription.objects.filter(pk=untouched.pk).exists())
-        self.assertContains(response, "unsubscribed")
-
-    def test_one_click_post_rejects_invalid_payload_and_token(self):
-        sub = AlertSubscription.objects.create(user=self.user, source=self.nbe)
-        path = f"/api/alerts/unsubscribe/{sub.unsubscribe_token}/"
-        self.assertEqual(self.client.post(path, {}).status_code, 400)
-        self.assertTrue(AlertSubscription.objects.filter(pk=sub.pk).exists())
-        response = self.client.post(
-            "/api/alerts/unsubscribe/unknown/", {"List-Unsubscribe": "One-Click"}
-        )
-        self.assertEqual(response.status_code, 404)
-
-    def test_human_unsubscribe_cancels_all_email_subscriptions(self):
-        sub = AlertSubscription.objects.create(user=self.user, source=self.nbe)
-        AlertSubscription.objects.create(user=self.user, source=source("esx"))
-        response = self.client.get(f"/api/alerts/unsubscribe/{sub.unsubscribe_token}/")
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(AlertSubscription.objects.filter(user=self.user).exists())
-
-    def test_unknown_or_used_token_is_invalid_page(self):
-        response = self.client.get("/api/alerts/unsubscribe/not-a-real-token/")
-
-        self.assertEqual(response.status_code, 404)
-        self.assertIn("text/html", response["Content-Type"])
-        # Single-purpose: a spent token never works twice.
-        sub = AlertSubscription.objects.create(user=self.user)
-        token = sub.unsubscribe_token
-        self.client.get(f"/api/alerts/unsubscribe/{token}/")
-        repeat = self.client.get(f"/api/alerts/unsubscribe/{token}/")
-        self.assertEqual(repeat.status_code, 404)
+        self.assertTrue(self._still_gets_emails(self.user))

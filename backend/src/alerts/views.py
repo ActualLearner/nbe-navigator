@@ -1,6 +1,7 @@
 import logging
 
 from django.conf import settings
+from django.db import transaction
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from rest_framework import status
@@ -14,6 +15,7 @@ from .serializers import (
     AlertSubscriptionSerializer,
     WatchlistEntrySerializer,
 )
+from .services.mailer import user_from_token
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +51,10 @@ class SubscriptionDeleteView(APIView):
 
 
 class UnsubscribeView(APIView):
-    """Human GET and RFC 8058 one-click POST, without login or CSRF.
+    """The link in every alert email: GET shows a button, POST stops all emails.
 
-    Tokens are single-purpose — deleting the subscription destroys its token,
-    so a spent link can never unsubscribe anything twice.
+    Mail scanners open every link in a message, so a GET must change nothing. Mail
+    programs send the POST themselves (RFC 8058); the page's button sends the same.
     """
 
     # Bearer-auth is deliberately off: email links are clicked logged out.
@@ -60,23 +62,26 @@ class UnsubscribeView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = []
 
+    def _page(self, request, name: str, status: int = 200):
+        context = {"preferences_url": f"{settings.SITE_URL}/account"}
+        return render(request, f"alerts/{name}.html", context, status=status)
+
     def get(self, request, token: str):
-        subscription = AlertSubscription.objects.filter(unsubscribe_token=token).first()
-        if subscription is None:
-            return render(request, "alerts/unsubscribe_invalid.html", status=404)
-        user_pk = subscription.user_id
-        AlertSubscription.objects.filter(user_id=user_pk).delete()
-        logger.info("Alert unsubscribe via token for user %s", user_pk)
-        return render(
-            request,
-            "alerts/unsubscribe_done.html",
-            {"preferences_url": f"{settings.SITE_URL}/account"},
-        )
+        if user_from_token(token) is None:
+            return self._page(request, "unsubscribe_invalid", status=404)
+        return self._page(request, "unsubscribe")
 
     def post(self, request, token: str):
         if request.data.get("List-Unsubscribe") != "One-Click":
             return Response(status=status.HTTP_400_BAD_REQUEST)
-        return self.get(request, token)
+        user = user_from_token(token)
+        if user is None:
+            return self._page(request, "unsubscribe_invalid", status=404)
+        with transaction.atomic():
+            AlertSubscription.objects.filter(user=user).delete()
+            WatchlistEntry.objects.filter(user=user).delete()
+        logger.info("User %s stopped all alert emails", user.pk)
+        return self._page(request, "unsubscribe_done")
 
 
 class WatchlistListCreateView(APIView):
@@ -118,8 +123,13 @@ class InboxListView(APIView):
     def get(self, request):
         qs = (
             AlertDelivery.objects.filter(user=request.user)
-            .select_related("event", "event__document", "event__source")
-            .defer("event__document__extracted_markdown")
+            .select_related(
+                "event__document", "event__amended_document", "event__source"
+            )
+            .defer(
+                "event__document__extracted_markdown",
+                "event__amended_document__extracted_markdown",
+            )
             .order_by("-id")
         )
         unread_only = request.query_params.get("unread", "").lower() in ("true", "1")

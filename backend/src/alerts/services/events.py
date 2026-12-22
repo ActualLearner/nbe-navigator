@@ -1,24 +1,31 @@
-"""Alert event capture (#77, #188).
+"""What is worth telling people about (#77, #188).
 
-Called from the harvest pipeline when a Document is first created, updated,
-or detected to amend an existing directive. Idempotent by constraints.
-Suppressed entirely while the source's initial backfill is incomplete.
+The harvest records an event when it first registers a file, before anyone has read
+it. ``news`` decides later which of those files are news; ``record_law_changes`` then
+adds an event for every followed law that one of them replaced or amended.
 """
 
 from __future__ import annotations
 
 import logging
-import re
+from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
+from django.utils import timezone
 
-from alerts.models import AlertEvent
-from documents.models import Source
+from alerts.models import AlertEvent, WatchlistEntry
+from documents.models import Document, Source
+from documents.services.law_status import LawBook
 
 logger = logging.getLogger(__name__)
 
-DIRECTIVE_CODE_RE = re.compile(r"\b([A-Z]{2,6}/\d{1,4}/\d{2,4})\b", re.IGNORECASE)
+# Events older than this are settled.
+LOOKBACK = timedelta(days=30)
+# The title, date and summary come after the file is found, usually in the same run.
+WAIT_FOR_SUMMARY = timedelta(hours=6)
+# A file the library finds this long after it was issued is history, not news.
+NEWS_AGE = timedelta(days=180)
 
 
 def record_new_document_event(document) -> AlertEvent | None:
@@ -44,129 +51,55 @@ def record_new_document_event(document) -> AlertEvent | None:
     return event
 
 
-def record_document_update_event(
-    document, content_hash: str | None = None
-) -> AlertEvent | None:
-    """Record an alert event when an existing document's content is updated."""
-    source_id = document.source_id
-    if not Source.objects.filter(pk=source_id, backfill_completed=True).exists():
-        return None
-    hash_val = content_hash or getattr(document, "content_hash", "") or ""
-    with transaction.atomic():
-        event, created = AlertEvent.objects.get_or_create(
-            source_id=source_id,
-            document=document,
-            event_type=AlertEvent.EventType.UPDATED_IN_SOURCE,
-            content_hash=hash_val,
-            amended_document=None,
-        )
-    if created:
-        logger.info("Alert update event recorded: %s (hash=%s)", event, hash_val)
-    return event
-
-
-def record_document_amendment_event(new_doc, target_doc) -> AlertEvent | None:
-    """Record an alert event when new_doc amends target_doc."""
-    source_id = new_doc.source_id
-    if not Source.objects.filter(pk=source_id, backfill_completed=True).exists():
-        return None
-    with transaction.atomic():
-        event, created = AlertEvent.objects.get_or_create(
-            source_id=source_id,
-            document=new_doc,
-            amended_document=target_doc,
-            event_type=AlertEvent.EventType.AMENDS_WATCHED,
-        )
-    if created:
-        logger.info("Alert amendment event recorded: %s amends %s", new_doc, target_doc)
-    return event
-
-
-def detect_and_record_amendments(document) -> list[AlertEvent]:
-    """Detect if a newly published document amends any existing documents.
-
-    Matches referenced directive codes or titles of existing documents in the
-    same source when the new document indicates an amendment.
-    """
-    from documents.models import Document
-
-    title = (document.title or "").strip()
-    filename = (document.filename or "").strip()
-    combined_text = f"{title} {filename}".lower()
-
-    if "amend" not in combined_text:
-        return []
-
-    events = []
-    matched_doc_ids = set()
-
-    # Match explicit directive codes, e.g. SBB/78/2021, FXD/01/2024
-    codes = DIRECTIVE_CODE_RE.findall(f"{title} {filename}")
-    for code in codes:
-        candidates = (
-            Document.objects.without_text()
-            .filter(source_id=document.source_id)
-            .exclude(pk=document.pk)
-            .filter(
-                Q(title__icontains=code)
-                | Q(filename__icontains=code)
-                | Q(source_url__icontains=code)
-            )
-        )
-        for candidate in candidates:
-            if candidate.pk not in matched_doc_ids:
-                matched_doc_ids.add(candidate.pk)
-                ev = record_document_amendment_event(document, candidate)
-                if ev:
-                    events.append(ev)
-
-    # Match title pattern "Amendment to <Target Directive Title>"
-    match = re.search(
-        r"(?:amendment to(?: the)?|to amend(?: the)?)\s+([^,\.\(\)]+)",
-        title,
-        re.IGNORECASE,
+def news() -> QuerySet[AlertEvent]:
+    """New documents of the last weeks that people should hear about."""
+    now = timezone.now()
+    earlier = Document.objects.publications().filter(
+        source=OuterRef("source"), pk__lt=OuterRef("document_id")
     )
-    if match:
-        phrase = match.group(1).strip()
-        # The regex stops at '.' so "Amendment to Directive No. SBB/78/2021"
-        # yields phrase="Directive No" — generic enough to match every directive.
-        # Strip trailing stopword tokens, then require at least one specific token
-        # (≥4 chars, not a common filler word) before doing a DB query.
-        _STOPWORDS = {
-            "no",
-            "no.",
-            "the",
-            "a",
-            "an",
-            "of",
-            "to",
-            "and",
-            "or",
-            "directive",
-            "regulation",
-            "circular",
-            "policy",
-            "guideline",
-        }
-        tokens = phrase.split()
-        while tokens and tokens[-1].lower().rstrip(".") in _STOPWORDS:
-            tokens.pop()
-        phrase = " ".join(tokens).strip()
-        specific = [
-            t for t in tokens if len(t) >= 4 and t.lower().rstrip(".") not in _STOPWORDS
-        ]
-        if len(phrase) >= 5 and specific:
-            candidates = (
-                Document.objects.without_text()
-                .filter(source_id=document.source_id)
-                .exclude(pk=document.pk)
-                .filter(title__icontains=phrase)
-            )
-            for candidate in candidates:
-                if candidate.pk not in matched_doc_ids:
-                    matched_doc_ids.add(candidate.pk)
-                    ev = record_document_amendment_event(document, candidate)
-                    if ev:
-                        events.append(ev)
+    same_law = earlier.exclude(reference="").filter(
+        reference=OuterRef("document__reference")
+    )
+    same_file = earlier.exclude(extracted_markdown="").filter(
+        title=OuterRef("document__title"),
+        extracted_markdown=OuterRef("document__extracted_markdown"),
+    )
+    return AlertEvent.objects.filter(
+        Q(document__summary__gt="") | Q(created_at__lt=now - WAIT_FOR_SUMMARY),
+        Q(document__publication_date=None)
+        | Q(document__publication_date__gte=F("created_at") - NEWS_AGE),
+        ~Exists(same_law),
+        ~Exists(same_file),
+        event_type=AlertEvent.EventType.NEW_IN_SOURCE,
+        document__doc_kind=Document.DocKind.FILE,
+        created_at__gte=now - LOOKBACK,
+    )
 
-    return events
+
+def record_law_changes(new: QuerySet[AlertEvent]) -> int:
+    """Record an event for each followed law that a new document changed."""
+    followed = set(WatchlistEntry.objects.values_list("document_id", flat=True))
+    found = {event.document_id: event for event in new} if followed else {}
+    if not found:
+        return 0
+    laws = LawBook.load()
+    recorded = 0
+    for law_id in followed:
+        status = laws.status(law_id)
+        for later in status.replaced_by + status.amended_by:
+            if later.id not in found:
+                continue
+            origin = found[later.id]
+            event, created = AlertEvent.objects.get_or_create(
+                source_id=origin.source_id,
+                document_id=later.id,
+                amended_document_id=law_id,
+                event_type=AlertEvent.EventType.AMENDS_WATCHED,
+            )
+            if created:
+                # Dated like the document, so who follows from later on isn't told.
+                AlertEvent.objects.filter(pk=event.pk).update(
+                    created_at=origin.created_at
+                )
+                recorded += 1
+    return recorded

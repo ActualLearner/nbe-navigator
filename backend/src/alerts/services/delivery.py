@@ -1,212 +1,116 @@
-"""Alert delivery pipeline (#78, #188): turn AlertEvents into deliveries.
+"""Alert delivery (#78, #188): one email per person per run (D10).
 
-Outbox semantics (D10): deliveries are keyed on (event, user), so re-running
-this function can never double-send. ``sent`` rows are final; ``pending`` and
-``failed`` rows retry. Deliveries whose user has unsubscribed since the event
-are dropped — an unsubscribed user must never receive email.
+Outbox semantics: a delivery is keyed on (event, user), so a run repeated or
+overlapping can never send twice. ``sent`` rows are final; ``failed`` ones are tried
+again by the next run. People who unsubscribed since are dropped.
 
-Watchlist alerts (#188): users watching a document receive in-app alert
-deliveries for new updates or amendments. Users without an active email
-AlertSubscription receive in-app alerts ONLY (no unsolicited emails per D12).
+A delivery is both a line in the email and an entry in the site's notifications.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import Counter
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
+from alerts.services.events import news, record_law_changes
+from alerts.services.mailer import send_alert_digest
 
 logger = logging.getLogger(__name__)
 
+Status = AlertDelivery.Status
+_CHANGES = AlertEvent.EventType.AMENDS_WATCHED
 
-def _matching_subscriptions(event: AlertEvent):
-    """Subscriptions whose scope covers this event's source.
 
-    New documents only per PRD §12.
-    """
-    if event.event_type != AlertEvent.EventType.NEW_IN_SOURCE:
-        return AlertSubscription.objects.none()
-    return AlertSubscription.objects.filter(
-        Q(source=event.source) | Q(source__isnull=True),
-        created_at__lte=event.created_at,
+def _create_deliveries(new: QuerySet[AlertEvent]) -> int:
+    """One row per event and person who asked for it before it happened."""
+    changes = AlertEvent.objects.filter(
+        event_type=_CHANGES, document__in=new.values("document")
     )
-
-
-def _create_pending_deliveries() -> int:
-    """Create missing AlertDelivery rows for every event that still has gaps.
-
-    Scale bound: we only visit events that are either recent (within
-    DELIVERY_LOOKBACK_DAYS) or still have pending/failed delivery rows.
-    Events older than the lookback window that have only SENT deliveries are
-    considered settled and excluded, so per-run work scales with recent
-    activity rather than the full alert history.
-    """
-    from datetime import timedelta
-
-    from django.utils import timezone
-
-    DELIVERY_LOOKBACK_DAYS = 30
-    cutoff = timezone.now() - timedelta(days=DELIVERY_LOOKBACK_DAYS)
-
-    created = 0
-    # Include events that are recent OR still have a pending/failed delivery.
-    events = (
-        AlertEvent.objects.select_related("source", "document", "amended_document")
-        .defer("document__extracted_markdown", "amended_document__extracted_markdown")
-        .filter(
-            Q(created_at__gte=cutoff)
-            | Exists(
-                AlertDelivery.objects.filter(
-                    event=OuterRef("pk"), status__in=["pending", "failed"]
-                )
-            )
-        )
-    )
-    for event in events.iterator():
-        # 1. Eligible subscribers (new documents only)
-        eligible_subscribers = _matching_subscriptions(event).values_list(
-            "user_id", flat=True
-        )
-
-        # 2. Eligible watchers (watching document or amended_document prior to event)
-        target_doc_ids = [event.document_id]
-        if event.amended_document_id:
-            target_doc_ids.append(event.amended_document_id)
-
-        eligible_watchers = WatchlistEntry.objects.filter(
-            document_id__in=target_doc_ids,
-            created_at__lte=event.created_at,
+    wanted = {
+        (event.pk, user_id)
+        for event in new
+        for user_id in AlertSubscription.objects.filter(
+            Q(source=event.source_id) | Q(source=None), created_at__lte=event.created_at
         ).values_list("user_id", flat=True)
-
-        eligible_user_ids = set(eligible_subscribers) | set(eligible_watchers)
-        if not eligible_user_ids:
-            continue
-
-        existing_user_ids = set(
-            AlertDelivery.objects.filter(event=event).values_list("user_id", flat=True)
-        )
-        missing_user_ids = eligible_user_ids - existing_user_ids
-
-        for user_id in missing_user_ids:
-            _, was_created = AlertDelivery.objects.get_or_create(
-                event=event, user_id=user_id
-            )
-            if was_created:
-                created += 1
-
-    return created
-
-
-def _drop_unsubscribed_deliveries() -> int:
-    stale = AlertDelivery.objects.filter(status__in=["pending", "failed"]).exclude(
-        Exists(
-            AlertSubscription.objects.filter(
-                Q(source=OuterRef("event__source")) | Q(source__isnull=True),
-                user=OuterRef("user"),
-            )
-        )
-        | Exists(
-            WatchlistEntry.objects.filter(
-                Q(document=OuterRef("event__document"))
-                | Q(document=OuterRef("event__amended_document")),
-                user=OuterRef("user"),
-                created_at__lte=OuterRef("event__created_at"),
-            )
-        )
-    )
-    return stale.delete()[0]
-
-
-def _deliver_claimed(delivery: AlertDelivery) -> str | None:
-    """Claim before sending, including when a competing iterator is stale.
-
-    The claim and final state commit together: a process interruption rolls
-    back the claim rather than stranding a row in ``sending``. The conditional
-    UPDATE takes a row lock until commit, so another processor waits and then
-    observes the final state. SMTP acceptance and database commit still cannot
-    form one atomic operation; this prevents overlapping sends, not that crash
-    window.
-    """
-    from alerts.services.mailer import send_document_alert
-
-    with transaction.atomic():
-        claimed = AlertDelivery.objects.filter(
-            pk=delivery.pk,
-            status__in=[AlertDelivery.Status.PENDING, AlertDelivery.Status.FAILED],
-        ).update(status=AlertDelivery.Status.SENDING)
-        if not claimed:
-            return None
-
-        matching = (
-            _matching_subscriptions(delivery.event).filter(user=delivery.user).first()
-        )
-        target_doc_ids = [delivery.event.document_id]
-        if delivery.event.amended_document_id:
-            target_doc_ids.append(delivery.event.amended_document_id)
-
-        is_watched = WatchlistEntry.objects.filter(
-            document_id__in=target_doc_ids,
-            user=delivery.user,
-            created_at__lte=delivery.event.created_at,
-        ).exists()
-
-        if matching is None and not is_watched:
-            delivery.delete()
-            return "dropped"
-
-        if matching is not None:
-            # User opted into email alerts: send via mailer with valid unsubscribe token
-            try:
-                send_document_alert(
-                    delivery.event.document, matching, delivery.user.email
-                )
-                delivery.status = AlertDelivery.Status.SENT
-                delivery.sent_at = timezone.now()
-                delivery.error = ""
-            except Exception as exc:
-                logger.warning("Alert delivery %s failed: %s", delivery.pk, exc)
-                delivery.status = AlertDelivery.Status.FAILED
-                delivery.error = str(exc)[:500]
-        else:
-            # User only watches the document (in-app alert, no email subscription):
-            # Do NOT send email (D12). Mark as delivered for the in-app inbox/bell.
-            delivery.status = AlertDelivery.Status.SENT
-            delivery.sent_at = timezone.now()
-            delivery.error = ""
-
-        delivery.save(update_fields=["status", "sent_at", "error"])
-        return delivery.status
-
-
-def process_alert_deliveries() -> dict:
-    """Send every due alert delivery; returns observable counters (PRD §12)."""
-    result = {
-        "created": _create_pending_deliveries(),
-        "sent": 0,
-        "failed": 0,
-        "dropped": _drop_unsubscribed_deliveries(),
+    } | {
+        (event.pk, user_id)
+        for event in changes
+        for user_id in WatchlistEntry.objects.filter(
+            document=event.amended_document_id, created_at__lte=event.created_at
+        ).values_list("user_id", flat=True)
     }
-    due = (
-        AlertDelivery.objects.filter(status__in=["pending", "failed"])
-        .select_related(
-            "event",
-            "event__source",
-            "event__document",
-            "event__amended_document",
-            "user",
-        )
-        .defer(
+    before = AlertDelivery.objects.count()
+    AlertDelivery.objects.bulk_create(
+        [AlertDelivery(event_id=event, user_id=user) for event, user in sorted(wanted)],
+        ignore_conflicts=True,
+    )
+    return AlertDelivery.objects.count() - before
+
+
+def _due() -> QuerySet[AlertDelivery]:
+    return AlertDelivery.objects.filter(status__in=[Status.PENDING, Status.FAILED])
+
+
+def _drop_unwanted(due: QuerySet[AlertDelivery]) -> int:
+    """Forget what someone unsubscribed from, or stopped following, meanwhile."""
+    subscribed = AlertSubscription.objects.filter(
+        Q(source=OuterRef("event__source")) | Q(source=None), user=OuterRef("user")
+    )
+    followed = WatchlistEntry.objects.filter(
+        document=OuterRef("event__amended_document"), user=OuterRef("user")
+    )
+    unwanted = due.exclude(
+        (~Q(event__event_type=_CHANGES) & Exists(subscribed))
+        | (Q(event__event_type=_CHANGES) & Exists(followed))
+    )
+    return unwanted.delete()[0]
+
+
+@transaction.atomic
+def _send_to(user_id: int) -> Counter[str]:
+    """Send one person everything that is due, in one email.
+
+    The claim and the final state commit together. The UPDATE locks the rows, so a
+    second run waits here and then finds nothing due; a run that dies releases them.
+    """
+    due = _due().filter(user=user_id)
+    result = Counter(dropped=_drop_unwanted(due))
+    if not due.update(status=Status.SENDING):
+        return result
+    claimed = AlertDelivery.objects.filter(user=user_id, status=Status.SENDING)
+    deliveries = list(
+        claimed.select_related(
+            "user", "event__source", "event__document", "event__amended_document"
+        ).defer(
             "event__document__extracted_markdown",
             "event__amended_document__extracted_markdown",
         )
     )
-    for delivery in due.iterator():
-        outcome = _deliver_claimed(delivery)
-        if outcome:
-            result[outcome] += 1
-
+    try:
+        send_alert_digest(deliveries[0].user, [d.event for d in deliveries])
+    except Exception as exc:
+        logger.warning("Alert email to user %s failed: %s", user_id, exc)
+        claimed.update(status=Status.FAILED, error=str(exc)[:500])
+        result["failed"] = len(deliveries)
+    else:
+        claimed.update(status=Status.SENT, sent_at=timezone.now(), error="")
+        result["sent"] = len(deliveries)
+        result["emails"] = 1
     return result
+
+
+def process_alert_deliveries() -> dict[str, int]:
+    """Tell everyone who asked about what is new; returns observable counters."""
+    new = news()
+    record_law_changes(new)
+    result = Counter(
+        created=_create_deliveries(new), sent=0, failed=0, dropped=0, emails=0
+    )
+    for user_id in set(_due().values_list("user_id", flat=True)):
+        result.update(_send_to(user_id))
+    return dict(result)

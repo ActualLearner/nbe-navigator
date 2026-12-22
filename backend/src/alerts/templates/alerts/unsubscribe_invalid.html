@@ -1,24 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Link expired — Birr AI</title>
-</head>
-<body style="margin:0;padding:0;background-color:#f4f4f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:48px 12px;">
-    <tr><td align="center">
-      <table role="presentation" style="max-width:480px;width:100%;background-color:#ffffff;border-radius:12px;border:1px solid #e6e6e2;">
-        <tr><td style="padding:36px 32px;">
-          <p style="margin:0;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#8a8a85;">Birr AI</p>
-          <h1 style="margin:10px 0 12px 0;font-size:22px;">This link isn't valid anymore</h1>
-          <p style="margin:0 0 8px 0;font-size:14px;line-height:1.6;color:#444441;">
-            The unsubscribe link was already used or doesn't exist. If you're still
-            receiving alert emails, manage your subscriptions from your account settings.
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>
+{% extends "alerts/base.html" %}
+{% block title %}Link not valid · Birr AI{% endblock %}
+{% block content %}
+          <h1 style="margin:8px 0 10px 0;font-size:21px;font-weight:400;">This link isn't valid</h1>
+          <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;">It may be incomplete. You can turn alert emails off in your account.</p>
+          <a href="{{ preferences_url }}" style="display:inline-block;background-color:#b1552b;color:#fff7f0;text-decoration:none;font-size:14px;padding:11px 20px;border-radius:12px;">Open my account</a>
+{% endblock %}

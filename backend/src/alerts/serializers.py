@@ -53,7 +53,9 @@ class WatchlistEntrySerializer(serializers.ModelSerializer):
                 {"document_id": "This field is required."}
             )
         try:
-            attrs["document"] = Document.objects.select_related("source").get(pk=doc_id)
+            attrs["document"] = (
+                Document.objects.publications().select_related("source").get(pk=doc_id)
+            )
         except Document.DoesNotExist:
             raise serializers.ValidationError(
                 {"document_id": "Document not found."}
@@ -99,6 +101,9 @@ class AlertInboxSerializer(serializers.ModelSerializer):
     event_type = serializers.CharField(
         source="event.event_type", read_only=True, default="new_in_source"
     )
+    changed_law_title = serializers.CharField(
+        source="event.amended_document.title", read_only=True, default=""
+    )
     publication_date = serializers.DateField(
         source="event.document.publication_date", read_only=True, default=None
     )
@@ -117,6 +122,7 @@ class AlertInboxSerializer(serializers.ModelSerializer):
             "source_name",
             "source_slug",
             "event_type",
+            "changed_law_title",
             "publication_date",
             "category",
             "status",

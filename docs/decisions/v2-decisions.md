@@ -195,6 +195,12 @@ Other Documents, Draft Laws (pressable nav links)
 
 **Email design consolidation:** the project already has custom HTML templates configured in Supabase for auth emails (password reset, email confirmation, etc.), styled against the *old* frontend design. As part of this milestone: define **one shared email design** (layout, logo, colors) matching the redesigned frontend, apply it to the new alert templates, and **update the Supabase auth email templates** (via the Supabase dashboard) to the same design so all product email looks consistent.
 
+**Changed in December 2026**, before the first email was ever sent:
+
+- An event is recorded when a file is found, but it is sent only once the document has been read and summarized, or after 6 hours. Files issued more than 180 days earlier, and files already in the library under another address, are never announced (`alerts.services.events.news`).
+- Following a law is also a request for email: followers hear when a later law replaces or amends it, worked out from the law references instead of the title.
+- The footer link opens a page with a button. Mail scanners open links, so a GET must not unsubscribe anyone. The `List-Unsubscribe` header still works in one click, because mail programs send a POST. The link is signed, doesn't expire, and also ends the following of laws.
+
 ### D12. Subscription defaults
 
 **Decision:** **Opt-in, not default-on.** Existing and new users get no alert emails until they subscribe. A one-time in-product banner ("New: get emailed when documents land — choose sources") drives signups.

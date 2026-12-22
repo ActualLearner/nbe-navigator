@@ -1,0 +1,23 @@
+{% extends "alerts/base.html" %}
+{% block title %}{{ subject }}{% endblock %}
+{% block content %}
+          {% if changes %}
+          <h1 style="margin:8px 0 0 0;font-size:21px;line-height:1.35;font-weight:400;">{% if changes|length == 1 %}A law you follow has changed{% else %}Laws you follow have changed{% endif %}</h1>
+          {% for item in changes %}{% include "alerts/email/item.html" %}{% endfor %}
+          {% endif %}
+          {% if new %}
+          <h1 style="margin:{% if changes %}34px{% else %}8px{% endif %} 0 0 0;font-size:21px;line-height:1.35;font-weight:400;">{% if new|length == 1 %}A new document{% else %}New documents{% endif %}</h1>
+          {% for item in new %}{% include "alerts/email/item.html" %}{% endfor %}
+          {% endif %}
+          {% if more %}
+          <p style="margin:24px 0 0 0;font-size:14px;"><a href="{{ new_url }}" style="color:#b1552b;">See {{ more }} more on Birr AI</a></p>
+          {% endif %}
+{% endblock %}
+{% block footer %}
+      <p style="max-width:504px;margin:18px auto 0 auto;font-size:12px;line-height:1.7;color:#6e645e;">
+        You asked Birr AI for these emails.<br>
+        <a href="{{ preferences_url }}" style="color:#6e645e;">Choose what you get</a>
+        &nbsp;&middot;&nbsp;
+        <a href="{{ unsubscribe_url }}" style="color:#6e645e;">Stop all emails</a>
+      </p>
+{% endblock %}
