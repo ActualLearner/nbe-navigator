@@ -125,7 +125,7 @@ def page_span(metadata: Mapping) -> tuple[int | None, int | None]:
     return page, page_end
 
 
-def lookup_documents(source_urls: Iterable[str]) -> dict[str, DocumentRef]:
+def lookup_documents(source_urls: Iterable[str | None]) -> dict[str, DocumentRef]:
     """The ``Document`` rows behind the given source URLs (one query, sync ORM).
 
     Chunk metadata only narrows retrieval; the relational row is the
@@ -262,10 +262,8 @@ def _segments(text: str) -> Iterator[tuple[str, bool]]:
     for line in text.splitlines(keepends=True):
         if fence is None:
             match = _FENCE_OPEN_RE.match(line)
-            opens = match is not None and not (
-                match.group(1)[0] == "`" and "`" in line[match.end() :]
-            )
-            if opens:
+            # A backtick fence's opening line holds no other backtick.
+            if match and not (match.group(1)[0] == "`" and "`" in line[match.end() :]):
                 if prose:
                     yield from _prose_segments("".join(prose))
                     prose = []

@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Copy, ExternalLink, FileText, Library, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import { cn } from '@/lib/utils'
@@ -347,7 +347,7 @@ function CitationRow({ citation }) {
   const body = (
     <>
       <span className={CITATION_CHIP}>{citation.n}</span>
-      <span className="min-w-0 truncate text-xs text-foreground">{citationTitle(citation)}</span>
+      <span className="line-clamp-2 min-w-0 text-xs text-foreground">{citationTitle(citation)}</span>
       <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
         {meta}
         {external && <ExternalLink className="h-3 w-3" aria-hidden="true" />}
@@ -365,26 +365,33 @@ function CitationRow({ citation }) {
   )
 }
 
+const CitationContext = createContext({ citations: new Map(), streaming: false })
+
+// Stands in for the <sup data-citation> that remarkCitations emits.
+function CitationSup({ 'data-citation': marker }) {
+  const { citations, streaming } = useContext(CitationContext)
+  const n = Number(marker)
+  return <CitationMarker n={n} citation={citations.get(n)} pending={streaming} />
+}
+
+/** @type {import('react-markdown').Components} */
+const MARKDOWN_COMPONENTS = { sup: /** @type {any} */ (CitationSup) } // data-citation is ours, not HTML's
+
 function AiContent({ content, citations, streaming }) {
   // Markers become chips while streaming (provisional) and when the answer
   // has citations; an old answer renders exactly as it was stored.
   const withMarkers = streaming || citations.size > 0
-  const components = useMemo(
-    () => (withMarkers
-      ? {
-          sup: ({ 'data-citation': marker }) => {
-            const n = Number(marker)
-            return <CitationMarker n={n} citation={citations.get(n)} pending={streaming} />
-          },
-        }
-      : undefined),
-    [withMarkers, citations, streaming]
-  )
+  const context = useMemo(() => ({ citations, streaming }), [citations, streaming])
   return (
     <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-p:leading-relaxed prose-pre:bg-muted prose-pre:text-foreground prose-code:rounded prose-code:bg-accent prose-code:px-1 prose-code:py-0.5 prose-code:text-accent-foreground prose-code:before:content-[''] prose-code:after:content-[''] prose-a:text-primary">
-      <ReactMarkdown remarkPlugins={withMarkers ? [remarkCitations] : []} components={components}>
-        {content}
-      </ReactMarkdown>
+      <CitationContext.Provider value={context}>
+        <ReactMarkdown
+          remarkPlugins={withMarkers ? [remarkCitations] : []}
+          components={withMarkers ? MARKDOWN_COMPONENTS : undefined}
+        >
+          {content}
+        </ReactMarkdown>
+      </CitationContext.Provider>
     </div>
   )
 }
