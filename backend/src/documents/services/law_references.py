@@ -180,8 +180,10 @@ def law_fields(document: Document, text: str) -> dict[str, object]:
     """The Document fields that say which law this is and which laws it changes."""
     if not LAW_CATEGORY.search(document.category):
         return {"reference": "", "repeals": [], "amends": []}
-    own = own_reference(document.title, document.filename, document.category, text)
-    found = read_references(text, own=own, title=document.title)
+    # The institution's title, so that a translation can't change what law this is.
+    title = document.original_title or document.title
+    own = own_reference(title, document.filename, document.category, text)
+    found = read_references(text, own=own, title=title)
     return {
         "reference": own,
         "repeals": list(found.repeals),

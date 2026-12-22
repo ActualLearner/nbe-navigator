@@ -146,6 +146,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             "id",
             "display_title",
             "title",
+            "original_title",
             "filename",
             "category",
             "upload_year",

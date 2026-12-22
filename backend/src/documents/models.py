@@ -129,7 +129,12 @@ class Document(models.Model):
         DUPLICATE = "duplicate", "Duplicate"
 
     filename = models.CharField(max_length=255)
+    # In English. The institution's own title is in original_title when that one is
+    # Amharic (documents.services.english_titles).
     title = models.CharField(max_length=500, blank=True)
+    original_title = models.CharField(
+        max_length=500, blank=True, default="", db_default=""
+    )
     source = models.ForeignKey(
         Source,
         on_delete=models.PROTECT,

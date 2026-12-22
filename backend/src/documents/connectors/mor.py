@@ -26,13 +26,15 @@ Quirks documented for future maintainers:
 """
 
 import logging
+import re
+from dataclasses import replace
 from typing import ClassVar
 
 import requests
 import urllib3
 from urllib3.exceptions import InsecureRequestWarning
 
-from .base import ApiSeed, HarvestSession, RestApiConnector
+from .base import ApiSeed, DiscoveredItem, HarvestSession, RestApiConnector
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,26 @@ urllib3.disable_warnings(InsecureRequestWarning)
 
 MOR_API_BASE = "https://www.mor.gov.et/website-api"
 MOR_HOST = "www.mor.gov.et"
+NEWSPAPERS = "news-papers"
+
+
+def _issue(item: dict) -> str:
+    """ "No. 201, 2019 E.C." for an issue of a newspaper, whose title never says it.
+
+    The number comes from the file name and the year from the description
+    ("201/2019"): each has typing mistakes where the other is right.
+    """
+    description = item.get("description") or ""
+    file_name = str(item.get("pdfFile") or "").rpartition("-pdf-")[2]
+    number = re.search(r"(?<!\d)\d{1,3}(?!\d)", file_name) or re.match(
+        r"\d{1,3}(?!\d)", description
+    )
+    year = re.search(r"/\s*(20\d\d)\s*$", description) or re.search(
+        r"(?<!\d)(20\d\d)(?!\d)", file_name
+    )
+    if not number:
+        return ""
+    return f"No. {number[0]}, {year[1]} E.C." if year else f"No. {number[0]}"
 
 
 class MorApiSession(HarvestSession):
@@ -87,7 +109,9 @@ class MoRConnector(RestApiConnector):
             category_field="ProclamationCategory",
         ),
         ApiSeed("forms", "Forms", category_field="FormCategory"),
-        ApiSeed("news-papers", "Gazette", date_field="printedDate"),
+        # Without a date: "printedDate" is the day of the upload, 2026 for a 2001
+        # E.C. issue.
+        ApiSeed(NEWSPAPERS, "Gazette"),
         ApiSeed("magazines", "Magazines"),
         ApiSeed("brochures", "Brochures"),
         ApiSeed("reports", "Reports"),
@@ -104,6 +128,12 @@ class MoRConnector(RestApiConnector):
         self.session = MorApiSession()
         self.session.headers.update(headers)
         self.session.headers.update({"Accept": "application/json"})
+
+    def map_item(self, seed: ApiSeed, item: dict) -> DiscoveredItem | None:
+        mapped = super().map_item(seed, item)
+        if mapped and seed.path == NEWSPAPERS and (issue := _issue(item)):
+            return replace(mapped, title=f"{mapped.title} ({issue})")
+        return mapped
 
 
 # Category vocabulary for the mor Source row (English names as they appear in

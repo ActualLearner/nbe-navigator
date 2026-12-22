@@ -76,7 +76,11 @@ def search_documents(
     # searches: "VAT" is also in "Derivatives".
     in_title = matches = Q(pk__in=[])
     if len(query) > 3:
-        in_title = Q(title__icontains=query) | Q(filename__icontains=query)
+        in_title = (
+            Q(title__icontains=query)
+            | Q(original_title__icontains=query)
+            | Q(filename__icontains=query)
+        )
         matches = in_title | Q(source_url__icontains=query)
     words, title_words = _tsquery(query), _tsquery(query, titles_only=True)
     if words is not None:

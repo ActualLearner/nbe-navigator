@@ -89,13 +89,31 @@ class MoRDiscoveryTests(TestCase):
         ]
         self.assertTrue(directives)
 
-    def test_gazette_dates_mapped(self):
+    def test_a_newspaper_is_named_by_its_issue_and_has_no_date(self):
+        """The ministry gives every issue one title and its upload day as its date."""
+        paper = {"title": "ጋዜጣ", "printedDate": "2026-05-22"}
+        folder = "https://www.mor.gov.et/NewsPapers"
+        cases = [
+            ("201/2019", "1-2-pdf-issue_201 (3).pdf", "ጋዜጣ (No. 201, 2019 E.C.)"),
+            # Typing mistakes, real ones: the number, then the year.
+            ("207/2010", "1-2-pdf-no 107  2010.pdf", "ጋዜጣ (No. 107, 2010 E.C.)"),
+            ("54/5005", "1-2-pdf-no 54 2005.pdf", "ጋዜጣ (No. 54, 2005 E.C.)"),
+            ("128/20012", "1-2-pdf-128.pdf", "ጋዜጣ (No. 128)"),
+            ("199/2019", "1-2-pdf-latest.pdf", "ጋዜጣ (No. 199, 2019 E.C.)"),
+            (None, "1-2-pdf-latest.pdf", "ጋዜጣ"),
+        ]
+        self.payloads["news-papers"] = [
+            {**paper, "description": description, "pdfFile": f"{folder}/{name}"}
+            for description, name, _ in cases
+        ]
         patcher, _ = self._patch_fetch()
         with patcher:
             items = [i for i in self.connector.discover() if i.category == "Gazette"]
-        dated = [i for i in items if i.upload_year]
-        self.assertTrue(dated)
-        self.assertEqual(dated[0].upload_year, 2026)
+
+        self.assertEqual([i.title for i in items], [title for *_, title in cases])
+        self.assertEqual(
+            {(i.upload_year, i.upload_month) for i in items}, {(None,) * 2}
+        )
 
     def test_mojibake_urls_stored_raw_then_encoded_for_download(self):
         # Registration stores the raw (site-issued) URL — it is the dedupe

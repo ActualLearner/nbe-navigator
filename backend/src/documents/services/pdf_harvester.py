@@ -208,9 +208,10 @@ def register_document(
     if not created:
         # Keep metadata fresh without resetting embedded status.
         updates: list[str] = []
-        if title and document.title != title:
-            document.title = title
-            updates.append("title")
+        if title and title != (document.original_title or document.title):
+            # An Amharic title waits here for its translation (english_titles).
+            document.title, document.original_title = title, ""
+            updates += ["title", "original_title"]
         if item.source_page and document.source_page != item.source_page:
             document.source_page = item.source_page
             updates.append("source_page")

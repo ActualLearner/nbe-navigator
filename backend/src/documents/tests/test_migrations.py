@@ -1,4 +1,3 @@
-from documents.tests.factories import create_document
 from documents.tests.migration_case import MigrationTestCase
 
 
@@ -111,25 +110,64 @@ class ReadableTitlesMigrationTests(MigrationTestCase):
     migrate_to = [("documents", "0021_readable_titles")]
 
     def test_link_texts_become_titles(self):
-        self._migrate(self.migrate_from)
-        documents = [
-            create_document(source_url=f"https://x/{name}", filename=name, title=title)
-            for name, title in (
-                ("ESX-Quarterly-Newsletter-Q4.pdf", "Read Here"),
-                ("ESX-Fees.pdf", "View Fees (First-Amendment)"),
-                ("SBB-97.pdf", "SBB/97/2025 Corporate Governance"),
+        apps = self._migrate(self.migrate_from)
+        esx, _ = apps.get_model("documents", "Source").objects.get_or_create(
+            slug="esx", defaults={"name": "ESX", "institution": "ESX"}
+        )
+        Document = apps.get_model("documents", "Document")
+        for name, title in (
+            ("ESX-Quarterly-Newsletter-Q4.pdf", "Read Here"),
+            ("ESX-Fees.pdf", "View Fees (First-Amendment)"),
+            ("SBB-97.pdf", "SBB/97/2025 Corporate Governance"),
+        ):
+            Document.objects.create(
+                source=esx, source_url=f"https://x/{name}", filename=name, title=title
             )
-        ]
 
-        self._migrate(self.migrate_to)
+        Document = self._migrate(self.migrate_to).get_model("documents", "Document")
 
-        for document in documents:
-            document.refresh_from_db(fields=["title"])
         self.assertEqual(
-            [document.title for document in documents],
+            list(Document.objects.order_by("pk").values_list("title", flat=True)),
             [
                 "ESX Quarterly Newsletter Q4",
                 "ESX Fees",
                 "SBB/97/2025 Corporate Governance",
             ],
+        )
+
+
+class OriginalTitleMigrationTests(MigrationTestCase):
+    migrate_from = [("documents", "0021_readable_titles")]
+    migrate_to = [("documents", "0022_original_title")]
+
+    def test_only_the_ministrys_newspapers_lose_their_upload_date(self):
+        apps = self._migrate(self.migrate_from)
+        sources = apps.get_model("documents", "Source").objects
+        Document = apps.get_model("documents", "Document")
+        for slug, category in (
+            ("mor", "Gazette"),
+            ("mor", "Directives"),
+            ("ecma", "Gazette"),
+        ):
+            source, _ = sources.get_or_create(
+                slug=slug, defaults={"name": slug, "institution": slug}
+            )
+            Document.objects.create(
+                source=source,
+                source_url=f"https://{slug}/{category}",
+                category=category,
+                publication_date="2026-05-22",
+                upload_year=2026,
+                upload_month=5,
+            )
+
+        Document = self._migrate(self.migrate_to).get_model("documents", "Document")
+
+        self.assertEqual(
+            list(
+                Document.objects.order_by("pk").values_list(
+                    "original_title", "publication_date__year", "upload_year"
+                )
+            ),
+            [("", None, None), ("", 2026, 2026), ("", 2026, 2026)],
         )

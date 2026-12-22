@@ -51,7 +51,7 @@ class Command(BaseCommand):
         "Run the document ETL pipeline: harvest, read scans, embed, summarize, "
         "send alerts. "
         "Select sources with --source <slug>[,slug] or --all; select stages "
-        "with --stage harvest|ocr|embed|summarize|alerts|all (default all)."
+        "with --stage harvest|ocr|titles|embed|summarize|alerts|all (default all)."
     )
 
     def add_arguments(self, parser):
@@ -69,6 +69,7 @@ class Command(BaseCommand):
             choices=[
                 "harvest",
                 "ocr",
+                "titles",
                 "embed",
                 "summarize",
                 "alerts",
@@ -145,6 +146,8 @@ class Command(BaseCommand):
                 self._run_harvest(connectors, runs, concurrent=bool(options["all"]))
             if stage in ("ocr", "all"):
                 self._run_ocr(runs)
+            if stage in ("titles", "all"):
+                self._run_titles()
             if stage in ("embed", "all"):
                 self._run_embed(runs)
             if stage in ("summarize", "all"):
@@ -251,6 +254,19 @@ class Command(BaseCommand):
             run.failed += failed
             run.save(update_fields=["extracted", "failed"])
             self.stdout.write(f"  {slug}: read={read} errors={failed}")
+
+    def _run_titles(self):
+        from documents.services.english_titles import translate_titles
+
+        self.stdout.write("=== English titles ===")
+        try:
+            renamed, left = translate_titles()
+        except Exception:
+            # A document stays under its Amharic title until the next run.
+            logger.exception("Translating titles failed")
+            self.stdout.write("  FAILED (see logs)")
+            return
+        self.stdout.write(f"  translated={renamed} left={left}")
 
     def _run_embed(self, runs):
         from documents.services.etl import embed_pending_documents

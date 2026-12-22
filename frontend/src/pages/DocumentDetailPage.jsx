@@ -243,6 +243,11 @@ function DocumentDetail({ documentId }) {
 
             <header className="publication-header">
               <h1>{title}</h1>
+              {doc.original_title && (
+                <p className="publication-original-title">
+                  Official title: <span lang="am">{doc.original_title}</span>. The English title is an automatic translation.
+                </p>
+              )}
               <LawStatus law={doc.law} />
               <div className="publication-actions">
                 {doc.source_url && (

@@ -13,7 +13,8 @@ NBE seed pages.
 |-------|------|-------|
 | `id` | BigAutoField | Primary key. |
 | `filename` | CharField | Filename from the source URL path. |
-| `title` | CharField, blank | The link text on the official site. A link that only says "Read Here" or "View Fees", or a bare file name, becomes the words of the file name (`documents.services.titles`). |
+| `title` | CharField, blank | In English: the link text on the official site, or its translation. A link that only says "Read Here" or "View Fees", or a bare file name, becomes the words of the file name (`documents.services.titles`). |
+| `original_title` | CharField, blank | The institution's own title when it is Amharic and `title` is a translation of it. |
 | `source_url` | URLField, unique | Canonical NBE download URL and dedupe key. |
 | `source_page` | URLField, blank | Page where the PDF link was discovered. |
 | `category` | CharField, blank | Category from the configured seed. |
