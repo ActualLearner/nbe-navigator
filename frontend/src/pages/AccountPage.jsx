@@ -9,6 +9,7 @@ import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { auth } from '../lib/auth'
 import { shownError } from '../lib/errors'
+import { formatDay } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -32,13 +33,6 @@ function Overline({ children, className = '' }) {
       {children}
     </p>
   )
-}
-
-function memberSince(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
 
 function AccountPage() {
@@ -351,7 +345,7 @@ function AccountPage() {
                     </div>
                     <div className="flex items-center justify-between border-t py-2.5 text-[13.5px]">
                       <span className="text-muted-foreground">Member since</span>
-                      <b className="font-normal">{memberSince(createdAt)}</b>
+                      <b className="font-normal">{formatDay(createdAt, { month: 'short', year: 'numeric' })}</b>
                     </div>
                   </CardContent>
                 </Card>

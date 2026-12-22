@@ -11,7 +11,7 @@ import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { trackDocumentOpened } from '../lib/posthog'
 import { allDocuments, getDocumentById, documentDescription } from '../data/documents'
-import { formatPublicationLabel, urlHost, urlWithoutProtocol } from '../lib/format'
+import { formatDay, formatPublicationLabel, urlHost, urlWithoutProtocol } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -20,13 +20,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import FollowButton from '../components/documents/FollowButton'
 import { LawLinks, LawStatus } from '../components/documents/LawStatus'
 import '../components/documents/document-detail.css'
-
-function formatTimestamp(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })
-}
 
 const FILE_NAME_EXTENSION = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|odt|ods|odp|rtf)$/i
 
@@ -378,7 +371,7 @@ function DocumentDetail({ documentId }) {
                     <PublicationFact label="Category">{doc.category || 'Uncategorized'}</PublicationFact>
                     {doc.law?.replaces?.length > 0 && <PublicationFact label="Replaces"><LawLinks laws={doc.law.replaces} /></PublicationFact>}
                     {doc.law?.amends?.length > 0 && <PublicationFact label="Amends"><LawLinks laws={doc.law.amends} /></PublicationFact>}
-                    <PublicationFact label="First indexed">{formatTimestamp(doc.created_at)}</PublicationFact>
+                    <PublicationFact label="First indexed">{formatDay(doc.created_at, { day: 'numeric', month: 'long', year: 'numeric' })}</PublicationFact>
                     <PublicationFact label="File type">{doc.file_type || 'Not available'}</PublicationFact>
                     {originalFileName && <PublicationFact label="File name">{originalFileName}</PublicationFact>}
                     {doc.source_url && (

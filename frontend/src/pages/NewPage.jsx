@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { newestDocuments } from '../data/documents'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
-import { formatPublicationLabel } from '../lib/format'
+import { formatDay, formatPublicationLabel } from '../lib/format'
 import '../components/documents/document-index.css'
 
 /** Documents arrive newest first; one group per publication month. */
@@ -21,9 +21,6 @@ function groupByMonth(documents) {
   }
   return [...groups]
 }
-
-// A fixed time zone: the prerendered page and the browser must agree on the day.
-const DAY = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'Africa/Addis_Ababa' })
 
 function NewPage() {
   const { user } = useAuth()
@@ -76,7 +73,7 @@ function NewPage() {
                       <p className="publication-row-meta">
                         {document.source_name && <span>{document.source_name}</span>}
                         {document.category && <span>{document.category}</span>}
-                        {document.created_at && <span>Added {DAY.format(new Date(document.created_at))}</span>}
+                        {document.created_at && <span>Added {formatDay(document.created_at)}</span>}
                       </p>
                     </div>
                   </li>
