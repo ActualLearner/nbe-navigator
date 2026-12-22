@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router-dom'
 import {
   Dialog,
   DialogContent,
@@ -8,12 +7,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { useSignIn } from '../hooks/useSignIn'
 
 // Shown when a guest is out of free answers for today (429
 // guest_quota_exhausted): their own daily allowance, or their network's.
 // Signing in brings the guest's chats into the account.
 export default function GuestQuotaModal({ open, onOpenChange, message }) {
-  const navigate = useNavigate()
+  const signIn = useSignIn()
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -28,7 +28,7 @@ export default function GuestQuotaModal({ open, onOpenChange, message }) {
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Not now
           </Button>
-          <Button onClick={() => navigate('/auth')}>Sign in</Button>
+          <Button onClick={signIn}>Sign in</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

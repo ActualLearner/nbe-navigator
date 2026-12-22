@@ -6,7 +6,6 @@ import Footer from '../components/Footer'
 import Seo from '../components/Seo'
 import LibraryFreshness from '../components/documents/LibraryFreshness'
 import { Button } from '@/components/ui/button'
-import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import { formatDay, formatPublicationLabel } from '../lib/format'
 import '../components/documents/document-index.css'
@@ -23,7 +22,6 @@ function groupByMonth(documents) {
 }
 
 function NewPage() {
-  const { user } = useAuth()
   // The prerendered list from the last site build, until the live one is here.
   const [documents, setDocuments] = useState(/** @type {any[]} */ (newest))
 
@@ -41,7 +39,7 @@ function NewPage() {
         description="The newest directives, notices, reports and tax documents published by Ethiopia's financial and tax regulators, with links to the official files."
         path="/new"
       />
-      <AppTopbar user={user} />
+      <AppTopbar />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="document-index">
           <header className="index-page-heading flex flex-wrap items-end justify-between gap-x-8 gap-y-5">

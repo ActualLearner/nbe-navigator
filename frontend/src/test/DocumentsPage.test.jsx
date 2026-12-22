@@ -45,7 +45,6 @@ function response(overrides = {}) {
     categories: ['Directives', 'Forms', 'Reports'],
     category_counts: { Directives: 1, Forms: 1, Reports: 0 },
     sources: [{ slug: 'nbe', name: 'National Bank of Ethiopia', count: 2 }],
-    year_range: { min: 2025, max: 2026 },
     ...overrides,
   }
 }

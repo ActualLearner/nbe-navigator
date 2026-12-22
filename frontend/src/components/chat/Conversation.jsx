@@ -4,6 +4,7 @@ import { toast } from '@/lib/toast'
 import { useAuth } from '../../hooks/useAuth'
 import { useConversation } from '../../hooks/useConversation'
 import { useFollowAnswer } from '../../hooks/useFollowAnswer'
+import { useSignInLink } from '../../hooks/useSignIn'
 import { useStableCallback } from '../../hooks/useStableCallback'
 import { api } from '../../lib/api'
 import { getErrorMessage } from '../../lib/errors'
@@ -53,6 +54,7 @@ function useAccount(userId) {
 /** One chat: its messages and the field to ask in. */
 export default function Conversation({ sessionId, onStarted, onNamed, onMissing }) {
   const { user, isGuest } = useAuth()
+  const signInLink = useSignInLink()
   const { draft, setDraft, scope, clearScope } = useHandoff()
   const { name, answers, setAnswers } = useAccount(user?.id)
   const [guestLimit, setGuestLimit] = useState({ open: false, message: '' })
@@ -104,7 +106,7 @@ export default function Conversation({ sessionId, onStarted, onNamed, onMissing 
           {answers && (isGuest || answers.remaining <= 5) && (
             <p>
               {answers.remaining} of {answers.limit} {isGuest ? 'free answers' : 'answers'} left today
-              {isGuest && <span>. <Link to="/auth" className="text-primary underline-offset-4 hover:underline">Sign in for more</Link></span>}
+              {isGuest && <span>. <Link {...signInLink} className="text-primary underline-offset-4 hover:underline">Sign in for more</Link></span>}
             </p>
           )}
           <p>Not legal advice. Check the source before you act.</p>

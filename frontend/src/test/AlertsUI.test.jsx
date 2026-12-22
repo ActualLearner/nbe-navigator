@@ -22,13 +22,16 @@ describe('AlertBell component', () => {
     vi.clearAllMocks()
   })
 
-  it('renders nothing when user is not logged in', () => {
-    const { container } = render(
-      <BrowserRouter>
-        <AlertBell user={null} />
-      </BrowserRouter>
-    )
-    expect(container.firstChild).toBeNull()
+  it('asks only while someone is looking, and at once when they come back', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    api.alerts.inbox.mockResolvedValue({ unread_count: 2, results: [] })
+    render(<AlertBell />)
+    expect(api.alerts.inbox).not.toHaveBeenCalled()
+
+    hidden.mockReturnValue(false)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(await screen.findByLabelText('2 unread notifications')).toBeInTheDocument()
+    hidden.mockRestore()
   })
 
   it('renders bell button and badge when user has unread notifications', async () => {
@@ -39,7 +42,7 @@ describe('AlertBell component', () => {
 
     render(
       <BrowserRouter>
-        <AlertBell user={{ id: 'user-1' }} />
+        <AlertBell />
       </BrowserRouter>
     )
 
@@ -70,7 +73,7 @@ describe('AlertBell component', () => {
 
     render(
       <BrowserRouter>
-        <AlertBell user={{ id: 'user-1' }} />
+        <AlertBell />
       </BrowserRouter>
     )
 
@@ -90,7 +93,7 @@ describe('AlertBell component', () => {
 
     render(
       <BrowserRouter>
-        <AlertBell user={{ id: 'user-1' }} />
+        <AlertBell />
       </BrowserRouter>
     )
 

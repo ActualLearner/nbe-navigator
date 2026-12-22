@@ -78,7 +78,7 @@ export default function Footer() {
             Regulators publish weekly. Get an email the same day a new directive
             or notice lands in the index.
           </p>
-          <Button size="sm" variant="outline" className="mt-4 w-full" asChild>
+          <Button size="sm" variant="secondary" className="mt-4 w-full" asChild>
             <Link to="/account">Set up alerts</Link>
           </Button>
         </div>
