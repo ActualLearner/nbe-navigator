@@ -346,7 +346,7 @@ class CallSiteTests(SimpleTestCase):
     def test_summaries_use_the_full_chain(self):
         from documents.services import summarizer
 
-        self.assertEqual(
+        self.assertCountEqual(
             summarizer._get_summarizer_client().chain, parse_chain(settings.LLM_CHAIN)
         )
 

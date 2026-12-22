@@ -627,7 +627,7 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
     ``source`` optionally scopes the pass to one Source (used by ``sync_docs``
     when recording per-source run counts); None means all sources.
     """
-    from documents.services.summarizer import CONTENT_THRESHOLD, generate_summary
+    from documents.services.summarizer import generate_summary
 
     summaries_created = summary_errors = 0
 
@@ -639,13 +639,6 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
     if source is not None:
         queryset = queryset.filter(source=source)
     for doc in _one_at_a_time(queryset.order_by("created_at")):
-        if len(doc.extracted_markdown.strip()) < CONTENT_THRESHOLD:
-            # Permanently too short to summarize. Store the empty string —
-            # the API already treats "" as "no summary", and it takes the row
-            # out of the summary__isnull=True queue instead of retrying it
-            # (and paying an LLM call) every night forever.
-            Document.objects.filter(pk=doc.pk).update(summary="")
-            continue
         try:
             summary = asyncio.run(generate_summary(doc.extracted_markdown))
         except ProviderAuthError:
@@ -665,11 +658,11 @@ def summarize_pending_documents(source=None) -> tuple[int, int]:
             logger.exception("Error generating summary for %s", doc.filename)
             summary_errors += 1
             continue
-        if summary:
-            Document.objects.filter(pk=doc.pk).update(summary=summary)
-            logger.info("Generated summary for %s", doc.filename)
-            summaries_created += 1
-        else:
+        if summary is None:
             summary_errors += 1
+            continue
+        # "" is final: the text says too little, and the document leaves the queue.
+        Document.objects.filter(pk=doc.pk).update(summary=summary)
+        summaries_created += bool(summary)
 
     return summaries_created, summary_errors

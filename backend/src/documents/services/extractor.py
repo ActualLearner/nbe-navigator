@@ -20,6 +20,8 @@ from pathlib import Path
 import fitz
 from pymupdf4llm.helpers import pymupdf_rag
 
+from documents.services.language_filter import lacks_text_layer
+
 MULTISPACE_RE = re.compile(r"[ \t]{2,}")
 MULTIBLANK_RE = re.compile(r"\n{3,}")
 
@@ -86,7 +88,11 @@ def _extract_pdf(pdf: fitz.Document, title: str) -> str:
 
     # One entry per page, in order. The library's own number changed its base
     # between releases, which once put every page label one too high.
-    return pages_to_markdown(title, (chunk.get("text", "") for chunk in page_chunks))
+    markdown = pages_to_markdown(
+        title, (chunk.get("text", "") for chunk in page_chunks)
+    )
+    # "" sends it to OCR.
+    return "" if lacks_text_layer(markdown) else markdown
 
 
 def extract_pdf_to_text(pdf_path: Path | str, title: str | None = None) -> str:

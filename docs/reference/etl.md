@@ -53,8 +53,9 @@ A registered file without text is retried even when no listing shows it any more
 
 ### Provider failures
 
-Summaries use the same provider fallback chain as chat (see
-[environment.md](environment.md#llm-providers)). If every provider in the chain
+Summaries use the same models as chat (see
+[environment.md](environment.md#llm-providers)), but Gemini's first: Groq's requests of the
+day are for the chat, which starts there. If every provider in the chain
 is unavailable (every key rejected, or every model rate limited or down), the
 summary pass stops after the first document instead of retrying every one. A
 rejected-key stop logs `Renew GROQ_API_KEY / GOOGLE_API_KEY`. The next run
@@ -154,7 +155,9 @@ downloaded and extracted again on the next nightly run.
 ## Stage 2: Read scans
 
 `documents.services.etl.read_scanned_documents` reads PDFs that have no text layer
-(`extracted_markdown = ""`) with Tesseract. A page whose English reading is uncertain
+(`extracted_markdown = ""`) with Tesseract. A PDF with under 40 readable characters a page
+counts as one too: the 72 scanned pages of SBB/94/2025 have a page number as their only
+text, and some of the ministry's files use fonts from before Unicode. A page whose English reading is uncertain
 is read again with Amharic, so that Amharic pages are recognized and dropped instead of
 becoming gibberish. Lines that Tesseract is unsure of (stamps, letterheads, dotted
 lines) are left out.
@@ -247,9 +250,11 @@ Document.objects.filter(summary__isnull=True)
 
 For each document with extracted Markdown:
 
-1. Return a fixed fallback message for very short content.
-2. Otherwise call the configured LLM.
-3. Save non-empty summary text to `Document.summary`.
+1. Take the readable lines, English or Amharic, each once. Under 600 characters the
+   document gets `summary=""` for good: from a letterhead, models make up a summary out of
+   the title.
+2. Otherwise ask the LLM for one or two English sentences. It answers `NONE` when the text
+   gives no idea of the subject, which is stored as `""` too.
 
 Summary failures are logged and counted. They do not unset `embedded`, and they
 do not block other documents from being summarized.
@@ -318,7 +323,7 @@ Embedding behavior:
 Summarization behavior:
 
 - Retry LLM calls inside the summarizer service.
-- Leave `summary=NULL` when a summary cannot be produced.
+- Leave `summary=NULL` when the models failed, so that the next run tries again.
 - Continue processing later documents after non-quota failures.
 
 ## Operational Notes

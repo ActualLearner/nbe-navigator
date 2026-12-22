@@ -12,6 +12,8 @@ from documents.services.language_filter import (
     ethiopic_ratio,
     filter_english_blocks,
     has_english,
+    lacks_text_layer,
+    readable_text,
 )
 
 AMHARIC_BLOCK = "ይህ የአማርኛ መግለጫ ነው። ሁሉም ቃላት የኢትዮጵያ ፊደል ይጠቀማሉ።"
@@ -143,3 +145,32 @@ class FilterEnglishBlocksTests(TestCase):
         once = filter_english_blocks(BILINGUAL_MARKDOWN)
         twice = filter_english_blocks(once.markdown)
         self.assertEqual(twice.markdown, once.markdown)
+
+
+class ReadableTextTests(TestCase):
+    def test_keeps_english_and_amharic_lines_once_without_headings(self):
+        # The third line is Amharic in a font from before Unicode.
+        lines = [
+            ENGLISH_BLOCK,
+            AMHARIC_BLOCK,
+            "f r-g-t^^q &qohailfq L'F.nl[h",
+            "12 | 7.5",
+        ]
+        markdown = "# Title\n\n" + "\n\n".join(
+            f"## Page {n}\n\n" + "\n\n".join(lines) for n in (1, 2)
+        )
+        self.assertEqual(readable_text(markdown), f"{ENGLISH_BLOCK}\n{AMHARIC_BLOCK}")
+
+    def test_only_a_file_with_next_to_nothing_on_its_pages_lacks_a_text_layer(self):
+        page = "## Page {}\n\n{}"
+        for text, expected in (
+            (ENGLISH_BLOCK, False),
+            (AMHARIC_BLOCK, False),
+            ("7", True),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    lacks_text_layer(f"# Title\n\n{page.format(1, text)}"), expected
+                )
+        # Without page headings it is a web page or an older text: never a scan.
+        self.assertFalse(lacks_text_layer("# Title"))
