@@ -15,6 +15,19 @@ export function formatPublicationLabel(value, { fallbackYear = null, style = 'sh
   })
 }
 
+/**
+ * ISO time → "Dec 22, 2026".
+ * In Ethiopian time everywhere: a page is rendered once at build time in another
+ * time zone, and React redraws the whole page when the visitor's date differs.
+ * @param {string | null | undefined} value
+ * @param {Intl.DateTimeFormatOptions} [parts]
+ */
+export function formatDay(value, parts = { day: 'numeric', month: 'short', year: 'numeric' }) {
+  const date = new Date(value ?? NaN)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString('en-US', { ...parts, timeZone: 'Africa/Addis_Ababa' })
+}
+
 const AGO = new Intl.RelativeTimeFormat('en')
 
 /** ISO time → "just now", "12 minutes ago", "3 hours ago", "2 days ago". */
