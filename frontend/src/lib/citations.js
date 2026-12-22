@@ -6,7 +6,7 @@
   page_end} for exactly those numbers. This module only turns that data into
   links and labels, and finds the markers in rendered markdown.
 */
-import { urlFileName } from './format'
+import { urlFileName, urlHost } from './format'
 
 // Canonical markers only ([1][2]); the backend normalises every other form.
 const MARKER_RE = /\[(\d{1,3})\]/g
@@ -63,14 +63,36 @@ export function citationMap(citations) {
   return map
 }
 
-/** Citations of the same document together, in the order they first appear. */
-export function citationsByDocument(citations) {
-  const documents = new Map()
-  for (const citation of citations) {
-    const key = citation.source_url || citation.document_id
-    documents.set(key, [...(documents.get(key) || []), citation])
+/**
+ * The one list under an answer: each document once, with the citations that
+ * name it. Cited documents come first, in the order of their numbers.
+ */
+export function answerSources({ content = '', documents = [], source_urls: urls = [] }, citations) {
+  const cards = new Map(documents.filter(doc => doc?.id).map(doc => [doc.id, doc]))
+  const sources = new Map()
+  for (const citation of [...citations.values()].sort((a, b) => a.n - b.n)) {
+    const { document_id: id, source_url: url } = citation
+    const source = sources.get(id ?? url) || sourceOf(cards.get(id) || { id, title: citationTitle(citation), source_url: url })
+    sources.set(id ?? url, { ...source, citations: [...source.citations, citation] })
   }
-  return [...documents.values()]
+  for (const doc of cards.values()) {
+    // Answers from before December 2026 link the documents in their text.
+    if (!sources.has(doc.id) && !(doc.source_url && content.includes(`](${doc.source_url})`))) sources.set(doc.id, sourceOf(doc))
+  }
+  // The oldest answers only have addresses.
+  if (cards.size === 0 && sources.size === 0) return urls.map(url => sourceOf({ title: urlFileName(url), source_url: url }))
+  return [...sources.values()]
+}
+
+function sourceOf({ id = null, title, category = '', publication_date: date = '', source_url: url }) {
+  return {
+    key: id ?? url,
+    title: title || 'Untitled document',
+    href: id ? `/documents/${id}` : url,
+    file: id ? url : null,
+    detail: [category, date].filter(Boolean).join(' · ') || (url ? urlHost(url) : 'Birr AI library'),
+    citations: [],
+  }
 }
 
 function splitText(value) {
@@ -107,7 +129,7 @@ function transform(node) {
 
 /**
  * Remark plugin: every [n] in prose text becomes a <sup data-citation="n">
- * element, which MessageList renders as a citation chip. Code and link text
+ * element, which AnswerText renders as a citation chip. Code and link text
  * are skipped, so `a[1]` and [1](url) stay as written.
  */
 export function remarkCitations() {

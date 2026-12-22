@@ -221,7 +221,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
         )
         done = events[-1]
         self.assertEqual(set(bot.vector_store.calls[0]["source_urls"]), set(urls))
-        self.assertEqual(done["documents"], [])
+        self.assertEqual([d["title"] for d in done["documents"]], ["Directive 0"])
         self.assertEqual(done["result"].source_urls, [urls[0]])
         self.assertEqual([c["source_url"] for c in done["citations"]], [urls[0]])
 

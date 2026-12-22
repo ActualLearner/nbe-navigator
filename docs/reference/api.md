@@ -282,9 +282,12 @@ JSON:
 - The final event has `"done": true` and the stored message's fields (`id`,
   `session`, `role`, `content`, `source_urls`, `citations`, `feedback`,
   `created_at`)
-  plus `documents`, `document_tag_ids`, `session_name` and `answers`. Its
-  `content` is the corrected answer, and clients replace the streamed text
-  with it.
+  plus `documents`, `question_id` (the stored question), `session_name` and
+  `answers`. Its `content` is the corrected answer, and clients replace the
+  streamed text with it.
+  `documents` is the one list to show under the answer: the cited documents
+  in the order of their numbers, then the matching ones the model picked (all
+  matches if it cited and picked none). Reopening the chat returns the same list.
 - `{"error": "...", "user_message": "..."}` if the answer fails mid-stream.
 
 #### Citations

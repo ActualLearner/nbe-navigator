@@ -1,11 +1,11 @@
 import { ArrowUp, FileText, Loader2, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 
 // The prerender has no layout to measure, and React warns about trying.
 const useMeasureEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
-export default function Composer({ onSend, sending, initialValue = '', scope = null, onClearScope }) {
+function Composer({ onSend, sending, initialValue = '', scope = null, onClearScope }) {
   const [value, setValue] = useState(initialValue)
   const textareaRef = useRef(null)
 
@@ -74,3 +74,6 @@ export default function Composer({ onSend, sending, initialValue = '', scope = n
     </div>
   )
 }
+
+// Memoised: it doesn't change while an answer streams in.
+export default memo(Composer)

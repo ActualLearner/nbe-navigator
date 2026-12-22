@@ -24,6 +24,7 @@ from chat.services.citations import (
     strip_citation_markers,
 )
 from chat.services.rag_chain import RagChatBot
+from chat.services.structured_retrieval import MatchedDocument, StructuredContext
 from chat.views import _build_history
 from core.document import Chunk
 from core.llm import RESTART, FakeLLMClient
@@ -399,6 +400,35 @@ class PipelineCitationTests(TransactionTestCase):
         )
         self.assertEqual([c.as_dict() for c in result.citations], done["citations"])
         self.assertEqual(result.source_urls, [URL_B, URL_A])
+        self.assertEqual(
+            [d["title"] for d in done["documents"]],
+            ["Lending Directive", "Capital Directive"],
+        )
+
+    def test_the_documents_under_an_answer_are_listed_once_and_cited_ones_first(self):
+        structured = StructuredContext(
+            total_count=2,
+            matched_documents=tuple(
+                MatchedDocument(d.id, d.title, d.category, "", d.source_url)
+                for d in (self.capital, create_document(title="Only matched"))
+            ),
+        )
+        matched = [d.id for d in structured.matched_documents]
+        cites = [
+            Citation(n, d.id, d.title, d.source_url, n, None)
+            for n, d in enumerate((self.lending, self.capital, self.lending), 1)
+        ]
+        shown = async_to_sync(RagChatBot._shown_documents)
+        for citations, picked, expected in (
+            ([], [], matched),
+            ([], matched[1:], matched[1:]),
+            (cites, [], [self.lending.id, self.capital.id]),
+            (cites, matched, [self.lending.id, *matched]),
+        ):
+            with self.subTest(citations=len(citations), picked=picked):
+                cards = shown(structured, tuple(citations), tuple(picked))
+                self.assertEqual([card["id"] for card in cards], expected)
+        self.assertEqual(shown(None), [])
 
     def _amend_the_capital_directive(self):
         """Two amendments the search does not find; the first was itself replaced."""
