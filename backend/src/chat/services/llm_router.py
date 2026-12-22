@@ -27,6 +27,7 @@ from .question_signals import (
     Intent,
     QueryPlan,
     active_category_vocab,
+    detect_categories,
     question_subject,
 )
 
@@ -305,6 +306,12 @@ def _plan_from_payload(
     wants_availability = "availability" in intents
     wants_list = "list" in intents
     intent = _primary_intent(intents)
+    if intent == "fact":
+        # A guessed type hides the answer: "What is the reserve requirement?"
+        # searched only regulations, but a directive sets it. Lists and counts
+        # keep the guess, which maps words like "laws" to a type.
+        named = detect_categories(question)
+        categories = tuple(name for name in categories if name in named)
 
     return QueryPlan(
         intent=intent,
