@@ -21,6 +21,7 @@ NBE seed pages.
 | `upload_month` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
 | `doc_kind` | CharField | `file`, `html_page` (read only to answer questions) or `duplicate` (the same file at a second address). People see and count only `file`: start such queries from `Document.objects.publications()`. |
 | `embedded` | BooleanField | True after vectors have been written to pgvector. |
+| `rough_vectors` | BooleanField | Four neighbouring passages share one vector, until no document waits ([ADR 0006](../adr/0006-shared-vectors-while-documents-wait.md)). |
 | `english_extracted` | BooleanField | False when the extracted text is >90% Ethiopic (#69, D4/D5); those documents are excluded from embedding but remain listed in the index. |
 | `extracted_markdown` | TextField, nullable | Durable, **English-only** Markdown extracted from the document. |
 | `ocr_at` | DateTimeField, nullable | When a scan was read by OCR. NULL for documents with a text layer and scans not read yet. |

@@ -39,28 +39,23 @@ class RecordingStore:
         self.calls.append({"query": query, "k": k, "filter": filter})
         return self.results
 
-    async def adelete_by_source_url(self, source_url: str) -> None:
-        self.deleted.append(source_url)
+    async def adelete_by_source_url(self, source_url: str, *, keep=()) -> None:
+        self.deleted.append((source_url, keep))
 
 
 class DummyVectorAdapterTests(TestCase):
     def setUp(self):
         self.adapter = DummyVectorAdapter()
 
-    def _seed(self):
-        async_to_sync(self.adapter.aadd_documents)(
-            [_doc("v1 chunk", "a.pdf", "https://x/a.pdf")]
-        )
+    def test_delete_keeps_the_chunks_it_is_told_to(self):
+        url = "https://x/a.pdf"
+        async_to_sync(self.adapter.aadd_documents)([_doc("old chunk", "a", url)])
+        new = async_to_sync(self.adapter.aadd_documents)([_doc("new chunk", "a", url)])
 
-    def test_add_documents_is_idempotent_per_source(self):
-        self._seed()
-        async_to_sync(self.adapter.aadd_documents)(
-            [_doc("v2 chunk", "a.pdf", "https://x/a.pdf")]
-        )
+        async_to_sync(self.adapter.adelete_by_source_url)(url, keep=new)
 
         results = async_to_sync(self.adapter.asearch)("chunk")
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0].page_content, "v2 chunk")
+        self.assertEqual([r.page_content for r in results], ["new chunk"])
 
     def test_delete_by_source_url_removes_only_that_document(self):
         async_to_sync(self.adapter.aadd_documents)(
@@ -232,9 +227,9 @@ class PublicTableOpsTests(TestCase):
         store = RecordingStore()
         adapter = ProductionVectorAdapter(store)
 
-        async_to_sync(adapter.adelete_by_source_url)("https://x/a.pdf")
+        async_to_sync(adapter.adelete_by_source_url)("https://x/a.pdf", keep=["new"])
 
-        self.assertEqual(store.deleted, ["https://x/a.pdf"])
+        self.assertEqual(store.deleted, [("https://x/a.pdf", ["new"])])
 
 
 class VectorAdapterProtocolTests(TestCase):
@@ -643,24 +638,3 @@ class VectorStoreExtendedTests(TestCase):
         )
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0].metadata["source"], "esx")
-
-    def test_dummy_delete_and_clear_operations(self):
-        # Delete non-existent URL is safe
-        async_to_sync(self.dummy.adelete_by_source_url)("https://nonexistent/doc.pdf")
-        total_docs = sum(len(v) for v in self.dummy._store.values())
-        self.assertEqual(total_docs, 3)
-
-        # Delete existing URL removes it
-        async_to_sync(self.dummy.adelete_by_source_url)("https://nbe.gov.et/fx.pdf")
-        total_docs = sum(len(v) for v in self.dummy._store.values())
-        self.assertEqual(total_docs, 2)
-        urls = [
-            d["metadata"].get("source_url")
-            for docs in self.dummy._store.values()
-            for d in docs
-        ]
-        self.assertNotIn("https://nbe.gov.et/fx.pdf", urls)
-
-        # Clear wipes all
-        self.dummy.clear()
-        self.assertEqual(len(self.dummy._store), 0)

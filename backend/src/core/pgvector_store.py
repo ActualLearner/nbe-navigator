@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from core.document import Chunk
@@ -285,15 +286,25 @@ class PgVectorStore:
             )
             changes.append(f"created index {index_name}")
 
-    async def aadd_documents(self, docs: list[Chunk]) -> list[str]:
-        """Embed and upsert chunks into the vector table."""
+    async def aadd_documents(
+        self, docs: list[Chunk], *, per_vector: int = 1
+    ) -> list[str]:
+        """Embed and upsert chunks into the vector table; returns their ids.
+
+        ``per_vector`` neighbouring chunks are embedded as one text and share its
+        vector.
+        """
         if not docs:
             return []
-        texts = [doc.page_content for doc in docs]
+        texts = [
+            "\n\n".join(doc.page_content for doc in docs[start : start + per_vector])
+            for start in range(0, len(docs), per_vector)
+        ]
         embeddings = await self.embedding_service.aembed_documents(texts)
-        if len(embeddings) != len(docs):
+        if len(embeddings) != len(texts):
             raise RuntimeError(
-                f"Embedding count mismatch: expected {len(docs)}, got {len(embeddings)}"
+                f"Embedding count mismatch: expected {len(texts)}, "
+                f"got {len(embeddings)}"
             )
         for embedding in embeddings:
             if len(embedding) != self.vector_size:
@@ -306,7 +317,8 @@ class PgVectorStore:
 
         rows: list[tuple[str, str, str, str]] = []
         ids: list[str] = []
-        for doc, embedding in zip(docs, embeddings, strict=True):
+        for position, doc in enumerate(docs):
+            embedding = embeddings[position // per_vector]
             raw_id = doc.metadata.get("id")
             if raw_id:
                 try:
@@ -337,17 +349,20 @@ class PgVectorStore:
                 )
         return ids
 
-    async def adelete_by_source_url(self, source_url: str) -> None:
-        """Delete chunks for a given source_url."""
+    async def adelete_by_source_url(
+        self, source_url: str, *, keep: Sequence[str] = ()
+    ) -> None:
+        """Delete the chunks of a given source_url, except the ids in ``keep``."""
         conn = await self._get_conn()
         async with conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     f"""
                     DELETE FROM {_quote_ident(self.table_name)}
-                    WHERE langchain_metadata->>'source_url' = %s;
+                    WHERE langchain_metadata->>'source_url' = %s
+                      AND NOT (langchain_id = ANY(%s::uuid[]));
                     """,
-                    (source_url,),
+                    (source_url, list(keep)),
                 )
 
     async def asimilarity_search(
@@ -436,16 +451,18 @@ class PgVectorStore:
         where_sql, filter_params = _build_where_clause(filter_dict)
         table = _quote_ident(self.table_name)
         sql = f"""
-            WITH vector_candidates AS MATERIALIZED (
-                SELECT content, langchain_metadata,
-                       embedding <=> %s::halfvec AS distance
+            WITH nearest AS MATERIALIZED (
+                SELECT langchain_id, embedding <=> %s::halfvec AS distance
                 FROM {table}
                 {where_sql}
                 ORDER BY embedding <=> %s::halfvec
-                LIMIT %s
+                -- Chunks that share the last vector all come along. That sorts every
+                -- row, so the sort holds no text.
+                FETCH FIRST %s ROWS WITH TIES
             )
             SELECT content, langchain_metadata
-            FROM vector_candidates
+            FROM nearest
+            JOIN {table} USING (langchain_id)
             ORDER BY distance;
         """
         params: list[Any] = [emb_str, *filter_params, emb_str, k]

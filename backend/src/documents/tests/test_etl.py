@@ -1,10 +1,13 @@
+import asyncio
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
+from django.db import connections
 from django.test import TestCase, TransactionTestCase
 
+from core.vector_store import DummyVectorAdapter
 from documents.connectors.base import DiscoveredItem
 from documents.connectors.nbe import NbePdfConnector
 from documents.services import etl
@@ -273,16 +276,9 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
         document = create_document(extracted_markdown="# content", embedded=False)
         overlapping_results = []
 
-        class AppendOnlyAdapter:
-            # Real embed_document runs its delete/append upsert against this
-            # isolated store, including the race window before first insert.
-            def __init__(self):
-                self.chunks = []
-
-            async def adelete_by_source_url(self, source_url):
-                self.chunks = []
-
-            async def aadd_documents(self, chunks):
+        class OverlappingAdapter(DummyVectorAdapter):
+            # Starts a second pass before the first chunk is stored.
+            async def aadd_documents(self, docs, *, per_vector=1):
                 import asyncio
 
                 from django.db import connections
@@ -297,11 +293,11 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
                     overlapping_results.append("in progress")
                     result = await asyncio.to_thread(overlapping_pass)
                     overlapping_results.append(result)
-                self.chunks.extend(chunks)
+                return await super().aadd_documents(docs, per_vector=per_vector)
 
         from documents.services.embedder import embed_document
 
-        adapter = AppendOnlyAdapter()
+        adapter = OverlappingAdapter()
 
         async def _fake_embed(doc, markdown_text, **kwargs):
             from asgiref.sync import sync_to_async
@@ -317,7 +313,7 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
         self.assertEqual(etl.embed_pending_documents(), (1, 0))
         self.assertEqual(overlapping_results, ["in progress", (0, 0)])
         self.assertEqual(mock_embed.call_count, 1)
-        self.assertEqual(len(adapter.chunks), 1)
+        self.assertEqual(len(async_to_sync(adapter.asearch)("content")), 1)
         document.refresh_from_db()
         self.assertTrue(document.embedded)
 
@@ -335,14 +331,20 @@ class EmbedPendingConcurrencyTests(TransactionTestCase):
         self.assertEqual(etl.embed_pending_documents(), (1, 0))
 
 
-class EmbedPendingDocumentsTests(TestCase):
-    @patch("documents.services.etl.embed_document")
-    def test_embed_pending_documents_can_scope_to_one_source(self, mock_embed_document):
-        async def _fake_embed(document, markdown_text, **kwargs):
-            return 1
+class EmbedPendingDocumentsTests(TransactionTestCase):
+    def setUp(self):
+        patcher = patch(
+            "documents.services.embedder.get_vector_store",
+            AsyncMock(return_value=DummyVectorAdapter()),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-        mock_embed_document.side_effect = _fake_embed
+    def tearDown(self):
+        # asyncio.run() opens a connection in asgiref's thread; close it there.
+        asyncio.run(sync_to_async(connections.close_all)())
 
+    def test_embed_pending_documents_can_scope_to_one_source(self):
         nbe = source("nbe")
         esx = source("esx")
         create_document(
@@ -370,13 +372,7 @@ class EmbedPendingDocumentsTests(TestCase):
         self.assertTrue(nbe_doc.embedded)
         self.assertFalse(esx_doc.embedded)
 
-    @patch("documents.services.etl.embed_document")
-    def test_embed_pending_documents_marks_document_embedded(self, mock_embed_document):
-        async def _fake_embed(document, markdown_text, **kwargs):
-            return 3
-
-        mock_embed_document.side_effect = _fake_embed
-
+    def test_embed_pending_documents_marks_document_embedded(self):
         doc = create_document(
             filename="doc.pdf",
             title="Doc",

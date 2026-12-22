@@ -630,6 +630,37 @@ class PgVectorStoreSearchTests(PgVectorStoreTestCase):
             [("https://x/keep.pdf",)],
         )
 
+    def test_delete_by_source_url_keeps_the_new_chunks(self):
+        async_to_sync(self.store.ensure_table)()
+        url = "https://x/a.pdf"
+        self._seed([_doc("old text", "nbe", url, "file")])
+        new = self._seed([_doc("new text", "nbe", url, "file")])
+
+        async_to_sync(self.store.adelete_by_source_url)(url, keep=new)
+
+        rows = self._query(f"SELECT content FROM {self._quoted_table()}")
+        self.assertEqual(rows, [("new text",)])
+
+    def test_neighbours_share_a_vector_and_are_found_together(self):
+        async_to_sync(self.store.ensure_table)()
+        url = "https://x/vat.pdf"
+        texts = ["registration", "threshold", "refund", "penalty", "appeal"]
+        async_to_sync(self.store.aadd_documents)(
+            [_doc(text, "mor", url, "file") for text in texts], per_vector=2
+        )
+
+        self.assertEqual(
+            self._query_one(
+                f"SELECT count(DISTINCT embedding::text) FROM {self._quoted_table()}"
+            ),
+            (3,),
+        )
+        # Both chunks of the best vector, although only one was asked for.
+        found = async_to_sync(self.store.asimilarity_search)("threshold", k=1)
+        self.assertEqual(
+            {chunk.page_content for chunk in found}, {"registration", "threshold"}
+        )
+
     def test_add_documents_rejects_wrong_length_before_writing(self):
         async_to_sync(self.store.ensure_table)()
         store = PgVectorStore(

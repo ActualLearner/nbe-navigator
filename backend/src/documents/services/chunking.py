@@ -19,6 +19,8 @@ _splitter = RecursiveCharacterTextSplitter(
     chunk_overlap=100,
     separators=["\n\n", "\n", " ", ""],
 )
+# What a full chunk adds to the ones before it, to guess how many a text needs.
+NEW_CHARACTERS_PER_CHUNK = 900
 
 
 class TextChunk(NamedTuple):

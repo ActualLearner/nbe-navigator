@@ -25,6 +25,11 @@ DROP_BLOCK_RATIO = 0.5
 # Documents above this overall Ethiopic ratio are flagged non-English (D4).
 NON_ENGLISH_RATIO = 0.9
 
+# A passage with a smaller share of its characters in English words is left out of
+# the search index.
+MIN_ENGLISH_SHARE = 0.2
+
+_ENGLISH_WORD_RE = re.compile(r"[A-Za-z]{3,}")
 _BLOCK_SEPARATOR_RE = re.compile(r"\n{2,}")
 
 
@@ -44,6 +49,17 @@ def ethiopic_ratio(text: str) -> float:
         return 0.0
     ethiopic = sum(1 for ch in text if ETHIOPIC_FIRST <= ord(ch) <= ETHIOPIC_LAST)
     return ethiopic / total
+
+
+def has_english(text: str) -> bool:
+    """Whether a passage holds enough English for a question to find it.
+
+    Amharic in the fonts from before Unicode is made of Latin characters, so
+    ``ethiopic_ratio`` does not see it. Rows of bare figures fail too.
+    """
+    total = sum(1 for ch in text if not ch.isspace())
+    words = sum(len(word) for word in _ENGLISH_WORD_RE.findall(text))
+    return total > 0 and words / total >= MIN_ENGLISH_SHARE
 
 
 def filter_english_blocks(markdown_text: str | None) -> EnglishFilterResult:

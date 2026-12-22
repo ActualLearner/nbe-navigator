@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from math import ceil
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -24,8 +25,12 @@ from documents.services.errors import (
     EmbeddingDeferred,
     EmbeddingTooLarge,
 )
+from documents.services.language_filter import has_english
 
 CHUNKS_PER_BATCH = 20
+# While documents wait for their first vectors, this many neighbouring chunks share
+# one: the provider limits texts per day, not their length (ADR 0006).
+ROUGH_CHUNKS_PER_VECTOR = 4
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 _RETRY_TEXT_DELAY = re.compile(r"please retry in\s+([0-9]+(?:\.[0-9]+)?)s", re.I)
 _RETRY_DELAY_FIELD = re.compile(
@@ -72,7 +77,10 @@ def pacific_today(now: datetime | None = None) -> date:
 
 @dataclass
 class EmbedPass:
-    """Cross-loop pacing, daily chunk budget, and deadline for one embed pass."""
+    """Cross-loop pacing, daily vector budget, and deadline for one embed pass.
+
+    Pacing counts chunks, because the provider also limits tokens per minute.
+    """
 
     chunks_per_minute: int
     daily_budget: int
@@ -116,10 +124,10 @@ class EmbedPass:
     def remaining_today(self) -> int:
         return max(0, self.daily_budget - self.used_today())
 
-    def record(self, n_chunks: int) -> None:
+    def record(self, n_vectors: int) -> None:
         day = pacific_today()
         EmbeddingUsage.objects.get_or_create(day=day)
-        EmbeddingUsage.objects.filter(day=day).update(chunks=F("chunks") + n_chunks)
+        EmbeddingUsage.objects.filter(day=day).update(chunks=F("chunks") + n_vectors)
 
 
 async def _embed_batch(
@@ -129,14 +137,14 @@ async def _embed_batch(
     document_name: str,
     max_retries: int = 4,
     embed_pass: EmbedPass | None = None,
-) -> None:
+    per_vector: int = 1,
+) -> list[str]:
     """Embed one batch, waiting out per-minute limits and stopping on daily ones."""
     for attempt in range(1, max_retries + 1):
         if embed_pass is not None:
             await embed_pass.pace(len(batch))
         try:
-            await vector_store.aadd_documents(batch)
-            return
+            return await vector_store.aadd_documents(batch, per_vector=per_vector)
         except Exception as exc:
             scope = quota_scope(exc)
             if scope == "day":
@@ -161,6 +169,7 @@ async def _embed_batch(
             )
             sleep = embed_pass.sleep if embed_pass is not None else asyncio.sleep
             await sleep(delay)
+    return []
 
 
 async def embed_document(
@@ -170,10 +179,13 @@ async def embed_document(
     adapter: VectorAdapter | None = None,
     max_retries: int = 4,
     embed_pass: EmbedPass | None = None,
+    per_vector: int = 1,
 ) -> int:
     """
     Chunk markdown_text, embed in batches, mark the Document as embedded.
-    Returns total chunks written.
+    Returns total chunks written, 0 when no passage holds English.
+
+    ``per_vector`` neighbouring chunks share one vector.
 
     ``adapter`` defaults to the shared vector provider (issue #92); tests
     inject fakes through this parameter instead of mutating globals or the
@@ -195,47 +207,45 @@ async def embed_document(
     chunks = [
         Chunk(page_content=chunk.text, metadata=metadata | chunk.page_metadata())
         for chunk in split_markdown(markdown_text)
+        if has_english(chunk.text)
     ]
 
     if not chunks:
-        logger.warning("[%s] No chunks generated from markdown text", document.filename)
+        logger.warning("[%s] No English passages in the text", document.filename)
         return 0
 
+    vectors = ceil(len(chunks) / per_vector)
     if embed_pass is not None:
-        if len(chunks) > embed_pass.daily_budget:
+        if vectors > embed_pass.daily_budget:
             raise EmbeddingTooLarge(
-                f"{document.filename} has {len(chunks)} chunks, more than the "
+                f"{document.filename} needs {vectors} vectors, more than the "
                 f"daily budget of {embed_pass.daily_budget}"
             )
         remaining = await sync_to_async(embed_pass.remaining_today)()
-        if len(chunks) > remaining:
+        if vectors > remaining:
             raise EmbeddingDeferred(
-                f"{document.filename} needs {len(chunks)} chunks; "
+                f"{document.filename} needs {vectors} vectors; "
                 f"{remaining} remain in today's budget"
             )
 
     vector_store = adapter if adapter is not None else await get_vector_store()
-    # Remove any chunks left behind by a previous (possibly partial) run so
-    # re-embedding is an upsert, not an append — otherwise a document that
-    # failed mid-embed accumulates duplicate chunks on every nightly retry.
-    if document.source_url:
-        await vector_store.adelete_by_source_url(document.source_url)
-
     batches = [
         chunks[i : i + CHUNKS_PER_BATCH]
         for i in range(0, len(chunks), CHUNKS_PER_BATCH)
     ]
 
+    stored: list[str] = []
     for idx, batch in enumerate(batches):
-        await _embed_batch(
+        stored += await _embed_batch(
             batch,
             vector_store=vector_store,
             document_name=document.filename,
             max_retries=max_retries,
             embed_pass=embed_pass,
+            per_vector=per_vector,
         )
         if embed_pass is not None:
-            await sync_to_async(embed_pass.record)(len(batch))
+            await sync_to_async(embed_pass.record)(ceil(len(batch) / per_vector))
         logger.info(
             "[%s] batch %d/%d done (%d chunks)",
             document.filename,
@@ -244,7 +254,12 @@ async def embed_document(
             len(batch),
         )
 
+    # The old chunks go last, so the document stays searchable meanwhile. This also
+    # removes what a run that stopped halfway left behind.
+    await vector_store.adelete_by_source_url(document.source_url, keep=stored)
+
     document.embedded = True
-    await document.asave(update_fields=["embedded", "updated_at"])
+    document.rough_vectors = vectors < len(chunks)
+    await document.asave(update_fields=["embedded", "rough_vectors", "updated_at"])
 
     return len(chunks)
