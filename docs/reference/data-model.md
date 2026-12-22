@@ -13,7 +13,7 @@ NBE seed pages.
 |-------|------|-------|
 | `id` | BigAutoField | Primary key. |
 | `filename` | CharField | Filename from the source URL path. |
-| `title` | CharField, blank | Human-readable link text or fallback filename. |
+| `title` | CharField, blank | The link text on the official site. A link that only says "Read Here" or "View Fees", or a bare file name, becomes the words of the file name (`documents.services.titles`). |
 | `source_url` | URLField, unique | Canonical NBE download URL and dedupe key. |
 | `source_page` | URLField, blank | Page where the PDF link was discovered. |
 | `category` | CharField, blank | Category from the configured seed. |
