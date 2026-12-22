@@ -92,6 +92,26 @@ class LLMRouterAdapterTests(TestCase):
                     self.assertEqual(build_plan(question).subject, expected)
 
     @override_settings(ROUTER_MODE="llm")
+    def test_a_type_the_question_does_not_name_never_narrows_a_fact(self):
+        for question, intents, expected in (
+            ("What is the reserve requirement for banks?", ["fact"], ()),
+            ("What does the regulation say about penalties?", ["fact"], "same"),
+            # "Laws" is not a type here, but the guess is what makes it countable.
+            ("How many banking laws are there?", ["count"], "same"),
+        ):
+            with self.subTest(question=question):
+                raw = _payload(
+                    intents=intents, categories=["Regulation"], is_content_question=True
+                )
+                with patch.object(
+                    llm_router, "_get_client", lambda raw=raw: _client(raw)
+                ):
+                    plan = llm_build_plan(question)
+                self.assertEqual(
+                    plan.categories, ("Regulation",) if expected == "same" else expected
+                )
+
+    @override_settings(ROUTER_MODE="llm")
     def test_build_plan_recovers_named_subject(self):
         raw = _payload(
             intents=["availability"],
