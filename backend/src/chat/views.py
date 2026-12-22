@@ -390,24 +390,13 @@ class ChatEndpoint(AsyncAPIView):
                     session_name = event.get("session_name")
                     source_urls = result.source_urls
                     documents = event.get("documents", [])
-                    document_tag_ids = event.get("document_tag_ids") or []
                     citations = [c.as_dict() for c in result.citations]
 
-                    # When the LLM tagged specific documents inline, persist
-                    # only those so the stored answer matches what the user
-                    # saw; otherwise keep the full matched set (D21).
-                    answer_document_ids = (
-                        list(document_tag_ids)
-                        if document_tag_ids
-                        else [d["id"] for d in documents]
-                        if documents
-                        else []
-                    )
                     ai_message = await _persist_ai_reply(
                         session.id,
                         answer,
                         source_urls,
-                        answer_document_ids,
+                        [document["id"] for document in documents],
                         citations,
                         int((time.monotonic() - started_at) * 1000),
                     )
@@ -423,7 +412,7 @@ class ChatEndpoint(AsyncAPIView):
                     response_data = MessageSerializer(ai_message).data
                     response_data["source_urls"] = source_urls
                     response_data["documents"] = documents
-                    response_data["document_tag_ids"] = list(document_tag_ids)
+                    response_data["question_id"] = human_msg.id
                     response_data["session_name"] = session_name
                     response_data["done"] = True
                     # The corrected answer (citation markers renumbered, title

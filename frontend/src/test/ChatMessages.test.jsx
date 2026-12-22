@@ -68,6 +68,27 @@ describe('answers in chat', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Searching the documents')
   })
 
+  it('does not redraw earlier messages while an answer streams in', () => {
+    const titleReads = vi.fn(() => 'Directive 1')
+    const doc = { id: 1, category: 'Directives', get title() { return titleReads() } }
+    const earlier = { id: 1, role: 'ai', content: 'The newest:', documents: [doc] }
+    const handlers = { onDelete: vi.fn(), onRate: vi.fn(), onRetry: vi.fn() }
+    const list = content => <MemoryRouter><MessageList messages={[earlier, { id: 's', role: 'ai', content, streaming: true }]} loading={false} {...handlers} /></MemoryRouter>
+    const { rerender } = render(list('One'))
+    const reads = titleReads.mock.calls.length
+    rerender(list('One two'))
+    expect(screen.getByText('One two')).toBeInTheDocument()
+    expect(titleReads).toHaveBeenCalledTimes(reads)
+  })
+
+  it('offers to delete a question once the server has it', () => {
+    const onDelete = vi.fn()
+    const saved = { id: 4, role: 'human', content: 'Saved?' }
+    renderMessages([saved, { id: 'question-1', role: 'human', content: 'Just asked?' }], { onDelete })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete question' }))
+    expect(onDelete).toHaveBeenCalledWith(saved)
+  })
+
   it('offers to ask again when an answer fails', () => {
     const onRetry = vi.fn()
     const failed = { id: 'err', role: 'ai', content: 'The answer didn’t come through.', error: true }

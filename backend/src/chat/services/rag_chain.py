@@ -47,7 +47,11 @@ from .citations import (
 )
 from .question_signals import QueryPlan, build_plan
 from .small_talk import small_talk_reply
-from .structured_retrieval import StructuredContext, build_structured_context
+from .structured_retrieval import (
+    StructuredContext,
+    build_structured_context,
+    document_cards,
+)
 
 # How many chunks semantic retrieval fetches per question. Check a change with
 # `manage.py run_retrieval_eval`: 5 chunks missed 5 of 48 passages that 10 find.
@@ -58,7 +62,7 @@ LATER_LAWS_K = 6
 
 # D21: the answer LLM may place this marker on its own line where a
 # document-list UI belongs; it is stripped before display/persistence and the
-# parsed ids ride the done event (additive SSE field).
+# parsed ids choose what `_shown_documents` lists.
 _DOCUMENT_TAG_RE = re.compile(r"<<documents:\s*([^>]*)>>")
 MAX_DOCUMENT_TAG_IDS = 20
 
@@ -98,9 +102,6 @@ class AnswerResult:
 
     ``came_from_structured_facts`` is True when the answer was rendered
     directly from deterministic database facts rather than LLM prose.
-    ``document_tag_ids`` carries the ids the LLM tagged inline with
-    ``<<documents:...>>`` markers (empty when it emitted none — the caller
-    then keeps the default structured-documents UI below the message).
     ``citations`` lists the excerpts the answer cites with ``[n]`` markers,
     numbered as they appear in ``answer`` (#270).
     """
@@ -108,7 +109,6 @@ class AnswerResult:
     answer: str
     source_urls: list[str]
     came_from_structured_facts: bool
-    document_tag_ids: tuple[int, ...] = ()
     citations: tuple[Citation, ...] = ()
 
 
@@ -449,10 +449,24 @@ class RagChatBot:
         return list(dict.fromkeys([*urls, *cited]))
 
     @staticmethod
-    def _documents_payload(structured: StructuredContext | None) -> list[dict]:
-        if not structured:
-            return []
-        return [doc.as_card() for doc in structured.matched_documents]
+    async def _shown_documents(
+        structured: StructuredContext | None,
+        citations: tuple[Citation, ...] = (),
+        picked: tuple[int, ...] = (),
+    ) -> list[dict]:
+        """The one list of documents under an answer, stored with it.
+
+        What the answer cites comes first, in the order of its numbers, then
+        what the model picked from the matches. All matches are listed only if
+        it did neither.
+        """
+        matched = structured.matched_documents if structured else ()
+        cards = {doc.id: doc.as_card() for doc in matched}
+        cited = [c.document_id for c in citations if c.document_id]
+        shown = dict.fromkeys([*cited, *picked] or cards)
+        if not cards.keys() >= set(cited):
+            cards |= await sync_to_async(document_cards)(cited)
+        return [cards[id] for id in shown if id in cards]
 
     @staticmethod
     def _split_title(answer: str, is_new_session: bool) -> tuple[str, str | None]:
@@ -527,7 +541,6 @@ class RagChatBot:
                 ),
                 "session_name": None,
                 "documents": [],
-                "document_tag_ids": [],
                 "citations": [],
                 "small_talk": True,
             }
@@ -561,7 +574,6 @@ class RagChatBot:
                     "result": result,
                     "session_name": None,
                     "documents": [],
-                    "document_tag_ids": [],
                     "citations": [],
                 }
                 return
@@ -582,8 +594,7 @@ class RagChatBot:
                     "done": True,
                     "result": result,
                     "session_name": session_name,
-                    "documents": self._documents_payload(structured),
-                    "document_tag_ids": [],
+                    "documents": await self._shown_documents(structured),
                     "citations": [],
                 }
                 yield done_event
@@ -625,7 +636,7 @@ class RagChatBot:
                 if structured
                 else frozenset()
             )
-            answer, document_tag_ids = extract_document_tags(answer, valid_ids)
+            answer, picked = extract_document_tags(answer, valid_ids)
             # Tokens streamed raw; this corrected text (markers renumbered,
             # unknown ones dropped) replaces them on the client.
             answer, citations = resolve_citations(answer, excerpts)
@@ -634,15 +645,13 @@ class RagChatBot:
                 # What was searched but not used is not a source.
                 source_urls=self._merge_sources(structured, citations),
                 came_from_structured_facts=False,
-                document_tag_ids=document_tag_ids,
                 citations=citations,
             )
             done_event = {
                 "done": True,
                 "result": result,
                 "session_name": session_name,
-                "documents": self._documents_payload(structured) if structured else [],
-                "document_tag_ids": list(document_tag_ids),
+                "documents": await self._shown_documents(structured, citations, picked),
                 "citations": [c.as_dict() for c in citations],
             }
             yield done_event

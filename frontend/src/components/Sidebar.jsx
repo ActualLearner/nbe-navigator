@@ -48,7 +48,6 @@ export default function Sidebar({
   onDelete,
   onRename,
   onClose,
-  variant = 'desktop',
 }) {
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
@@ -140,10 +139,7 @@ export default function Sidebar({
                     ) : (
                       <>
                         <button
-                          onClick={() => {
-                            onSelect(session.id)
-                            if (variant === 'drawer') onClose?.()
-                          }}
+                          onClick={() => onSelect(session.id)}
                           className={cn(
                             'flex h-9 w-full items-center truncate rounded-md px-3 pr-9 text-left text-sm transition-colors',
                             isActive ? 'font-normal text-accent-foreground' : 'text-muted-foreground'

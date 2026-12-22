@@ -76,7 +76,7 @@ describe('numbered citations in answers', () => {
     const list = screen.getByRole('region', { name: 'Sources' })
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(3)
-    expect(items[0]).toHaveTextContent('Capital Directive1 page 4nbe.gov.et')
+    expect(items[0]).toHaveTextContent(/^Capital Directivenbe\.gov\.et1 page 4$/)
     expect(within(items[0]).getByRole('link', { name: 'Capital Directive' })).toHaveAttribute('href', '/documents/11')
     expect(within(items[0]).getByRole('link', { name: 'Open source 1, page 4' })).toHaveAttribute('href', `${PDF}#page=4`)
     expect(items[2]).toHaveTextContent('Birr AI library')
@@ -89,8 +89,22 @@ describe('numbered citations in answers', () => {
 
     const items = within(screen.getByRole('region', { name: 'Sources' })).getAllByRole('listitem')
     expect(items).toHaveLength(2)
-    expect(items[0]).toHaveTextContent('Capital Directive1 page 43 pages 6–7nbe.gov.et')
+    expect(items[0]).toHaveTextContent(/^Capital Directivenbe\.gov\.et1 page 43 pages 6–7$/)
     expect(within(items[0]).getByRole('link', { name: 'Open source 3, pages 6–7' })).toHaveAttribute('href', `${PDF}#page=6`)
+  })
+
+  it('shows a document that is both cited and listed in one place only', () => {
+    const documents = [12, 40, 11].map(id => ({ id, title: `Document ${id}`, category: 'Directives', publication_date: 'May 2026', source_url: `https://nbe.gov.et/${id}.pdf` }))
+    renderMessages([answer({ documents, source_urls: documents.map(doc => doc.source_url) })])
+
+    const [list, ...others] = screen.getAllByRole('region')
+    expect(others).toHaveLength(0)
+    expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'Document 11Directives · May 20261 page 4',
+      'Document 12Directives · May 20262 page 2',
+      'Forex DirectiveBirr AI library3 open',
+      'Document 40Directives · May 2026',
+    ])
   })
 
   it('leaves brackets in code and unknown numbers as plain text', () => {
@@ -106,7 +120,7 @@ describe('numbered citations in answers', () => {
 
     expect(screen.getByText('An old answer [1].')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^Source 1:/ })).not.toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Sources' })).getByRole('link')).toHaveAttribute('href', PDF)
+    expect(within(screen.getByRole('region', { name: 'Documents' })).getByRole('link')).toHaveAttribute('href', PDF)
   })
 
   it('shows streamed markers as inert chips, then swaps in the corrected links', () => {

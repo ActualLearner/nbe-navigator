@@ -54,7 +54,7 @@ class ExtractDocumentTagsTests(TestCase):
 
 
 class TagPipelineIntegrationTests(TransactionTestCase):
-    """stream_answer surfaces parsed tag ids on the result and done event."""
+    """The documents the model picks are the ones listed under the answer."""
 
     @staticmethod
     def _make_doc(url: str, text: str = "chunk") -> LCDocument:
@@ -93,9 +93,8 @@ class TagPipelineIntegrationTests(TransactionTestCase):
             "They require licensing.\n<<documents:{doc_id},99999>>",
         )
         self.assertTrue(done["done"])
-        self.assertEqual(done["document_tag_ids"], [doc.id])
+        self.assertEqual([d["id"] for d in done["documents"]], [doc.id])
         result = done["result"]
-        self.assertEqual(result.document_tag_ids, (doc.id,))
         self.assertNotIn("<<documents:", result.answer)
         self.assertIn("They require licensing.", result.answer)
 
@@ -105,5 +104,4 @@ class TagPipelineIntegrationTests(TransactionTestCase):
             "They require licensing.",
         )
         self.assertTrue(done["done"])
-        self.assertEqual(done.get("document_tag_ids"), [])
-        self.assertEqual(done["result"].document_tag_ids, ())
+        self.assertEqual([d["id"] for d in done["documents"]], [doc.id])

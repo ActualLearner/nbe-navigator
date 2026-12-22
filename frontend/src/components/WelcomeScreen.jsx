@@ -14,7 +14,7 @@ function firstNameFromProfile(profileName, user) {
   return String(candidate).trim().split(/\s+/)[0]
 }
 
-export default function WelcomeScreen({ onSend, user, profileName = '', sending = false }) {
+export default function WelcomeScreen({ onSend, user, profileName = '' }) {
   const firstName = firstNameFromProfile(profileName, user)
 
   return (
@@ -35,8 +35,7 @@ export default function WelcomeScreen({ onSend, user, profileName = '', sending 
             key={question}
             type="button"
             onClick={() => onSend(question)}
-            disabled={sending}
-            className="rounded-xl bg-secondary/70 px-4 py-3 text-left text-sm leading-snug transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            className="rounded-xl bg-secondary/70 px-4 py-3 text-left text-sm leading-snug transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {question}
           </button>
