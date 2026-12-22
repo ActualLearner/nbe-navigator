@@ -63,11 +63,11 @@ Chunk text and embeddings are stored in a pgvector table named
 Indexes:
 
 - `corpus_chunks_pkey` — btree on `langchain_id`.
-- `corpus_chunks_embedding_hnsw` — hnsw on `embedding` with
-  `halfvec_cosine_ops`, `m = 16`, `ef_construction = 64`.
 - `corpus_chunks_content_tsv` — gin on `content_tsv`.
 - `corpus_chunks_source_url` — btree on
   `((langchain_metadata ->> 'source_url'))`.
+
+`embedding` has no index on purpose: every search compares all vectors (ADR 0005).
 
 `ensure_table` is idempotent. It converts an existing `vector(N)` column with
 `N >= 1536` in place by truncating, renormalising and casting to

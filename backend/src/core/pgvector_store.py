@@ -79,18 +79,6 @@ def _build_where_clause(filter_dict: dict | None) -> tuple[str, list[Any]]:
     return where_sql, params
 
 
-async def _configure_hnsw(cur: Any, pool: int) -> None:
-    """Tune HNSW for filtered scans; older pgvector versions lack these settings."""
-    for statement in (
-        "SET hnsw.iterative_scan = relaxed_order",
-        f"SET hnsw.ef_search = {int(pool)}",
-    ):
-        try:
-            await cur.execute(statement)
-        except Exception:
-            logger.debug("Could not apply %s", statement, exc_info=True)
-
-
 class PgVectorStore:
     """In-house vector store using raw SQL and psycopg async connection."""
 
@@ -133,8 +121,10 @@ class PgVectorStore:
             raw_url = raw_url.replace("postgres://", "postgresql://", 1)
         return await psycopg.AsyncConnection.connect(raw_url, autocommit=True)
 
-    async def _drop_embedding_indexes(self, cur: Any, quoted_table: str) -> None:
-        """Drop indexes on embedding so its column type can be changed."""
+    async def _drop_embedding_indexes(
+        self, cur: Any, quoted_table: str, changes: list[str]
+    ) -> None:
+        """Searches compare every vector, so an index only costs (ADR 0005)."""
         await cur.execute(
             """
             SELECT i.relname
@@ -151,9 +141,10 @@ class PgVectorStore:
         )
         for (index_name,) in await cur.fetchall():
             await cur.execute(f"DROP INDEX IF EXISTS {_quote_ident(index_name)};")
+            changes.append(f"dropped index {index_name}")
 
     async def ensure_table(self) -> None:
-        """Create or upgrade the vector table to halfvec + HNSW + FTS indexes."""
+        """Create or upgrade the vector table: halfvec column and FTS indexes."""
         conn = await self._get_conn()
         quoted_table = _quote_ident(self.table_name)
         changes: list[str] = []
@@ -178,6 +169,7 @@ class PgVectorStore:
                     changes.append(f"created table {self.table_name}")
 
                 async with conn.transaction():
+                    await self._drop_embedding_indexes(cur, quoted_table, changes)
                     await self._ensure_embedding_column(cur, quoted_table, changes)
                     await self._ensure_content_tsv(cur, quoted_table, changes)
                     await self._ensure_indexes(cur, quoted_table, changes)
@@ -221,7 +213,6 @@ class PgVectorStore:
                 f"Embedding column is vector({dims}), smaller than "
                 f"halfvec({self.vector_size}); the corpus must be re-embedded."
             )
-        await self._drop_embedding_indexes(cur, quoted_table)
         await cur.execute(
             f"""
             ALTER TABLE {quoted_table}
@@ -274,12 +265,6 @@ class PgVectorStore:
         )
         definitions = [row[0].lower() for row in await cur.fetchall()]
         specs = (
-            (
-                "using hnsw (embedding",
-                f"{self.table_name}_embedding_hnsw",
-                "USING hnsw (embedding halfvec_cosine_ops) "
-                "WITH (m = 16, ef_construction = 64)",
-            ),
             (
                 "using gin (content_tsv)",
                 f"{self.table_name}_content_tsv",
@@ -390,7 +375,6 @@ class PgVectorStore:
             conn = await self._get_conn()
             async with conn:
                 async with conn.cursor() as cur:
-                    await _configure_hnsw(cur, pool)
                     if terms:
                         rows = await self._hybrid_search(
                             cur, emb_str, terms, k, pool, filter
