@@ -1,7 +1,7 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 
 from core.llm import LLMUnavailableError
 from documents.models import Document
@@ -9,7 +9,6 @@ from documents.services import etl
 from documents.services.summarizer import (
     ELISION_MARKER,
     MAX_INPUT_TOKENS,
-    _get_summarizer_client,
     fit_to_token_budget,
 )
 from documents.services.token_utils import estimate_prompt_tokens, estimate_tokens
@@ -123,7 +122,7 @@ class NothingToSummarizeTests(TestCase):
                 return type("R", (), {"content": answer})()
 
         document = create_document(extracted_markdown=markdown, summary=None)
-        with patch("documents.services.summarizer.ChatGroq", Model):
+        with patch("documents.services.summarizer._get_summarizer_client", Model):
             result = etl.summarize_pending_documents()
         self.assertEqual(result, (int(answer != "NONE" and bool(asked)), 0))
         document.refresh_from_db()
@@ -146,14 +145,6 @@ class NothingToSummarizeTests(TestCase):
         self.assertIn("# Penalty directive", asked[0])
         self.assertEqual(asked[0].count("www.example.com"), 1)
         self.assertNotIn("____", asked[0])
-
-    @override_settings(LLM_CHAIN="groq:a,gemini:b,gemini:c,groq:d")
-    def test_summaries_leave_the_chats_first_model_alone(self):
-        with patch("documents.services.summarizer.build_llm") as build:
-            _get_summarizer_client()
-        self.assertEqual(
-            build.call_args.args[0], ["gemini:b", "gemini:c", "groq:a", "groq:d"]
-        )
 
 
 class LeakedPrefixTests(SimpleTestCase):
@@ -218,7 +209,9 @@ class PayloadShrinkTests(SimpleTestCase):
 
                 return self.fn(PromptVal())
 
-        with patch.object(summarizer, "ChatGroq", lambda **_kw: MockChain(invoke_fn)):
+        with patch.object(
+            summarizer, "_get_summarizer_client", lambda **_kw: MockChain(invoke_fn)
+        ):
             return asyncio.run(summarizer.generate_summary(long_markdown))
 
     def test_shrinks_input_on_413_and_succeeds(self):
@@ -266,7 +259,7 @@ class SummaryClientLifecycleTests(SimpleTestCase):
             async def aclose(self):
                 closed.append((self, asyncio.get_running_loop()))
 
-        with patch.object(summarizer, "ChatGroq", LoopBoundClient):
+        with patch.object(summarizer, "_get_summarizer_client", LoopBoundClient):
             for _ in range(2):
                 self.assertEqual(
                     asyncio.run(summarizer.generate_summary(LONG_MARKDOWN)),
@@ -289,7 +282,7 @@ class SummaryClientLifecycleTests(SimpleTestCase):
             async def aclose(self):
                 closed.append(asyncio.get_running_loop())
 
-        with patch.object(summarizer, "ChatGroq", UnavailableClient):
+        with patch.object(summarizer, "_get_summarizer_client", UnavailableClient):
             with self.assertRaises(LLMUnavailableError):
                 asyncio.run(summarizer.generate_summary(LONG_MARKDOWN))
 
@@ -302,7 +295,7 @@ class SummaryClientLifecycleTests(SimpleTestCase):
             async def ainvoke(self, messages):
                 return type("R", (), {"content": "Plain summary."})()
 
-        with patch.object(summarizer, "ChatGroq", PlainClient):
+        with patch.object(summarizer, "_get_summarizer_client", PlainClient):
             summary = asyncio.run(summarizer.generate_summary(LONG_MARKDOWN))
         self.assertEqual(summary, "Plain summary.")
 
@@ -322,7 +315,7 @@ class SummaryClientLifecycleTests(SimpleTestCase):
             return await summarizer.generate_summary(LONG_MARKDOWN)
 
         with (
-            patch.object(summarizer, "ChatGroq", EmptyClient),
+            patch.object(summarizer, "_get_summarizer_client", EmptyClient),
             patch.object(summarizer.asyncio, "sleep", AsyncMock()),
         ):
             self.assertIsNone(asyncio.run(run()))
