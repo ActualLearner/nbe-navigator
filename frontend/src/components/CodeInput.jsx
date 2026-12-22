@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 // A 6-digit emailed code. Monospace because it is read digit by digit;
 // one-time-code lets phones offer the code straight from the email.
-export default function CodeInput({ id, value, onChange, autoFocus = false, className }) {
+export default function CodeInput({ id, value, onChange, autoFocus = false, className = '' }) {
   return (
     <Input
       id={id}

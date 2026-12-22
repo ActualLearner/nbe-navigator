@@ -50,7 +50,7 @@ export function useAuth() {
     initStore()
     const listener = () => forceRender((n) => n + 1)
     store.listeners.add(listener)
-    return () => store.listeners.delete(listener)
+    return () => { store.listeners.delete(listener) }
   }, [])
 
   const signOut = () => auth.signOut()

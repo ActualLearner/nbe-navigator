@@ -73,7 +73,7 @@ function plainError(error) {
   return isNetworkFailure(error) ? shownError(OFFLINE_MESSAGE, { network: true }) : error
 }
 
-async function call(path, body, { token } = {}) {
+async function call(path, body, { token = '' } = {}) {
   let res
   try {
     res = await fetch(`${BASE}/api/auth/${path}`, {

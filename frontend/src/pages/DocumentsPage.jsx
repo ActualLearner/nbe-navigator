@@ -77,7 +77,7 @@ function Highlight({ text, query }) {
   ))
 }
 
-function Facet({ label, count, checked, dimmed, onToggle }) {
+function Facet({ label, count = undefined, checked, dimmed = false, onToggle }) {
   const disabled = Boolean(dimmed && !checked)
   return (
     <button
@@ -240,10 +240,10 @@ function DocumentsPage() {
     let alive = true
     api.documents.categoriesGrouped()
       .then(groups => { if (alive) setSourceGroups(Array.isArray(groups) ? groups : []) })
-      .catch(error => {
+      .catch(err => {
         // Silent fallback here makes the grouped rail look exactly like the
         // pre-#151 flat list — surface the failure so it is diagnosable.
-        console.error('Grouped categories fetch failed; using flat facets.', error)
+        console.error('Grouped categories fetch failed; using flat facets.', err)
         if (alive) setSourceGroups([])
       })
     return () => { alive = false }

@@ -16,6 +16,10 @@ if (process.env.NODE_ENV === 'production') {
 
 export default defineConfig({
   plugins: [react()],
+  ssgOptions: {
+    // index.html compares this with the address before the page is hydrated.
+    onPageRendered: (route, html) => html.replace('<div id="root"', `<div id="root" data-path="${route}"`),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

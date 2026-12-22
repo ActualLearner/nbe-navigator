@@ -1,16 +1,19 @@
 import { Hash, Loader2, Send, X } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+
+// The prerender has no layout to measure, and React warns about trying.
+const useMeasureEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 export default function Composer({ onSend, sending, initialValue = '', scope = null, onClearScope }) {
   const [value, setValue] = useState(initialValue)
   const textareaRef = useRef(null)
 
-  useLayoutEffect(() => {
+  useMeasureEffect(() => {
     if (initialValue) setValue(initialValue)
   }, [initialValue])
 
-  useLayoutEffect(() => {
+  useMeasureEffect(() => {
     const el = textareaRef.current
     if (!el) return
     el.style.height = '0px'

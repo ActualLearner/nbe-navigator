@@ -13,7 +13,7 @@ import {
 import { useAuth } from '../hooks/useAuth'
 import AlertBell from './alerts/AlertBell'
 import BrandLockup from './brand/BrandLockup'
-import { useTheme } from './ThemeToggle'
+import { useTheme } from '../hooks/useTheme'
 
 
 
@@ -137,7 +137,7 @@ function AccountMenu({ user }) {
   )
 }
 
-export function AppNav({ user, className }) {
+export function AppNav({ user, className = '' }) {
   const { loading, signOut, isGuest } = useAuth()
   const navigate = useNavigate()
   // Invisible guests (#151): authenticated but rendered signed-out — the

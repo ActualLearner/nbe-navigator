@@ -6,7 +6,7 @@ const SIZES = {
   lg: 'h-11 w-11',
 }
 
-export default function BrandMark({ size = 'md', className }) {
+export default function BrandMark({ size = 'md', className = '' }) {
   return (
     <span
       className={cn('inline-flex shrink-0 items-center justify-center', SIZES[size] || SIZES.md, className)}
