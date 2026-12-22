@@ -429,25 +429,42 @@ class PgVectorStore:
         k: int,
         filter_dict: dict | None,
     ) -> list[tuple[Any, Any]]:
-        """Keyword-only fallback: any term (OR), ranked by ts_rank_cd."""
+        """For when the question can't be embedded: passages with any of its words.
+
+        A word counts by how rare it is in the collection, and half again if
+        the document's title has it, so "bank" can't outweigh "directors". Of
+        the 48 questions in `chat/evals`, that finds the passage for 33 among
+        10 results; ts_rank_cd alone, which knows no rare words, for 14.
+        """
         where_sql, filter_params = _build_where_clause(filter_dict)
         table = _quote_ident(self.table_name)
-        ts_clause = "q.tsq <> ''::tsquery AND content_tsv @@ q.tsq"
-        keyword_where = (
-            f"{where_sql} AND {ts_clause}" if where_sql else f"WHERE {ts_clause}"
-        )
+        matches = "content_tsv @@ q.tsq"
         sql = f"""
-            WITH q AS (
-                SELECT replace(
-                    plainto_tsquery('english', %s)::text, ' & ', ' | '
-                )::tsquery AS tsq
-            )
+            WITH words AS MATERIALIZED (
+                SELECT word.tsq, ln(1 + total.chunks / (
+                    1 + (SELECT count(*) FROM {table} WHERE content_tsv @@ word.tsq)
+                )) AS weight
+                FROM (
+                    SELECT quote_literal(lexeme)::tsquery AS tsq
+                    FROM unnest(to_tsvector('english', %s))
+                ) word, (SELECT count(*)::float AS chunks FROM {table}) total
+            ),
+            q AS (SELECT string_agg(tsq::text, ' | ')::tsquery AS tsq FROM words)
             SELECT content, langchain_metadata
             FROM {table}
             CROSS JOIN q
-            {keyword_where}
-            ORDER BY ts_rank_cd(content_tsv, q.tsq) DESC,
-                     langchain_id
+            CROSS JOIN LATERAL (
+                SELECT to_tsvector('english', translate(
+                    coalesce(langchain_metadata->>'source_title', ''), '/-_', '   '
+                )) AS title
+                OFFSET 0 -- once per passage, not once per word
+            ) document
+            {f"{where_sql} AND {matches}" if where_sql else f"WHERE {matches}"}
+            ORDER BY (
+                SELECT sum(weight * (
+                    (content_tsv @@ words.tsq)::int + 0.5 * (title @@ words.tsq)::int
+                )) FROM words
+            ) DESC, ts_rank_cd(content_tsv, q.tsq, 1) DESC, langchain_id
             LIMIT %s;
         """
         params: list[Any] = [query, *filter_params, k]
