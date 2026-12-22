@@ -45,19 +45,9 @@ docker compose --profile test up --detach --wait --quiet-pull test-db 2>&1 | gre
 docker compose --profile test ps --status running --quiet test-db | grep -q . \
   || { echo "RESULT: FAIL (test-db is not running: docker compose --profile test logs test-db)"; exit 1; }
 
-# Hooks are shared by every worktree, so they must not point into one: each commit
-# uses the pre-commit of the checkout it is made in.
 hooks=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
 for type in pre-commit pre-push; do
-  cat >"$hooks/$type" <<HOOK
-#!/usr/bin/env bash
-# Written by scripts/setup.
-run=(backend/.venv/bin/python -m pre_commit)
-[ -x "\${run[0]}" ] || run=(uvx pre-commit)
-exec "\${run[@]}" hook-impl --config=.pre-commit-config.yaml --hook-type=$type \\
-  --skip-on-missing-config --hook-dir "\$(dirname "\$0")" -- "\$@"
-HOOK
-  chmod +x "$hooks/$type"
+  install -m 755 scripts/git-hook "$hooks/$type"
 done
 
 echo "RESULT: PASS (ready; verify with scripts/check)"

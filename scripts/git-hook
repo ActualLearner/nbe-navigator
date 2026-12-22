@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# scripts/setup copies this to .git/hooks/{pre-commit,pre-push}. Every worktree
+# shares those files, so this runs the pre-commit of the checkout in use.
+#
+# The next line lets "pre-commit install" replace this file instead of chaining it.
+# ID: 138fd403232d2ddd5efb44317e38bf03
+run=(backend/.venv/bin/python -m pre_commit)
+[ -x "${run[0]}" ] || run=(uvx pre-commit)
+exec "${run[@]}" hook-impl --config=.pre-commit-config.yaml --hook-type="$(basename "$0")" \
+  --skip-on-missing-config --hook-dir "$(dirname "$0")" -- "$@"
