@@ -36,6 +36,7 @@ const SORT_OPTIONS = [
 ]
 const BEST_MATCH = { value: 'relevance', label: 'Best match' }
 const DEFAULT_SORT = '-upload_year'
+const LAW_STATUS_LABELS = { replaced: 'Replaced', amended: 'Amended' }
 const RECENT_OPTIONS = [
   { value: 'week', label: 'Last 7 days' },
   { value: 'month', label: 'Last 30 days' },
@@ -173,6 +174,7 @@ function DocumentRow({ doc, query, saving, saveError, onSaveToggle }) {
           <span>{doc.source_name || doc.source_host || urlHost(doc.source_url, 'Official source')}</span>
           {doc.category && <span>{doc.category}</span>}
           <span>{publication}</span>
+          {LAW_STATUS_LABELS[doc.status] && <span className="publication-row-status" data-status={doc.status}>{LAW_STATUS_LABELS[doc.status]}</span>}
           {query && doc.found_in_text && <span>Found in the text</span>}
         </div>
         {saveError && <p role="alert" className="publication-row-error">{saveError}</p>}

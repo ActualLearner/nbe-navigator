@@ -115,7 +115,8 @@ available file types, a `sources` facet (slug, name, and document count per
 institution, computed excluding the source filter itself), the filtered
 upload-year range, embedded counts, document stats, richer computed metadata,
 and whether each row is saved by the current user. Each result row carries its
-institution as `source_slug` / `source_name` (#76). `found_in_text` is true for a
+institution as `source_slug` / `source_name` (#76). `status` is `replaced` or `amended`
+when a later law in the library says so, else empty: that is not proof that a law applies. `found_in_text` is true for a
 search result that matched in its text and not in its title.
 
 Legacy compatibility: `GET /api/` currently serves the same document index.
@@ -160,6 +161,9 @@ Optional query parameters:
 | Parameter | Values |
 |-----------|--------|
 | `include_markdown` | `true` to include `extracted_markdown`. |
+
+Besides the list fields it returns `law`, with the lists `replaced_by`, `amended_by`,
+`replaces` and `amends`. Each entry is `{id, title, reference}` of a law in the library.
 
 Legacy compatibility: `GET /api/<document_id>/` currently serves the same
 document detail record.

@@ -25,6 +25,8 @@ NBE seed pages.
 | `extracted_markdown` | TextField, nullable | Durable, **English-only** Markdown extracted from the document. |
 | `ocr_at` | DateTimeField, nullable | When a scan was read by OCR. NULL for documents with a text layer and scans not read yet. |
 | `summary` | TextField, nullable | Short generated summary or fallback message. |
+| `reference` | CharField, blank | The law's own reference, written one way: `SBB/97/2025`, `PROCLAMATION/1360`. |
+| `repeals`, `amends` | JSONField lists | References this law repeals whole, or changes in part, read from its own text by rule (`documents.services.law_references`). `FXD/*/2024` means every FXD directive issued before that one. |
 | `created_at` | DateTimeField | First discovery time. |
 | `updated_at` | DateTimeField | Last metadata/content update time. |
 
@@ -45,6 +47,9 @@ Invariants:
   require another PDF download, and holds English-only text: Ethiopic-majority
   blocks are stripped at extraction time and the raw bilingual text is never
   stored (#69, decisions D4/D5).
+- Whether a law was replaced or amended is never stored. `documents.services.law_status`
+  works it out from `repeals` and `amends` of the other laws. After changing the reading
+  rules, run `manage.py read_law_references` (`--dry-run` shows the changes).
 - `embedded=False` plus non-empty `extracted_markdown` means the document is
   staged for embedding.
 - `embedded=True` plus `summary=NULL` means the document is staged for summary.

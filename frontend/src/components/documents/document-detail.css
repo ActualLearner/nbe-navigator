@@ -34,6 +34,31 @@
   overflow-wrap: anywhere;
 }
 
+.law-status {
+  max-width: 760px;
+  margin-top: 22px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: hsl(var(--secondary));
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.law-status[data-status='replaced'] {
+  background: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
+}
+
+.law-status a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.law-status-source {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
 .publication-actions {
   display: flex;
   flex-wrap: wrap;
