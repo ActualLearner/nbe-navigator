@@ -8,14 +8,8 @@ const QUESTIONS = [
   'What was inflation in the 2023/24 fiscal year?',
 ]
 
-function firstNameFromProfile(profileName, user) {
-  const metadata = user?.user_metadata || {}
-  const candidate = profileName || metadata.given_name || metadata.first_name || metadata.full_name || metadata.name || ''
-  return String(candidate).trim().split(/\s+/)[0]
-}
-
-export default function WelcomeScreen({ onSend, user, profileName = '' }) {
-  const firstName = firstNameFromProfile(profileName, user)
+export default function WelcomeScreen({ onSend, name = '' }) {
+  const [firstName] = name.trim().split(/\s+/)
 
   return (
     <div className="relative mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-7 py-4">

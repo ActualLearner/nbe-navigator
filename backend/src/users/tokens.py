@@ -72,6 +72,7 @@ class Session:
                 "is_guest": user.is_guest,
                 "has_password": bool(user.password),
                 "full_name": user.full_name,
+                "preferred_home": user.preferred_home,
             },
         }
 
