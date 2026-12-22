@@ -41,6 +41,11 @@ class DocumentSerializer(serializers.ModelSerializer):
     saved_by_current_user = serializers.SerializerMethodField()
     saved_at = serializers.SerializerMethodField()
     metadata = serializers.SerializerMethodField()
+    # A search hit whose title does not show why it matched.
+    found_in_text = serializers.SerializerMethodField()
+
+    def get_found_in_text(self, obj) -> bool:
+        return getattr(obj, "in_title", None) is False
 
     def get_display_title(self, obj) -> str:
         return (
@@ -153,6 +158,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             "saved_by_current_user",
             "saved_at",
             "metadata",
+            "found_in_text",
             "created_at",
             "updated_at",
         ]

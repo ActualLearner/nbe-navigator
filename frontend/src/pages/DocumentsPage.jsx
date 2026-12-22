@@ -34,6 +34,7 @@ const SORT_OPTIONS = [
   { value: 'title', label: 'Title A–Z' },
   { value: 'category', label: 'Category' },
 ]
+const BEST_MATCH = { value: 'relevance', label: 'Best match' }
 const DEFAULT_SORT = '-upload_year'
 const RECENT_OPTIONS = [
   { value: 'week', label: 'Last 7 days' },
@@ -172,6 +173,7 @@ function DocumentRow({ doc, query, saving, saveError, onSaveToggle }) {
           <span>{doc.source_name || doc.source_host || urlHost(doc.source_url, 'Official source')}</span>
           {doc.category && <span>{doc.category}</span>}
           <span>{publication}</span>
+          {query && doc.found_in_text && <span>Found in the text</span>}
         </div>
         {saveError && <p role="alert" className="publication-row-error">{saveError}</p>}
       </div>
@@ -208,7 +210,8 @@ function DocumentsPage() {
   const [query, setQuery] = useState(searchParams.get('q') || '')
   const [category, setCategory] = useState(searchParams.get('category') || '')
   const [source, setSource] = useState(searchParams.get('source') || '')
-  const [sort, setSort] = useState(searchParams.get('sort') || DEFAULT_SORT)
+  // Empty until the reader picks one: best match for a search, else newest.
+  const [chosenSort, setChosenSort] = useState(searchParams.get('sort') || '')
   const [hasSummary, setHasSummary] = useState(searchParams.get('has_summary') || '')
   const [saved, setSaved] = useState(searchParams.get('saved') || '')
   const [recent, setRecent] = useState(searchParams.get('recent') || '')
@@ -226,6 +229,9 @@ function DocumentsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [requestVersion, setRequestVersion] = useState(0)
   const debouncedQuery = useDebounce(query, 280)
+  const searching = Boolean(debouncedQuery.trim())
+  const automaticSort = searching ? BEST_MATCH.value : DEFAULT_SORT
+  const sort = chosenSort && (searching || chosenSort !== BEST_MATCH.value) ? chosenSort : automaticSort
 
   const selectedCategories = useMemo(() => (category ? category.split(',') : []), [category])
   const selectedSources = useMemo(
@@ -321,7 +327,8 @@ function DocumentsPage() {
     setLoading(true)
     setError('')
     api.documents.list({
-      q: debouncedQuery, category, source, sort, has_summary: hasSummary, saved,
+      // The API ranks a search by best match when no order is given.
+      q: debouncedQuery, category, source, sort: sort === BEST_MATCH.value ? '' : sort, has_summary: hasSummary, saved,
       recent, year_from: yearFrom, year_to: yearTo, page, page_size: PAGE_SIZE,
     })
       .then(result => { if (alive) setData(result) })
@@ -336,19 +343,19 @@ function DocumentsPage() {
   useEffect(() => {
     const next = new URLSearchParams()
     const values = {
-      q: debouncedQuery, category, source, sort: sort === DEFAULT_SORT ? '' : sort,
+      q: debouncedQuery, category, source, sort: sort === automaticSort ? '' : sort,
       has_summary: hasSummary, saved, recent,
       year_from: yearFrom, year_to: yearTo, page: page > 1 ? String(page) : '',
     }
     Object.entries(values).forEach(([key, value]) => { if (value) next.set(key, value) })
     setSearchParams(next, { replace: true })
-  }, [category, debouncedQuery, hasSummary, page, recent, saved, setSearchParams, sort, source, yearFrom, yearTo])
+  }, [automaticSort, category, debouncedQuery, hasSummary, page, recent, saved, setSearchParams, sort, source, yearFrom, yearTo])
 
   const activeFilters = selectedCategories.length
     + [debouncedQuery, recent, yearFrom || yearTo, saved, hasSummary, source].filter(Boolean).length
 
   function clearFilters() {
-    setQuery(''); setCategory(''); setSource(''); setSort(DEFAULT_SORT); setHasSummary(''); setSaved('')
+    setQuery(''); setCategory(''); setSource(''); setChosenSort(''); setHasSummary(''); setSaved('')
     setRecent(''); setYearFrom(''); setYearTo(''); setDraftFrom(''); setDraftTo('')
     setCustomOpen(false); setPage(1)
   }
@@ -562,7 +569,7 @@ function DocumentsPage() {
                       <Button className="mt-6 w-full" onClick={() => setFiltersOpen(false)}>Show results</Button>
                     </SheetContent>
                   </Sheet>
-                  <div className="index-sort"><label htmlFor="document-sort">Sort by</label><Select value={sort} onValueChange={setSort}><SelectTrigger id="document-sort" aria-label="Sort documents"><SelectValue /></SelectTrigger><SelectContent>{SORT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select></div>
+                  <div className="index-sort"><label htmlFor="document-sort">Sort by</label><Select value={sort} onValueChange={value => setChosenSort(value === automaticSort ? '' : value)}><SelectTrigger id="document-sort" aria-label="Sort documents"><SelectValue /></SelectTrigger><SelectContent>{(searching ? [BEST_MATCH, ...SORT_OPTIONS] : SORT_OPTIONS).map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent></Select></div>
                 </div>
                 <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{loading ? 'Updating documents…' : error ? 'Documents could not be updated.' : `${count.toLocaleString()} ${count === 1 ? 'document' : 'documents'} found${debouncedQuery ? ` for “${debouncedQuery}”` : ''}.`}</p>
                 {activeFilters > 0 && (
@@ -582,7 +589,7 @@ function DocumentsPage() {
               {error && <div role="alert" className="index-error"><p>{error}</p><Button size="sm" variant="secondary" onClick={() => setRequestVersion(v => v + 1)}>Try again</Button></div>}
               {loading && !shown && <SkeletonRows />}
               {!loading && !error && shown === 0 && (
-                <div className="index-empty"><FileText size={28} strokeWidth={1.3} aria-hidden="true" /><h2>{debouncedQuery ? `No documents found for “${debouncedQuery}”` : 'No documents matched'}</h2><p>Try a broader search or remove a filter to see more publications.</p><Button onClick={clearFilters}><RotateCcw size={16} aria-hidden="true" />Clear filters</Button></div>
+                <div className="index-empty"><FileText size={28} strokeWidth={1.3} aria-hidden="true" /><h2>{debouncedQuery ? `No documents found for “${debouncedQuery}”` : 'No documents matched'}</h2><p>Try fewer words or remove a filter to see more publications.</p><Button onClick={clearFilters}><RotateCcw size={16} aria-hidden="true" />Clear filters</Button></div>
               )}
               {shown > 0 && (
                 <>
