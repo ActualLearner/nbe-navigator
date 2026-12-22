@@ -43,11 +43,21 @@ extend-exclude = ["src/*/migrations/*"]
 
 [tool.ruff.lint]
 # E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, DJ django,
-# C90 complexity, RUF100 stale-noqa. Widen deliberately; never select ALL.
-select = ["E", "F", "W", "I", "B", "UP", "DJ", "C90", "RUF100"]
+# C90 complexity, RUF100 stale-noqa, TID251 banned imports. Widen deliberately;
+# never select ALL.
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "C90", "RUF100", "TID251"]
 ignore = [
     "E501",  # line length is the formatter's job; long strings/URLs stay readable
 ]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"groq".msg = "Go through core.llm: it owns fallback, timeouts and test fakes."
+"google.genai".msg = "Go through core.llm or core.embeddings: they own quotas and test fakes."
+
+[tool.ruff.lint.per-file-ignores]
+"src/core/*" = ["TID251"]
+"src/*/tests/*" = ["TID251"] # tests build real provider errors
+"src/*/test_*.py" = ["TID251"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 15
@@ -57,7 +67,34 @@ known-first-party = ["alerts", "chat", "config", "core", "documents", "organizat
 
 [dependency-groups]
 dev = [
+    "django-stubs==6.1.3",
+    "django-stubs-ext==6.1.3",
+    "djangorestframework-stubs==3.18.2",
+    "mypy==2.4.1",
     "pre-commit==4.7.0",
     "ruff==0.17.6",
     "tblib>=3.2.2",
+    "vulture==2.16",
 ]
+
+[tool.mypy]
+files = ["src"]
+mypy_path = "src"
+explicit_package_bases = true
+exclude = ['/migrations/', '/tests/', '/tests?(_\w+)?\.py$']
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["adrf.*", "fitz", "pymupdf4llm.*"] # ship no type information
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
+
+[tool.vulture]
+paths = ["src"]
+exclude = ["*/migrations/*"]
+min_confidence = 80

@@ -231,7 +231,7 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
                 "HTML page unchanged, skipping re-embed: %s", document.source_url
             )
         else:
-            summary.errors.append(error)
+            summary.errors.append(error or f"{document.source_url}: harvest failed")
 
     summary.pages_visited = connector.pages_visited
     summary.errors.extend(connector.errors)
@@ -242,29 +242,27 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
         Source.objects.filter(pk=source.pk).update(backfill_completed=True)
 
     total_files = len(pending)
-    for index, item in enumerate(pending, start=1):
-        document = item.document
-        label = document.filename or document.title or item.item.source_page
+    for index, entry in enumerate(pending, start=1):
+        document, item = entry.document, entry.item
+        label = document.filename or document.title or item.source_page
         try:
             logger.info("Downloading file %d/%d: %s", index, total_files, label)
             time.sleep(INTER_REQUEST_DELAY)
             pdf_path = download_pdf_to_file(
-                item.item.source_url,
+                item.source_url,
                 session=http,
                 label=label,
                 position=index,
                 total=total_files,
             )
         except requests.RequestException as exc:
-            logger.warning(
-                "Failed to download PDF %s", item.item.source_url, exc_info=True
-            )
-            summary.errors.append(f"{item.item.source_url}: {exc}")
+            logger.warning("Failed to download PDF %s", item.source_url, exc_info=True)
+            summary.errors.append(f"{item.source_url}: {exc}")
             _record_fetch_failure(document)
             continue
         except Exception:
-            logger.exception("Failed to download PDF %s", item.item.source_url)
-            summary.errors.append(f"{item.item.source_url}: download failed")
+            logger.exception("Failed to download PDF %s", item.source_url)
+            summary.errors.append(f"{item.source_url}: download failed")
             _record_fetch_failure(document)
             continue
 
@@ -278,7 +276,7 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
             continue
 
         result = persist_extracted_markdown(
-            document, markdown_text, listing_date=item.item.listing_date
+            document, markdown_text, listing_date=item.listing_date
         )
         Document.objects.filter(pk=document.pk).update(
             fetch_failures=0, next_fetch_at=None

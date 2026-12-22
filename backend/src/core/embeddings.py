@@ -9,10 +9,21 @@ import asyncio
 import math
 import os
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from google.genai.client import AsyncClient
+    from google.genai.types import ContentEmbedding
 
 EMBEDDING_DIMENSIONS = 1536
 
 _embeddings = None
+
+
+def _vector(embedding: ContentEmbedding) -> list[float]:
+    if embedding.values is None:
+        raise RuntimeError("Embeddings provider returned an entry without a vector")
+    return embedding.values
 
 
 def _normalise_vectors(vectors: Sequence[Sequence[float]]) -> list[list[float]]:
@@ -46,8 +57,8 @@ class GoogleGenAIEmbeddings:
         self.api_key = api_key or os.environ.get("GOOGLE_API_KEY")
         self._http_options = http_options
         self._client = genai.Client(api_key=self.api_key, http_options=http_options)
-        self._aio = None
-        self._aio_loop = None
+        self._aio: AsyncClient | None = None
+        self._aio_loop: asyncio.AbstractEventLoop | None = None
 
     def _aio_models(self):
         """The async API of a client opened in the running event loop.
@@ -58,7 +69,7 @@ class GoogleGenAIEmbeddings:
         is closed" (#256). The web process has one loop and keeps one client.
         """
         loop = asyncio.get_running_loop()
-        if self._aio_loop is not loop:
+        if self._aio is None or self._aio_loop is not loop:
             import google.genai as genai
 
             client = genai.Client(api_key=self.api_key, http_options=self._http_options)
@@ -91,7 +102,7 @@ class GoogleGenAIEmbeddings:
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            embeddings = [e.values for e in response.embeddings]
+            embeddings = [_vector(e) for e in response.embeddings]
             if len(embeddings) != len(texts):
                 raise RuntimeError(
                     f"Embeddings provider returned {len(embeddings)} vectors "
@@ -116,7 +127,7 @@ class GoogleGenAIEmbeddings:
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            return _normalise_vectors([response.embeddings[0].values])[0]
+            return _normalise_vectors([_vector(response.embeddings[0])])[0]
         raise RuntimeError("Embeddings provider failed to embed query")
 
     async def aembed_documents(self, texts: Sequence[str]) -> list[list[float]]:
@@ -135,7 +146,7 @@ class GoogleGenAIEmbeddings:
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            embeddings = [e.values for e in response.embeddings]
+            embeddings = [_vector(e) for e in response.embeddings]
             if len(embeddings) != len(texts):
                 raise RuntimeError(
                     f"Embeddings provider returned {len(embeddings)} vectors "
@@ -160,7 +171,7 @@ class GoogleGenAIEmbeddings:
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            return _normalise_vectors([response.embeddings[0].values])[0]
+            return _normalise_vectors([_vector(response.embeddings[0])])[0]
         raise RuntimeError("Embeddings provider failed to embed query")
 
 

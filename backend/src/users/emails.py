@@ -29,7 +29,7 @@ _FOOTER = (
 )
 
 
-def send_code_email(email: str, code: str, purpose: str) -> None:
+def send_code_email(email: str, code: str, purpose: EmailCode.Purpose) -> None:
     subject, intro = _COPY[purpose]
     subject = subject.format(code=code)
     text = f"{intro}\n\n    {code}\n\n{_FOOTER}\n\nBirr AI · {settings.SITE_URL}\n"

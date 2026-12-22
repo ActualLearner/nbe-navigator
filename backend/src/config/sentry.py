@@ -49,7 +49,7 @@ def traces_sampler(context: dict) -> float:
 _UNSUBSCRIBE_TOKEN = re.compile(r"(/unsubscribe/)[^/?#]+")
 
 
-def scrub(event: dict, hint: dict | None = None) -> dict:
+def scrub(event: dict, _hint: dict | None = None) -> dict:
     """Keep the route, drop what was typed: query strings and link tokens."""
     request = event.get("request")
     if isinstance(request, dict):

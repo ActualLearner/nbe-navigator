@@ -127,7 +127,7 @@ def _row_update_date(anchor) -> tuple[int | None, int | None]:
     """(year, month) from the row's ``data-order`` epoch timestamp."""
     row = anchor.find_parent("tr")
     cell = row.find("td", class_="__dt_col_update_date") if row is not None else None
-    raw_order = cell.get("data-order") if cell is not None else None
+    raw_order = str(cell.get("data-order")) if cell is not None else ""
     try:
         updated = datetime.fromtimestamp(int(raw_order), tz=UTC)
     except (TypeError, ValueError, OSError, OverflowError):
@@ -150,7 +150,7 @@ def extract_wpdm_download_links(
     seen_urls: set[str] = set()
 
     for anchor in soup.find_all("a"):
-        raw_url = anchor.get("data-downloadurl") or anchor.get("href") or ""
+        raw_url = str(anchor.get("data-downloadurl") or anchor.get("href") or "")
         if DOWNLOAD_PATH_MARKER not in raw_url or WPDM_PARAM not in raw_url:
             continue
         source_url = _stable_download_url(raw_url.strip())
@@ -196,11 +196,11 @@ class EcmaConnector(WordPressConnector):
             default_by_url.setdefault(seed.url, seed.category)
 
         for seed_url in default_by_url:
-            yield from self._discover_seed(
+            yield from self._discover_listing(
                 PdfSeed(default_by_url[seed_url], seed_url), seen_urls
             )
 
-    def _discover_seed(
+    def _discover_listing(
         self, seed: PdfSeed, seen_urls: set[str]
     ) -> Iterable[DiscoveredItem]:
         for page in range(1, self.max_pages + 1):

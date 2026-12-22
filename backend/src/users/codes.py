@@ -24,7 +24,9 @@ class TooManyCodes(Exception):
     """This address was sent too many codes in the last hour."""
 
 
-def send_code(email: str, purpose: str, *, user: User | None = None) -> None:
+def send_code(
+    email: str, purpose: EmailCode.Purpose, *, user: User | None = None
+) -> None:
     """Email a fresh code, replacing any earlier unused code for the purpose."""
     from users.emails import send_code_email
 
@@ -50,7 +52,7 @@ def send_code(email: str, purpose: str, *, user: User | None = None) -> None:
 
 
 def consume_code(
-    email: str, purpose: str, code: str, *, user: User | None = None
+    email: str, purpose: EmailCode.Purpose, code: str, *, user: User | None = None
 ) -> EmailCode:
     """Check ``code`` and mark it used; every wrong guess spends an attempt."""
     email = normalize_email(email)

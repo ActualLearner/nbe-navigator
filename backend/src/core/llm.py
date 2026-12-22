@@ -126,10 +126,9 @@ class LLMClient:
         """Execute a non-streaming async completion."""
         raise NotImplementedError
 
-    async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
-        """Stream chunks from the model."""
+    def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
+        """Stream chunks from the model. Implementations are async generators."""
         raise NotImplementedError
-        yield ""  # pragma: no cover
 
     async def aclose(self) -> None:
         """Release any provider resources; most clients hold none."""

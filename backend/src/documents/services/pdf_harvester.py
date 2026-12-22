@@ -56,12 +56,11 @@ def format_bytes(size: int | None) -> str:
 
     units = ["B", "KB", "MB", "GB", "TB"]
     value = float(size)
-    for unit in units:
-        if value < 1024.0 or unit == units[-1]:
-            if unit == "B":
-                return f"{int(value)} {unit}"
-            return f"{value:.1f} {unit}"
+    unit = units.pop(0)
+    while value >= 1024.0 and units:
         value /= 1024.0
+        unit = units.pop(0)
+    return f"{int(value)} {unit}" if unit == "B" else f"{value:.1f} {unit}"
 
 
 def _format_memory_bytes(size: int | None) -> str:

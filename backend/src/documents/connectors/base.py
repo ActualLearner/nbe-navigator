@@ -108,10 +108,10 @@ TLS_EXCEPTION_HOSTS = ("www.mor.gov.et",)
 class HarvestSession(requests.Session):
     """Session applying per-host TLS exceptions during harvest downloads."""
 
-    def request(self, method, url, **kwargs):
+    def request(self, method, url, *args, **kwargs):
         if any(host in url for host in TLS_EXCEPTION_HOSTS):
             kwargs.setdefault("verify", False)
-        return super().request(method, url, **kwargs)
+        return super().request(method, url, *args, **kwargs)
 
 
 def build_requests_session() -> requests.Session:
@@ -168,7 +168,7 @@ def discover_pdf_links(
     seen_urls: set[str] = set()
 
     for anchor in soup.find_all("a", href=True):
-        absolute_url = urljoin(page_url, anchor["href"].strip())
+        absolute_url = urljoin(page_url, str(anchor["href"]).strip())
         if absolute_url in seen_urls:
             continue
         seen_urls.add(absolute_url)
@@ -217,7 +217,7 @@ def pdf_from_detail_page(
     soup = BeautifulSoup(resp.text, "html.parser")
 
     for anchor in soup.find_all("a", href=True):
-        href = urljoin(detail_url, anchor["href"].strip())
+        href = urljoin(detail_url, str(anchor["href"]).strip())
         if is_pdf_link(href):
             anchor_text = " ".join(anchor.get_text(" ", strip=True).split())
             title_text = link_text or anchor_text or Path(urlparse(href).path).name
@@ -466,15 +466,15 @@ class WordPressConnector(Connector):
                 # 1.5 s fetch. Full sync re-reads it in case the file changed.
                 continue
             self.pages_visited += 1
-            pdf = pdf_from_detail_page(
+            detail_pdf = pdf_from_detail_page(
                 detail_url,
                 link_text,
                 seed.category,
                 session=self.session,
                 timeout=self.timeout,
             )
-            if pdf:
-                direct_pdfs.append(pdf)
+            if detail_pdf:
+                direct_pdfs.append(detail_pdf)
             else:
                 logger.warning("No PDF found on detail page %s", detail_url)
                 self.errors.append(f"{detail_url}: no PDF found on detail page")

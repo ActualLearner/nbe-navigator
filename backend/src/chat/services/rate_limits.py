@@ -77,13 +77,13 @@ def client_key(ip: str | None) -> str:
         address = ipaddress.ip_address((ip or "").strip())
     except ValueError:
         return ""
-    if address.version == 6:
-        if address.ipv4_mapped:
-            address = address.ipv4_mapped
-        else:
-            address = ipaddress.ip_network(f"{address}/64", strict=False)
+    client = str(address)
+    if isinstance(address, ipaddress.IPv6Address):
+        client = str(
+            address.ipv4_mapped or ipaddress.ip_network(f"{address}/64", strict=False)
+        )
     return hmac.new(
-        settings.SECRET_KEY.encode(), f"client:{address}".encode(), hashlib.sha256
+        settings.SECRET_KEY.encode(), f"client:{client}".encode(), hashlib.sha256
     ).hexdigest()[:32]
 
 

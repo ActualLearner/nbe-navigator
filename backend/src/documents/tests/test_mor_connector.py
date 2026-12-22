@@ -47,7 +47,7 @@ class MoRDiscoveryTests(TestCase):
             )
         }
 
-    def _patch_fetch(self, extra_failures=None):
+    def _patch_fetch(self):
         payloads = dict(self.payloads)
         failures = {}
 

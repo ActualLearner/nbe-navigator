@@ -23,6 +23,7 @@ from .question_signals import (
     _CONVERSATIONAL_REFERENT_RE,
     _SCOPE_RE,
     DateWindow,
+    Intent,
     QueryPlan,
     active_category_vocab,
 )
@@ -227,9 +228,16 @@ def _validated_windows(raw: list[dict]) -> tuple[DateWindow, ...]:
     return tuple(windows)
 
 
-def _primary_intent(intents: list[str]) -> str:
+def _primary_intent(intents: list[str]) -> Intent:
     # Precedence mirrors the regex planner so both adapters rank identically.
-    for candidate in ("comparison", "summary", "count", "availability", "list"):
+    ranked: tuple[Intent, ...] = (
+        "comparison",
+        "summary",
+        "count",
+        "availability",
+        "list",
+    )
+    for candidate in ranked:
         if candidate in intents:
             return candidate
     return "fact"

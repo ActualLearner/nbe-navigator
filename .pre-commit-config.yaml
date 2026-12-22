@@ -23,6 +23,13 @@ repos:
         language: system
         files: ^backend/(pyproject\.toml|uv\.lock)$
         pass_filenames: false
+      - id: types
+        name: types and unused code
+        entry: scripts/check types
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+        stages: [pre-push]
       - id: claude-hooks
         name: Claude Code hook tests
         entry: python3 -m unittest discover -s .claude/hooks
