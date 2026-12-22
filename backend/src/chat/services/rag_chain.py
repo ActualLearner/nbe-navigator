@@ -133,6 +133,10 @@ _BASE_SYSTEM = (
     "answer, no HTML.\n"
     "- Name the directive or proclamation a rule comes from. If the excerpts hold "
     "an older and a newer version, use the newer one and say so.\n"
+    '- An excerpt headed "No longer in force" is history: never give its rule as '
+    "today's. If the law that replaced it isn't among the excerpts, say that the "
+    'rule was replaced and by which law. Where an excerpt is headed "Amended by" '
+    "and the amendment is here too, the amendment wins.\n"
     "- The reader can't see the excerpts, so never mention excerpts, context or "
     "structured facts. If the answer isn't there, say in one sentence that you "
     "couldn't find it in the documents you can search, then give the closest thing "

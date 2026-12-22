@@ -40,6 +40,16 @@ class LawStatus:
             return "replaced"
         return "amended" if self.amended_by else ""
 
+    @property
+    def note(self) -> str:
+        """The status in words, for the model that answers questions."""
+        if self.replaced_by:
+            names = "; ".join(law.title for law in self.replaced_by)
+            return f"No longer in force: replaced by {names}."
+        if self.amended_by:
+            return f"Amended by {'; '.join(law.title for law in self.amended_by)}."
+        return ""
+
 
 def _order(reference: str) -> tuple[str, int]:
     """What can be compared: proclamations by number, directives by year."""
