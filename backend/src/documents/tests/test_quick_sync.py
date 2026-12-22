@@ -221,7 +221,7 @@ class SummarizerFailFastTests(TestCase):
             create_document(
                 filename=f"{n}.pdf",
                 source_url=f"{BASE}/{n}.pdf",
-                extracted_markdown="Long enough directive text. " * 20,
+                extracted_markdown="Long enough directive text. " * 40,
             )
         generate = AsyncMock(side_effect=ProviderAuthError("401 invalid api key"))
         with patch("documents.services.summarizer.generate_summary", generate):
@@ -233,7 +233,7 @@ class SummarizerFailFastTests(TestCase):
             create_document(
                 filename=f"{n}.pdf",
                 source_url=f"{BASE}/{n}.pdf",
-                extracted_markdown="Long enough directive text. " * 20,
+                extracted_markdown="Long enough directive text. " * 40,
             )
         failing = AsyncMock(side_effect=LLMUnavailableError("all rate limited"))
         with patch("documents.services.summarizer.ChatGroq") as client:
@@ -247,7 +247,7 @@ class SummarizerFailFastTests(TestCase):
         create_document(
             filename="x.pdf",
             source_url=f"{BASE}/x.pdf",
-            extracted_markdown="Long enough directive text. " * 20,
+            extracted_markdown="Long enough directive text. " * 40,
         )
         with (
             patch(

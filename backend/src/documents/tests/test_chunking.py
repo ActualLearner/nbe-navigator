@@ -81,14 +81,19 @@ class ExtractedPageNumberTests(SimpleTestCase):
         return pdf.tobytes()
 
     def test_pages_are_numbered_as_a_pdf_viewer_numbers_them(self):
+        text = "Every bank shall hold the reserves that are named on the"
         markdown = extract_bytes_to_text(
-            self._pdf("Text on the first sheet.", "", "Text on the third sheet."), "T"
+            self._pdf(f"{text} first sheet.", "", f"{text} third sheet."), "T"
         )
         self.assertEqual(
             markdown,
-            "# T\n\n## Page 1\n\nText on the first sheet.\n\n"
-            "## Page 3\n\nText on the third sheet.",
+            f"# T\n\n## Page 1\n\n{text} first sheet.\n\n"
+            f"## Page 3\n\n{text} third sheet.",
         )
+
+    def test_a_scan_with_a_watermark_counts_as_a_scan(self):
+        """SBB/94/2025: 72 scanned pages, each with a page number as its only text."""
+        self.assertEqual(extract_bytes_to_text(self._pdf("www.law.com", "2", "3")), "")
 
     def test_a_pdf_without_text_yields_nothing(self):
         self.assertFalse(markdown_has_content(extract_bytes_to_text(self._pdf("", ""))))

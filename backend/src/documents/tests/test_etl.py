@@ -438,15 +438,14 @@ class SummarizePendingTests(TestCase):
 
 
 class SummarizerThresholdTests(TestCase):
-    def test_short_markdown_skips_llm_and_returns_none(self):
-        # Short documents must not produce a fake "summary" string — storing
-        # the fallback as a real summary polluted the UI and the has_summary
-        # facet. generate_summary now returns None below the threshold.
+    def test_short_markdown_skips_the_model(self):
+        # Storing a stand-in text as the summary polluted the UI and the
+        # has_summary facet.
         from documents.services.summarizer import generate_summary
 
         short_markdown = "This is a very short document."
         summary = async_to_sync(generate_summary)(short_markdown)
-        self.assertIsNone(summary)
+        self.assertEqual(summary, "")
 
     def test_short_document_is_marked_done_with_empty_summary(self):
         # The ETL queue must not retry permanently-short documents forever:
