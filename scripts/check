@@ -52,7 +52,10 @@ run() { # run <check> [args...]: one verdict line, plus the log when it fails
   fi
 }
 
-[ -x backend/.venv/bin/python ] || { echo "RESULT: FAIL (run scripts/setup first)"; exit 1; }
+if [ -z "${CI:-}" ] && ! { [ -x backend/.venv/bin/python ] && [ -d frontend/node_modules ]; }; then
+  echo "RESULT: FAIL (run scripts/setup first)"
+  exit 1
+fi
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
