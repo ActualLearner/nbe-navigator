@@ -136,6 +136,27 @@ class ReadableTitlesMigrationTests(MigrationTestCase):
         )
 
 
+class TitlesWithoutCapitalsMigrationTests(MigrationTestCase):
+    migrate_from = [("documents", "0023_reread_thin_texts")]
+    migrate_to = [("documents", "0024_titles_without_capitals")]
+
+    def test_stored_titles_lose_their_capitals(self):
+        apps = self._migrate(self.migrate_from)
+        nbe, _ = apps.get_model("documents", "Source").objects.get_or_create(
+            slug="nbe", defaults={"name": "NBE", "institution": "NBE"}
+        )
+        Document = apps.get_model("documents", "Document")
+        for name, title in (("a.pdf", "SBB/87/2024 LARGE EXPOSURES"), ("b.pdf", "NBE")):
+            Document.objects.create(
+                source=nbe, source_url=f"https://x/{name}", filename=name, title=title
+            )
+
+        Document = self._migrate(self.migrate_to).get_model("documents", "Document")
+
+        titles = Document.objects.order_by("pk").values_list("title", flat=True)
+        self.assertEqual(list(titles), ["SBB/87/2024 Large Exposures", "NBE"])
+
+
 class OriginalTitleMigrationTests(MigrationTestCase):
     migrate_from = [("documents", "0021_readable_titles")]
     migrate_to = [("documents", "0022_original_title")]
