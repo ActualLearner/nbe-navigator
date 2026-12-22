@@ -3,28 +3,28 @@ name = "birr-ai-backend"
 version = "0"  # deployed from git, never published
 requires-python = "==3.12.*"  # matches the production image (Dockerfile)
 dependencies = [
-    "adrf>=0.1.0",
-    "beautifulsoup4>=4.12",
-    "dj-database-url>=2.0",
-    "django>=5.0",
+    "adrf>=0.1.14",
+    "beautifulsoup4>=4.15.0",
+    "dj-database-url>=3.2.0",
+    "django>=6.1.4",
     "django-cors-headers>=4.9.0",
-    "djangorestframework>=3.15",
+    "djangorestframework>=3.18.3",
     "google-genai>=1.0",
     "groq>=0.4",
     "gunicorn>=21.0",
-    "httpx>=0.25",
-    "pgvector>=0.3",
-    "psycopg-pool>=3.1",
+    "httpx>=0.29.0",
+    "pgvector>=0.5.1",
+    "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.1",
-    "pydantic>=2.0",
-    "pyjwt>=2.8",
+    "pydantic>=2.14.4",
+    "pyjwt>=2.15.1",
     "pymupdf4llm>=1.25.0.0",
-    "python-dotenv>=1.0",
+    "python-dotenv>=1.2.4",
     "requests>=2.31",
     # <3: chat tracing uses start_transaction, which the 3.x API removes.
     "sentry-sdk>=2.0,<3",
-    "sqlalchemy>=2.0",
-    "trafilatura>=2.0",
+    "sqlalchemy>=2.1.10",
+    "trafilatura>=2.4.0",
     "uvicorn[standard]>=0.29",
     "whitenoise>=6.12.0",
 ]
@@ -58,6 +58,6 @@ known-first-party = ["alerts", "chat", "config", "core", "documents", "organizat
 [dependency-groups]
 dev = [
     "pre-commit==4.7.0",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "tblib>=3.2.2",
 ]
