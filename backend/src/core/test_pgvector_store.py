@@ -641,6 +641,18 @@ class PgVectorStoreSearchTests(PgVectorStoreTestCase):
         rows = self._query(f"SELECT content FROM {self._quoted_table()}")
         self.assertEqual(rows, [("new text",)])
 
+    def test_chunks_move_to_a_new_address(self):
+        async_to_sync(self.store.ensure_table)()
+        old, new = "https://x/a.pdf", "https://x/a-1.pdf"
+        self._seed([_doc("text", "nbe", old, "file")])
+
+        async_to_sync(self.store.amove_source_url)(old, new)
+
+        rows = self._query(f"SELECT langchain_metadata FROM {self._quoted_table()}")
+        self.assertEqual(
+            rows, [({"source": "nbe", "source_url": new, "doc_kind": "file"},)]
+        )
+
     def test_neighbours_share_a_vector_and_are_found_together(self):
         async_to_sync(self.store.ensure_table)()
         url = "https://x/vat.pdf"

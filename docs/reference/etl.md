@@ -32,6 +32,15 @@ Both modes skip documents that are embedded or already extracted (`extracted_mar
 not NULL; `""` means no text layer), and neither reads document text to decide:
 metadata paths use `Document.objects.without_text()`.
 
+### Files uploaded again
+
+An institution sometimes uploads the same file at a second address. When a new file has
+the source and law reference of an earlier entry and at least 95% of its words,
+`documents.services.republished` moves the earlier entry to the new address with the new
+text. Its id, dates, summary and vectors stay. The new row becomes a `duplicate` under the
+old address. `manage.py merge_republished --dry-run` lists such files among those
+registered before, and without the option merges them.
+
 ### Fetch backoff
 
 A failed download or extraction increments `Document.fetch_failures` and sets

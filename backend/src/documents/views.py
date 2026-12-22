@@ -469,13 +469,27 @@ class DocumentDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get_object(self, pk: int, *, include_markdown: bool):
-        documents = Document.objects.publications()
+        documents = Document.objects.publications().select_related("source")
         if not include_markdown:
             documents = documents.without_text()
-        try:
-            return documents.select_related("source").get(pk=pk)
-        except Document.DoesNotExist as exc:
-            raise NotFound("Document not found.") from exc
+        document = documents.filter(pk=pk).first() or self._merged_into(documents, pk)
+        if document is None:
+            raise NotFound("Document not found.")
+        return document
+
+    @staticmethod
+    def _merged_into(documents, pk: int):
+        """The entry a republished file was merged into, so its links still work."""
+        copy = (
+            Document.objects.filter(pk=pk, doc_kind=Document.DocKind.DUPLICATE)
+            .exclude(reference="")
+            .without_text()
+            .first()
+        )
+        if copy is None:
+            return None
+        same_law = documents.filter(source=copy.source_id, reference=copy.reference)
+        return same_law.order_by("pk").first()
 
     def get(self, request, pk: int):
         include_markdown = str(

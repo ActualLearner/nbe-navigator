@@ -46,6 +46,8 @@ class VectorAdapter(Protocol):
         self, source_url: str, *, keep: Sequence[str] = ()
     ) -> None: ...
 
+    async def amove_source_url(self, old_url: str, new_url: str) -> None: ...
+
     async def asearch(
         self,
         query: str,
@@ -85,6 +87,10 @@ class ProductionVectorAdapter:
     ) -> None:
         """Delete a document's chunks, except the ids in ``keep``."""
         await self._store.adelete_by_source_url(source_url, keep=keep)
+
+    async def amove_source_url(self, old_url: str, new_url: str) -> None:
+        """Give the chunks of one address to another."""
+        await self._store.amove_source_url(old_url, new_url)
 
     async def asearch(
         self,
@@ -126,6 +132,11 @@ class DummyVectorAdapter:
             for chunk_id, chunk in self._chunks.items()
             if chunk_id in keep or chunk.metadata.get("source_url") != source_url
         }
+
+    async def amove_source_url(self, old_url: str, new_url: str) -> None:
+        for chunk in self._chunks.values():
+            if chunk.metadata.get("source_url") == old_url:
+                chunk.metadata = chunk.metadata | {"source_url": new_url}
 
     async def asearch(
         self,

@@ -311,7 +311,8 @@
   "kind": "topic",
   "question": "How do Islamic banks lend to each other for a short time?",
   "expected": [
-   "https://nbe.gov.et/wp-content/uploads/2026/11/EPD022026-INTEREST-FREE-INTERBANK-MONEY-MARKET-DIRECTIVE.pdf"
+   "https://nbe.gov.et/wp-content/uploads/2026/11/EPD022026-INTEREST-FREE-INTERBANK-MONEY-MARKET-DIRECTIVE.pdf",
+   "https://nbe.gov.et/wp-content/uploads/2026/11/EPD022026-INTEREST-FREE-INTERBANK-MONEY-MARKET-DIRECTIVE-1.pdf"
   ],
   "passage": "interest.free"
  },
@@ -347,7 +348,8 @@
   "kind": "number",
   "question": "Explain directive MFI/34/2022",
   "expected": [
-   "https://nbe.gov.et/wp-content/uploads/2023/04/mif-34-2022.pdf"
+   "https://nbe.gov.et/wp-content/uploads/2023/04/mif-34-2022.pdf",
+   "https://nbe.gov.et/wp-content/uploads/2023/04/MFI.pdf"
   ],
   "passage": "."
  },

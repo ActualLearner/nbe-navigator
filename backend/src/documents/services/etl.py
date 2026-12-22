@@ -62,6 +62,7 @@ from documents.services.pdf_harvester import (
     register_document,
 )
 from documents.services.publication_date import parse_publication_date
+from documents.services.republished import merge_republished
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,14 @@ def _record_alert_event(document: Document) -> None:
         record_new_document_event(document)
     except Exception:
         logger.exception("Alert event capture failed for document %s", document.pk)
+
+
+def _merge_republished(document: Document) -> None:
+    """Best effort: a file listed twice is better than a harvest that stops."""
+    try:
+        merge_republished(Document.objects.get(pk=document.pk))
+    except Exception:
+        logger.exception("Could not merge document %s", document.pk)
 
 
 def _delete_temp_pdf(pdf_path: Path) -> None:
@@ -249,6 +258,7 @@ def _harvest_files(
         Document.objects.filter(pk=document.pk).update(
             fetch_failures=0, next_fetch_at=None
         )
+        _merge_republished(document)
         if not result.is_english:
             summary.non_english += 1
         summary.extracted += 1
@@ -461,6 +471,7 @@ def _read_scanned_documents(
         else:
             changes["extracted_markdown"] = ""
         Document.objects.filter(pk=document.pk).update(**changes)
+        _merge_republished(document)
         read += 1
         logger.info(
             "Read scan %s: %d characters in %.0fs",
