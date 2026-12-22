@@ -22,7 +22,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "requests>=2.31",
     # <3: chat tracing uses start_transaction, which the 3.x API removes.
-    "sentry-sdk>=2.0,<3",
+    "sentry-sdk>=2.78.0,<3",
     "sqlalchemy>=2.1.10",
     "trafilatura>=2.4.0",
     "uvicorn[standard]>=0.29",
