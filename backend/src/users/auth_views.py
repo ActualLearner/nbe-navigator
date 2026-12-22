@@ -84,7 +84,7 @@ def _error(message: str, code: str, http_status=status.HTTP_400_BAD_REQUEST):
 
 def _password_problems(password: str, user: User) -> str | None:
     try:
-        validate_password(password, user)
+        validate_password(password, user)  # type: ignore[arg-type]  # stubs assume auth.User
     except DjangoValidationError as exc:
         return " ".join(exc.messages)
     return None
@@ -96,7 +96,9 @@ def _account_for(email: str) -> User | None:
     ).first()
 
 
-def _send(email: str, purpose: str, *, user: User | None = None) -> Response | None:
+def _send(
+    email: str, purpose: EmailCode.Purpose, *, user: User | None = None
+) -> Response | None:
     """Send a code; returns an error response, or None when it went out."""
     try:
         send_code(email, purpose, user=user)
@@ -169,6 +171,8 @@ class VerifyCodeView(AuthView):
                     )
             except IntegrityError:  # created concurrently by a second tab
                 account = _account_for(email)
+                if account is None:
+                    raise
         elif account.email_verified_at is None:
             account.email_verified_at = timezone.now()
             account.save(update_fields=["email_verified_at"])

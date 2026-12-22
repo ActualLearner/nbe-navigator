@@ -62,10 +62,9 @@ class ChatSessionAdmin(admin.ModelAdmin):
     raw_id_fields = ("user",)
     change_list_template = "admin/chat/chatsession_change_list.html"
 
+    @admin.display(description="Messages")
     def message_count(self, obj):
         return obj.messages.count()
-
-    message_count.short_description = "Messages"
 
     def get_urls(self):
         urls = super().get_urls()
@@ -160,7 +159,6 @@ class ChatMessageAdmin(admin.ModelAdmin):
     search_fields = ("content", "session__id", "session__user__email")
     ordering = ("-created_at",)
 
+    @admin.display(description="Content")
     def short_content(self, obj):
         return obj.content[:80]
-
-    short_content.short_description = "Content"

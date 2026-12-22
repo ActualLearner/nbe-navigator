@@ -69,6 +69,7 @@ jobs:
           cache-dependency-glob: backend/uv.lock
 
       - run: uv sync --locked --project backend
+      - run: scripts/check types
       - run: scripts/check backend
 
   frontend:

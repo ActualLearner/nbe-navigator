@@ -68,7 +68,7 @@ class PromptTemplate:
     """Prompt template managing structured chat messages."""
 
     def __init__(self, messages: Sequence[MessageTemplate]):
-        self.messages = []
+        self.messages: list[MessageTemplate] = []
         for m in messages:
             if isinstance(m, tuple) and m[0] == "system":
                 self.messages.append(SystemMessagePromptTemplate(m[1]))

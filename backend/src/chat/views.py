@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from typing import cast
 
 from adrf.views import APIView as AsyncAPIView
 from asgiref.sync import sync_to_async
@@ -16,6 +17,7 @@ from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
 from core.prompts import AIMessage, BaseMessage, HumanMessage
+from users.models import User
 
 from .models import ChatMessage, ChatSession
 from .serializers import (
@@ -47,7 +49,7 @@ def _sse_data(payload: dict) -> str:
 
 
 def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
-    result = []
+    result: list[BaseMessage] = []
     for msg in messages:
         if msg.role == ChatMessage.Role.HUMAN:
             result.append(HumanMessage(content=msg.content))
@@ -141,7 +143,7 @@ class SessionViewSet(
 
     def get_queryset(self):
         return (
-            ChatSession.objects.filter(user=self.request.user)
+            ChatSession.objects.filter(user=cast(User, self.request.user))
             .annotate(message_count=Count("messages"))
             .order_by("-created_at")
         )
@@ -170,7 +172,9 @@ class MessageViewSet(
         """Return the session only if it belongs to request.user."""
         session_id = self.kwargs["session_id"]
         try:
-            return ChatSession.objects.get(pk=session_id, user=self.request.user)
+            return ChatSession.objects.get(
+                pk=session_id, user=cast(User, self.request.user)
+            )
         except ChatSession.DoesNotExist:
             # Return 404 regardless of whether the session exists but belongs
             # to another user — do not leak existence.

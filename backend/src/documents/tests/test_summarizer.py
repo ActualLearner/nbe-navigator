@@ -165,7 +165,7 @@ class PayloadShrinkTests(SimpleTestCase):
 
                 return self.fn(PromptVal())
 
-        with patch.object(summarizer, "ChatGroq", lambda **kw: MockChain(invoke_fn)):
+        with patch.object(summarizer, "ChatGroq", lambda **_kw: MockChain(invoke_fn)):
             return asyncio.run(summarizer.generate_summary(long_markdown))
 
     def test_shrinks_input_on_413_and_succeeds(self):

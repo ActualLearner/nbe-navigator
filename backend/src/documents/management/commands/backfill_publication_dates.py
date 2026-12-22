@@ -6,6 +6,8 @@ versions for scanned PDFs, so the UI shows its "no extracted text" state
 instead of a wall of empty page headings.
 """
 
+from datetime import date
+
 from django.core.management.base import BaseCommand
 
 from documents.models import Document
@@ -33,7 +35,7 @@ class Command(BaseCommand):
 
         for doc in Document.objects.all().iterator(chunk_size=50):
             examined += 1
-            updates = {}
+            updates: dict[str, date | str | None] = {}
 
             # Full re-derivation (#94): the parser's ranking changed, so a
             # stored date that no longer parses (e.g. a title listing-date

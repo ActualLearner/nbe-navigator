@@ -228,6 +228,9 @@ def _detect_date_window(text: str, today: date) -> DateWindow | None:
     return None
 
 
+Intent = Literal["count", "availability", "list", "fact", "summary", "comparison"]
+
+
 @dataclass(frozen=True, slots=True)
 class QueryPlan:
     """The single plan value every question is classified into.
@@ -238,7 +241,7 @@ class QueryPlan:
     implement the same contract as a second adapter (D22 regex fallback).
     """
 
-    intent: Literal["count", "availability", "list", "fact", "summary", "comparison"]
+    intent: Intent
     temporal_selection: Literal["latest", "earliest", "top_n"] | None
     categories: tuple[str, ...]
     date_windows: tuple[DateWindow, ...] = ()
@@ -328,6 +331,7 @@ def build_regex_plan(
     categories = _detect_categories(text)
     is_content = bool(content_match or summary_match or comparison_match)
 
+    intent: Intent
     if comparison_match:
         intent = "comparison"
     elif summary_match:
@@ -353,7 +357,7 @@ def build_regex_plan(
     ):
         intent = "fact"
 
-    temporal_selection = None
+    temporal_selection: Literal["latest", "earliest"] | None = None
     if _LATEST_RE.search(text):
         temporal_selection = "latest"
     elif _EARLIEST_RE.search(text):

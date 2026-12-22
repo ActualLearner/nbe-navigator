@@ -146,9 +146,10 @@ class ChatEndpointTests(TransactionTestCase):
         with patch("chat.views.RagChatBot.create") as mock_create:
             mock_bot = AsyncMock()
 
-            async def failing_stream(content, history, explicit_document_ids=()):
+            def failing_stream(
+                content, history, explicit_document_ids=(), fallback_document_ids=()
+            ):
                 raise RuntimeError("boom")
-                yield  # pragma: no cover — makes this an async generator
 
             mock_bot.stream_answer = failing_stream
             mock_create.return_value = mock_bot

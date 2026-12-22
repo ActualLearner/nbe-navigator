@@ -37,6 +37,16 @@ class DocumentPagination(PageNumberPagination):
     max_page_size = 48
     page_query_param = "page"
 
+    def summary(self) -> dict:
+        """Totals and links for the page ``paginate_queryset`` just produced."""
+        assert self.page is not None
+        return {
+            "count": self.page.paginator.count,
+            "total_pages": self.page.paginator.num_pages,
+            "next": self.get_next_link(),
+            "previous": self.get_previous_link(),
+        }
+
 
 class SourceListView(APIView):
     permission_classes = [AllowAny]
@@ -418,7 +428,9 @@ class DocumentIndexView(APIView):
         file_types = [t for t in known_types if t in present]
 
         paginator = DocumentPagination()
-        paginated_queryset = paginator.paginate_queryset(queryset, request)
+        paginated_queryset: list[Document] = (
+            paginator.paginate_queryset(queryset, request) or []
+        )
         context = _serializer_context(request, paginated_queryset)
         serialized = DocumentSerializer(
             paginated_queryset, many=True, context=context
@@ -428,10 +440,7 @@ class DocumentIndexView(APIView):
 
         return Response(
             {
-                "count": paginator.page.paginator.count,
-                "total_pages": paginator.page.paginator.num_pages,
-                "next": paginator.get_next_link(),
-                "previous": paginator.get_previous_link(),
+                **paginator.summary(),
                 "categories": categories,
                 "category_counts": category_counts,
                 "sources": sources,
@@ -498,7 +507,9 @@ class SavedDocumentListView(APIView):
             .distinct()
         )
         paginator = DocumentPagination()
-        paginated_queryset = paginator.paginate_queryset(queryset, request)
+        paginated_queryset: list[Document] = (
+            paginator.paginate_queryset(queryset, request) or []
+        )
         serialized = DocumentSerializer(
             paginated_queryset,
             many=True,
@@ -506,10 +517,7 @@ class SavedDocumentListView(APIView):
         ).data
         return Response(
             {
-                "count": paginator.page.paginator.count,
-                "total_pages": paginator.page.paginator.num_pages,
-                "next": paginator.get_next_link(),
-                "previous": paginator.get_previous_link(),
+                **paginator.summary(),
                 "results": serialized,
             }
         )

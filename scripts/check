@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run what CI runs. Quiet on success; a failure prints its log.
 #
-#   scripts/check                              everything (lint, backend, frontend)
+#   scripts/check                              everything (lint, types, backend, frontend)
 #   scripts/check lint
+#   scripts/check types                        mypy, then vulture (unused code)
 #   scripts/check backend [test labels...]     e.g. documents.tests.test_etl
 #   scripts/check frontend [vitest filters...] filters skip the production build
 #
@@ -26,6 +27,11 @@ fi
 
 py() { uv run --no-sync --project backend "$@"; }
 
+types() (
+  cd backend || exit 1 # mypy and vulture read backend/pyproject.toml
+  uv run --no-sync mypy && uv run --no-sync vulture
+)
+
 lint() { py pre-commit run --all-files --show-diff-on-failure; }
 
 backend() (
@@ -44,7 +50,7 @@ frontend() (
 run() { # run <check> [args...]: one verdict line, plus the log when it fails
   local name=$1 start=$SECONDS log="$logs/$1"
   if "$@" >"$log" 2>&1; then
-    echo "ok    $name ($((SECONDS - start))s) $(grep -E '^Ran [0-9]+ tests|^ +Tests ' "$log" | tr -s ' ' | tail -1)"
+    echo "ok    $name ($((SECONDS - start))s) $(grep -E '^Ran [0-9]+ tests|^ +Tests |^Success:' "$log" | tr -s ' ' | tail -1)"
   else
     echo "FAIL  $name ($((SECONDS - start))s)"
     if [ -n "${CI:-}" ]; then cat "$log"; else tail -n 60 "$log"; fi
@@ -60,9 +66,9 @@ logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
 case "${1:-all}" in
-  all) run lint & run backend & run frontend & wait ;;
-  lint | backend | frontend) run "$@" ;;
-  *) sed -n '2,9s/^# \{0,1\}//p' "$0"; echo "RESULT: FAIL (unknown check: $1)"; exit 2 ;;
+  all) run lint & run types & run backend & run frontend & wait ;;
+  lint | types | backend | frontend) run "$@" ;;
+  *) sed -n '2,10s/^# \{0,1\}//p' "$0"; echo "RESULT: FAIL (unknown check: $1)"; exit 2 ;;
 esac
 
 failed=$(cd "$logs" && ls -- *.failed 2>/dev/null | sed 's/\.failed$//' | paste -sd' ')

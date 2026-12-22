@@ -381,7 +381,7 @@ class RagChatBot:
                 max_per_source = ceil(len(docs) / len(unique_urls))
                 from collections import Counter
 
-                url_counts = Counter()
+                url_counts: Counter[str] = Counter()
                 balanced_docs = []
                 for d in docs:
                     m = (
@@ -505,7 +505,7 @@ class RagChatBot:
         history: list[BaseMessage],
         explicit_document_ids: tuple[int, ...] = (),
         fallback_document_ids: tuple[int, ...] = (),
-    ) -> AsyncIterator[dict[str, object]]:
+    ) -> AsyncIterator[dict[str, Any]]:
         is_new_session = len(history) == 0
         # Entered, not just started: spans attach to the current transaction,
         # so a transaction that is never made current records no stages.

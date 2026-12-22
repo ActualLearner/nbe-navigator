@@ -49,7 +49,7 @@ def html_to_markdown(html: str) -> str:  # noqa: C901  # baseline 2026-12; split
             if tag.startswith("h") and len(tag) == 2 and tag[1].isdigit():
                 level = int(tag[1])
             elif tag == "head":
-                rend = node.get("rend", "")
+                rend = str(node.get("rend") or "")
                 level = (
                     int(rend[1])
                     if rend.startswith("h") and len(rend) >= 2 and rend[1].isdigit()
@@ -80,7 +80,7 @@ def html_to_markdown(html: str) -> str:  # noqa: C901  # baseline 2026-12; split
             return f"*{inner}*" if inner else ""
 
         if tag == "hi":
-            rend = node.get("rend", "").lower()
+            rend = str(node.get("rend") or "").lower()
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
             if not inner:
                 return ""
@@ -102,7 +102,7 @@ def html_to_markdown(html: str) -> str:  # noqa: C901  # baseline 2026-12; split
             return f"\n\n{quoted}\n\n"
 
         if tag in ("a", "ref"):
-            href = (node.get("href") or node.get("target") or "").strip()
+            href = str(node.get("href") or node.get("target") or "").strip()
             inner = "".join(process_node(c, list_depth) for c in node.children).strip()
             if not inner:
                 return ""
@@ -111,7 +111,7 @@ def html_to_markdown(html: str) -> str:  # noqa: C901  # baseline 2026-12; split
         if tag in ("ul", "ol", "list"):
             items = []
             idx = 1
-            rend = node.get("rend", "").lower()
+            rend = str(node.get("rend") or "").lower()
             resolved_type = "ol" if (tag == "ol" or "ol" in rend) else "ul"
             for child in node.children:
                 if isinstance(child, Tag) and child.name.lower() in ("li", "item"):

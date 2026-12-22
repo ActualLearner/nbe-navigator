@@ -7,7 +7,7 @@ from .models import AlertDelivery, AlertSubscription, WatchlistEntry
 
 class AlertSubscriptionSerializer(serializers.ModelSerializer):
     # NULL/omitted slug = all-sources subscription.
-    source = serializers.SlugRelatedField(
+    source = serializers.SlugRelatedField(  # type: ignore[assignment]  # shadows Field.source; DRF allows it
         slug_field="slug",
         queryset=Source.objects.all(),
         allow_null=True,

@@ -21,7 +21,7 @@ cd .claude/worktrees/<slug> && scripts/setup
 `RESULT: PASS`; paste the output in the PR.
 
 - While iterating: `scripts/check backend documents.tests.test_etl`, `scripts/check frontend Toast`,
-  `scripts/check lint`.
+  `scripts/check lint`, `scripts/check types`.
 - Dependencies: `uv add <package> --project backend`; in `frontend/`,
   `npm install --package-lock-only <package>` then `scripts/setup` (worktrees share installs).
 

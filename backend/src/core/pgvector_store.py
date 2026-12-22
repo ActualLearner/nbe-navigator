@@ -62,7 +62,7 @@ def _build_where_clause(filter_dict: dict | None) -> tuple[str, list[Any]]:
     if filter_dict:
         if "source_url" in filter_dict:
             condition = filter_dict["source_url"]
-            urls = condition.get("$in") if isinstance(condition, dict) else [condition]
+            urls = condition["$in"] if isinstance(condition, dict) else [condition]
             clauses.append("langchain_metadata->>'source_url' = ANY(%s)")
             params.append(list(urls))
         if "source" in filter_dict:

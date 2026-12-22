@@ -15,7 +15,7 @@ class AccountSerializer(serializers.ModelSerializer):
         from chat.services.rate_limits import daily_allowance
 
         allowance = daily_allowance(user)
-        return allowance and allowance.as_dict()
+        return allowance.as_dict() if allowance else None
 
     class Meta:
         model = User
