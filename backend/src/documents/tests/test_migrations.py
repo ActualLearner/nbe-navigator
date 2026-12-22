@@ -1,3 +1,4 @@
+from documents.tests.factories import create_document
 from documents.tests.migration_case import MigrationTestCase
 
 
@@ -103,3 +104,32 @@ class MovedHostMigrationTests(MigrationTestCase):
         # Undone, the copies are listed again.
         Document = self._migrate(self.migrate_from).get_model("documents", "Document")
         self.assertFalse(Document.objects.exclude(doc_kind="file").exists())
+
+
+class ReadableTitlesMigrationTests(MigrationTestCase):
+    migrate_from = [("documents", "0020_document_rough_vectors")]
+    migrate_to = [("documents", "0021_readable_titles")]
+
+    def test_link_texts_become_titles(self):
+        self._migrate(self.migrate_from)
+        documents = [
+            create_document(source_url=f"https://x/{name}", filename=name, title=title)
+            for name, title in (
+                ("ESX-Quarterly-Newsletter-Q4.pdf", "Read Here"),
+                ("ESX-Fees.pdf", "View Fees (First-Amendment)"),
+                ("SBB-97.pdf", "SBB/97/2025 Corporate Governance"),
+            )
+        ]
+
+        self._migrate(self.migrate_to)
+
+        for document in documents:
+            document.refresh_from_db(fields=["title"])
+        self.assertEqual(
+            [document.title for document in documents],
+            [
+                "ESX Quarterly Newsletter Q4",
+                "ESX Fees",
+                "SBB/97/2025 Corporate Governance",
+            ],
+        )
