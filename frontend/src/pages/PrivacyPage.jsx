@@ -1,4 +1,3 @@
-import { useAuth } from '../hooks/useAuth'
 import AppTopbar from '../components/AppTopbar'
 import Footer from '../components/Footer'
 import Seo from '../components/Seo'
@@ -10,10 +9,9 @@ const UPDATED = 'December 2026'
   containment as the other full-height routes (chat/documents/account).
 */
 function Legal({ overline, title, children }) {
-  const { user } = useAuth()
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
-      <AppTopbar user={user} />
+      <AppTopbar />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="container max-w-3xl py-10 pb-16">
           <p className="text-[11px] text-primary">{overline}</p>

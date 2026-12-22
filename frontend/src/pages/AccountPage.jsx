@@ -180,7 +180,7 @@ function AccountPage() {
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
       <Seo title="Account · Birr AI" description="Manage your Birr AI profile, saved documents, and document alerts." path="/account" />
-      <AppTopbar user={user} />
+      <AppTopbar />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="container max-w-4xl py-10 pb-20">
           <h1 className="font-display text-3xl">Account</h1>
@@ -274,7 +274,7 @@ function AccountPage() {
                       )}
                       <Button
                         type="submit"
-                        variant="outline"
+                        variant="secondary"
                         disabled={emailSaving || (!emailCodeSentTo && email.trim().toLowerCase() === accountEmail)}
                       >
                         {emailSaving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -316,7 +316,7 @@ function AccountPage() {
                       )}
                       <Button
                         type="submit"
-                        variant="outline"
+                        variant="secondary"
                         disabled={passwordSaving || ((hasPassword || passwordCodeSent) && (!password || !passwordConfirm))}
                       >
                         {passwordSaving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -328,7 +328,7 @@ function AccountPage() {
                   </CardContent>
                 </Card>
 
-                <Button variant="outline" onClick={handleSignOut} className="text-destructive hover:text-destructive">
+                <Button variant="secondary" onClick={handleSignOut} className="text-destructive hover:text-destructive">
                   <LogOut className="h-4 w-4" />Sign out
                 </Button>
               </div>

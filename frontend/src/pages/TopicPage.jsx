@@ -4,13 +4,11 @@ import Footer from '../components/Footer'
 import Seo from '../components/Seo'
 import { Button } from '@/components/ui/button'
 import { topics } from '../data/topics'
-import { useAuth } from '../hooks/useAuth'
 import { formatPublicationLabel } from '../lib/format'
 import '../components/documents/document-index.css'
 import library from 'library:topics'
 
 function TopicPage() {
-  const { user } = useAuth()
   const { slug } = useParams()
   const topic = topics.find(candidate => candidate.slug === slug)
   if (!topic) return <Navigate to="/documents" replace />
@@ -25,7 +23,7 @@ function TopicPage() {
         description={`${topic.intro} The documents to read first, in plain words, with links to the official files.`}
         path={`/topics/${topic.slug}`}
       />
-      <AppTopbar user={user} />
+      <AppTopbar />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="document-index topic-page">
           <header className="index-page-heading">

@@ -55,7 +55,7 @@ export default function ConsentBanner() {
         </p>
         <div className="flex shrink-0 gap-2">
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => {
               declineAnalyticsConsent()

@@ -11,235 +11,133 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useAuth } from '../hooks/useAuth'
+import { useSignInLink } from '../hooks/useSignIn'
+import { useTheme } from '../hooks/useTheme'
 import AlertBell from './alerts/AlertBell'
 import BrandLockup from './brand/BrandLockup'
-import { useTheme } from '../hooks/useTheme'
 
+const CHAT = { to: '/chat', label: 'Chat' }
+const DOCUMENTS = { to: '/documents', label: 'Documents' }
+const START = { to: '/chat', label: 'Get started' }
 
-
-const NAV_ITEMS = [{ to: '/documents', label: 'Documents' }]
-
-const SIGNED_IN_NAV = [
-  { to: '/chat', label: 'Chat' },
-  { to: '/documents', label: 'Documents' },
-]
-
-const PRIMARY_CTA = { to: '/chat', label: 'Get started' }
-
-// Shared navigation follows the hero's quiet sentence-case type treatment.
-function destClass({ isActive }) {
-  return cn(
-    'inline-flex h-14 items-center px-1 text-[13px] transition-colors',
-    isActive
-      ? 'text-primary'
-      : 'text-muted-foreground hover:text-foreground'
-  )
-}
-
-/* Theme control lives inside the account dropdown on every surface. */
-function ThemeMenuItem() {
+/** The end of both menus: the theme, then the account or a way into one. */
+function AccountItems({ account }) {
+  const { signOut } = useAuth()
+  const navigate = useNavigate()
+  const signInLink = useSignInLink()
   const [theme, setTheme] = useTheme()
-  const next = theme === 'dark' ? 'light' : 'dark'
+  const dark = theme === 'dark'
+  const ThemeIcon = dark ? Sun : Moon
 
   return (
-    <DropdownMenuItem className="cursor-pointer gap-2" onSelect={() => setTheme(next)}>
-      {theme === 'dark' ? (
-        <Sun className="h-4 w-4" />
-      ) : (
-        <Moon className="h-4 w-4" />
+    <>
+      <DropdownMenuItem onSelect={() => setTheme(dark ? 'light' : 'dark')}>
+        <ThemeIcon aria-hidden="true" />{dark ? 'Light mode' : 'Dark mode'}
+      </DropdownMenuItem>
+      <DropdownMenuItem asChild>
+        {account
+          ? <Link to="/account"><UserCircle aria-hidden="true" />Account settings</Link>
+          : <Link {...signInLink}><UserCircle aria-hidden="true" />Sign in</Link>}
+      </DropdownMenuItem>
+      {account && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onSelect={async () => { await signOut(); navigate('/') }}
+          >
+            <LogOut aria-hidden="true" />Sign out
+          </DropdownMenuItem>
+        </>
       )}
-      {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-    </DropdownMenuItem>
+    </>
   )
 }
 
-/*
-  One account button for every auth state — signed-in and signed-out navbars
-  are identical; only the dropdown contents differ. Signed out it offers sign
-  in and the theme switch; signed in it adds the account header, settings,
-  and sign out.
-*/
-function AccountMenu({ user }) {
-  const { signOut, isGuest } = useAuth()
-  const navigate = useNavigate()
-  // Invisible guests (#151 default-identity change): anonymous sessions are
-  // authenticated (they can chat) but render exactly like signed-out —
-  // generic avatar, Sign in menu. Nothing reveals guest-ness.
-  const visiblySignedIn = Boolean(user) && !isGuest
-  const displayName = user?.user_metadata?.full_name || user?.email
-  const initials = (displayName || '?')
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join('')
+function initials(name) {
+  return name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('')
+}
 
+function AccountMenu({ account }) {
+  const name = account?.user_metadata?.full_name || account?.email || ''
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
-          className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent text-accent-foreground transition-transform hover:scale-105"
+          type="button"
+          className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] text-accent-foreground transition-colors hover:bg-secondary sm:inline-flex"
           aria-label="Account menu"
         >
-          {visiblySignedIn ? (
-            <span className="font-sans text-[11px] font-normal">{initials}</span>
-          ) : (
-            <UserCircle className="size-5" aria-hidden="true" />
-          )}
+          {account ? initials(name) : <UserCircle className="size-5" aria-hidden="true" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
-        {visiblySignedIn && (
+        {account && (
           <>
             <div className="px-2 py-1.5">
-              <p className="truncate text-sm font-normal">{displayName || 'Account'}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {user.email}
-              </p>
+              <p className="truncate text-sm">{name}</p>
+              {name !== account.email && <p className="truncate text-xs text-muted-foreground">{account.email}</p>}
             </div>
             <DropdownMenuSeparator />
           </>
         )}
-        <ThemeMenuItem />
-        {visiblySignedIn ? (
-          <>
-            <DropdownMenuItem asChild>
-              <Link to="/account" className="cursor-pointer gap-2">
-                <UserCircle className="h-4 w-4" />
-                Account settings
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-              onSelect={async () => {
-                await signOut()
-                navigate('/')
-              }}
-            >
-              <LogOut className="h-4 w-4" />
-              Sign out
-            </DropdownMenuItem>
-          </>
-        ) : (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link to="/auth" className="cursor-pointer gap-2">
-                <UserCircle className="h-4 w-4" />
-                Sign in
-              </Link>
-            </DropdownMenuItem>
-          </>
-        )}
+        <AccountItems account={account} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-export function AppNav({ user, className = '' }) {
-  const { loading, signOut, isGuest } = useAuth()
-  const navigate = useNavigate()
-  // Invisible guests (#151): authenticated but rendered signed-out — the
-  // hamburger (and desktop dropdown) therefore offer Sign in, not Settings.
-  const visiblySignedIn = Boolean(user) && !isGuest
-
+/** Phones: the pages, the account and the theme behind one button. */
+function PhoneMenu({ account, links }) {
   return (
-    <div className={cn('flex shrink-0 items-center gap-3', className)}>
-      {/* Signed in: Chat takes the lead slot and Documents follows — the old
-          order. Signed out: Documents alone, with the Get started CTA. */}
-      <nav className="hidden items-center gap-5 sm:flex" aria-label="Primary navigation">
-        {(user ? SIGNED_IN_NAV : NAV_ITEMS).map(({ to, label }) => (
-          <NavLink key={to} to={to} className={destClass}>
-            {label}
-          </NavLink>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="secondary" size="icon" className="sm:hidden" aria-label="Open navigation">
+          <Menu aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        {links.map(({ to, label }) => (
+          <DropdownMenuItem key={label} asChild><Link to={to}>{label}</Link></DropdownMenuItem>
         ))}
-      </nav>
-
-      {/* Desktop-only zone: CTA + account avatar. On mobile everything —
-          nav, CTA, account, theme — folds into the single hamburger below. */}
-      <div className="hidden sm:flex items-center gap-1 sm:gap-2">
-        {/* Session still resolving — placeholder keeps the bar from flashing. */}
-        {loading ? (
-          <span className="inline-block size-8 shrink-0 rounded-full bg-secondary" aria-hidden="true" />
-        ) : (
-          <>
-            {!user && (
-              <Button size="sm" asChild>
-                <Link to={PRIMARY_CTA.to}>{PRIMARY_CTA.label}</Link>
-              </Button>
-            )}
-            {visiblySignedIn && <AlertBell user={user} />}
-            <AccountMenu user={user} />
-          </>
-        )}
-      </div>
-
-      <div className="flex sm:hidden items-center gap-1.5">
-        {visiblySignedIn && <AlertBell user={user} />}
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" aria-label="Open navigation">
-              <Menu className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent align="end" className="w-48">
-            {(user ? SIGNED_IN_NAV : NAV_ITEMS).map(({ to, label }) => (
-              <DropdownMenuItem key={to} asChild>
-                <NavLink to={to} className="cursor-pointer">{label}</NavLink>
-              </DropdownMenuItem>
-            ))}
-            {!user && (
-              <DropdownMenuItem asChild>
-                <Link to={PRIMARY_CTA.to} className="cursor-pointer font-normal">
-                  {PRIMARY_CTA.label}
-                </Link>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            {/* Account + theme live here on mobile — no separate avatar button. */}
-            <ThemeMenuItem />
-            {visiblySignedIn ? (
-              <>
-                <DropdownMenuItem asChild>
-                  <Link to="/account" className="cursor-pointer">
-                    <UserCircle className="h-4 w-4" />
-                    Account settings
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer gap-2 text-destructive focus:text-destructive"
-                  onSelect={async () => {
-                    await signOut()
-                    navigate('/')
-                  }}
-                >
-                  <LogOut className="h-4 w-4" />
-                  Sign out
-                </DropdownMenuItem>
-              </>
-            ) : (
-              <DropdownMenuItem asChild>
-                <Link to="/auth" className="cursor-pointer">
-                  <UserCircle className="h-4 w-4" />
-                  Sign in
-                </Link>
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
+        <DropdownMenuSeparator />
+        <AccountItems account={account} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
-export default function AppTopbar({ user }) {
+export default function AppTopbar() {
+  const { user, isGuest, loading } = useAuth()
+  // A guest can chat, but is offered to sign in like anyone without an account (#151).
+  const account = user && !isGuest ? user : null
+  const pages = user ? [CHAT, DOCUMENTS] : [DOCUMENTS]
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
-      <div className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6">
-        <BrandLockup size="sm" to="/" className="min-w-0" />
-        <AppNav user={user} />
+      <div className="flex h-14 items-center gap-2 px-4 sm:px-6">
+        <BrandLockup size="sm" to="/" className="mr-auto min-w-0" />
+        <nav className="mr-1 hidden items-center gap-5 sm:flex" aria-label="Primary navigation">
+          {pages.map(({ to, label }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) => cn(
+                'inline-flex h-14 items-center px-1 text-[13px] transition-colors',
+                isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+        {!loading && !user && (
+          <Button size="sm" className="hidden sm:inline-flex" asChild><Link to={START.to}>{START.label}</Link></Button>
+        )}
+        {account && <AlertBell />}
+        {loading
+          ? <span className="hidden size-8 shrink-0 rounded-full bg-secondary sm:block" aria-hidden="true" />
+          : <AccountMenu account={account} />}
+        <PhoneMenu account={account} links={user ? pages : [...pages, START]} />
       </div>
     </header>
   )

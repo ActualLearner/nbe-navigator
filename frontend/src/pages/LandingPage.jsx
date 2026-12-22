@@ -13,7 +13,6 @@ import AppTopbar from '../components/AppTopbar'
 import LandingHero from '../components/landing/LandingHero'
 import Seo from '../components/Seo'
 import Footer from '../components/Footer'
-import { useAuth } from '../hooks/useAuth'
 import { useCountUp, useScramble } from '../hooks/useAnimatedNumber'
 import { topics } from '../data/topics'
 import { formatPublicationLabel } from '../lib/format'
@@ -238,7 +237,6 @@ const FRESH_ROWS = library.recent.map((doc) => ({
 }))
 
 function LandingPage() {
-  const { user } = useAuth()
 
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
@@ -256,7 +254,7 @@ function LandingPage() {
         }}
       />
 
-      <AppTopbar user={user} />
+      <AppTopbar />
 
       {/* App-shell scroll containment (same as chat/documents): the page
           scrolls inside this region only, so the navbar never shifts between
@@ -481,7 +479,7 @@ function LandingPage() {
                   Open Birr AI <ArrowRight className="h-4 w-4" />
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
+              <Button size="lg" variant="secondary" className="w-full sm:w-auto" asChild>
                 <Link to="/documents">Browse the index</Link>
               </Button>
             </div>

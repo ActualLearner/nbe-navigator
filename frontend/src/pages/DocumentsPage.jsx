@@ -15,7 +15,6 @@ import LibraryFreshness from '../components/documents/LibraryFreshness'
 import LibraryPages from '../components/documents/LibraryPages'
 import LibrarySearch from '../components/documents/LibrarySearch'
 import Seo from '../components/Seo'
-import { useAuth } from '../hooks/useAuth'
 import { PAGE_SIZE, useLibraryDocuments } from '../hooks/useLibraryDocuments'
 import { BEST_MATCH, NEWEST, useLibraryFilters } from '../hooks/useLibraryFilters'
 import { useScrollMemory } from '../hooks/useScrollMemory'
@@ -91,7 +90,6 @@ function questionAbout({ filters, categories }) {
 }
 
 function DocumentsPage() {
-  const { user } = useAuth()
   const library = useLibraryFilters()
   const { filters, page } = library
   const { data, outdated, error, reload, update } = useLibraryDocuments(library)
@@ -128,7 +126,7 @@ function DocumentsPage() {
         description="Browse and search the public documents of Ethiopia's financial and tax regulators: directives, proclamations, regulations and notices, with direct links to the official files."
         path="/documents"
       />
-      <AppTopbar user={user} />
+      <AppTopbar />
 
       <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto">
         <main className="document-index">

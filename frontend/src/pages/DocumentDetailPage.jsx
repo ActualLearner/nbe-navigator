@@ -189,11 +189,10 @@ function Document({ doc, related, onChange }) {
 }
 
 function DocumentPage({ id }) {
-  const { user } = useAuth()
   const { doc, related, error, update } = useDocument(id)
   return (
     <div className="grain relative flex h-dvh flex-col overflow-hidden bg-background">
-      <AppTopbar user={user} />
+      <AppTopbar />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {doc && <Document doc={doc} related={related} onChange={update} />}
         {!doc && (error ? <DocumentMissing error={error} /> : <LoadingDocument />)}

@@ -1,64 +1,54 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react'
-
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { api } from '../../lib/api'
 
 const AlertDrawer = lazy(() => import('./AlertDrawer'))
+const MINUTE = 60_000
 
-export default function AlertBell({ user }) {
-  const [open, setOpen] = useState(false)
-  const [drawerMounted, setDrawerMounted] = useState(false)
-  const [unreadCount, setUnreadCount] = useState(0)
-
-  const loadUnreadCount = useCallback(async () => {
-    if (!user) return
-    try {
-      const res = await api.alerts.inbox({ page_size: 1 })
-      if (typeof res?.unread_count === 'number') {
-        setUnreadCount(res.unread_count)
-      }
-    } catch {
-      // Quiet fail if network/auth not ready
-    }
-  }, [user])
-
+/** How many alerts are unread, asked every minute while someone is looking. */
+function useUnreadAlerts() {
+  const [unread, setUnread] = useState(0)
   useEffect(() => {
-    loadUnreadCount()
-    // Poll unread count every 60 seconds when user is active
-    const timer = setInterval(loadUnreadCount, 60000)
-    return () => clearInterval(timer)
-  }, [loadUnreadCount])
+    const check = () => {
+      if (document.hidden) return
+      api.alerts.inbox({ page_size: 1 })
+        .then(({ unread_count }) => setUnread(unread_count))
+        .catch(() => {}) // the next minute asks again
+    }
+    check()
+    const timer = setInterval(check, MINUTE)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [])
+  return { unread, setUnread }
+}
 
-  if (!user) return null
-
-  const displayCount = unreadCount > 9 ? '9+' : unreadCount
+export default function AlertBell() {
+  const { unread, setUnread } = useUnreadAlerts()
+  // undefined until the first click, which loads the drawer's code.
+  const [open, setOpen] = useState(/** @type {boolean | undefined} */ (undefined))
 
   return (
     <>
       <button
         type="button"
-        onClick={() => {
-          setDrawerMounted(true)
-          setOpen((prev) => !prev)
-        }}
-        className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
-        aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : 'Notifications'}
+        onClick={() => setOpen(!open)}
+        className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+        aria-label={unread > 0 ? `${unread} unread notifications` : 'Notifications'}
       >
         <Bell className="size-4" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex min-w-4 h-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground leading-none animate-in zoom-in-50">
-            {displayCount}
+        {unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none text-primary-foreground">
+            {unread > 9 ? '9+' : unread}
           </span>
         )}
       </button>
-
-      {drawerMounted && (
+      {open !== undefined && (
         <Suspense fallback={null}>
-          <AlertDrawer
-            open={open}
-            onOpenChange={setOpen}
-            onUnreadCountChange={setUnreadCount}
-          />
+          <AlertDrawer open={open} onOpenChange={setOpen} onUnreadCountChange={setUnread} />
         </Suspense>
       )}
     </>

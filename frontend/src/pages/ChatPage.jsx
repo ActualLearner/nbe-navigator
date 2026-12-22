@@ -7,12 +7,10 @@ import ChatPanel from '../components/chat/ChatPanel'
 import Conversation from '../components/chat/Conversation'
 import Seo from '../components/Seo'
 import Sidebar from '../components/Sidebar'
-import { useAuth } from '../hooks/useAuth'
 import { useChatPanel } from '../hooks/useChatPanel'
 import { useChatSessions } from '../hooks/useChatSessions'
 
 function ChatPage() {
-  const { user } = useAuth()
   const { sessionId } = useParams()
   const navigate = useNavigate()
   const chats = useChatSessions()
@@ -35,7 +33,7 @@ function ChatPage() {
   return (
     <div className="grain flex h-dvh flex-col overflow-hidden bg-background">
       <Seo title="Chat · Birr AI" description="Ask about the public documents of Ethiopia's financial institutions — every answer linked to its official source." path="/chat" />
-      <AppTopbar user={user} />
+      <AppTopbar />
 
       <div className={cn('flex min-h-0 flex-1', panel.dragging && 'select-none')}>
         <ChatPanel panel={panel}>
