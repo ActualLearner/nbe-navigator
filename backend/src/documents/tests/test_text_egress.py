@@ -56,20 +56,28 @@ class MetadataPathsSkipTextTests(TestCase):
             filename="scanned.pdf",
             title="Scanned Notice",
             source_url="https://nbe.gov.et/files/scanned.pdf",
-            extracted_markdown="   \n",
+            extracted_markdown="",
         )
 
     def assert_no_text_selected(self, captured):
         self.assertEqual(text_selecting_queries(captured), [])
 
     def test_library_list_reports_text_without_loading_it(self):
+        unread = create_document(
+            filename="unread.pdf",
+            source_url="https://nbe.gov.et/files/unread.pdf",
+            extracted_markdown=None,
+        )
         with CaptureQueriesContext(connection) as captured:
             response = self.client.get("/api/documents/")
         self.assertEqual(response.status_code, 200)
         flags = {
             row["id"]: row["has_extracted_text"] for row in response.data["results"]
         }
-        self.assertEqual(flags, {self.document.pk: True, self.scanned.pk: False})
+        self.assertEqual(
+            flags,
+            {self.document.pk: True, self.scanned.pk: False, unread.pk: False},
+        )
         self.assert_no_text_selected(captured)
 
     def test_detail_loads_text_only_when_asked(self):
@@ -145,8 +153,9 @@ class HasTextFlagTests(TestCase):
             filename="b.pdf", source_url="https://x.et/b.pdf", extracted_markdown=None
         )
         blank = create_document(
-            filename="c.pdf", source_url="https://x.et/c.pdf", extracted_markdown=" "
+            filename="c.pdf", source_url="https://x.et/c.pdf", extracted_markdown=None
         )
+        etl.persist_extracted_markdown(blank, " \n")
         flags = dict(Document.objects.without_text().values_list("pk", "has_text"))
         self.assertEqual(flags, {with_text.pk: True, never.pk: False, blank.pk: False})
 

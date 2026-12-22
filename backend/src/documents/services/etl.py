@@ -112,7 +112,8 @@ def persist_extracted_markdown(
     """
     result = filter_english_blocks(markdown_text)
     updates: dict[str, object] = {
-        "extracted_markdown": result.markdown,
+        # "" says that there is no text (DocumentQuerySet.without_text).
+        "extracted_markdown": result.markdown if result.markdown.strip() else "",
         "english_extracted": result.is_english,
         **law_fields(document, result.markdown),
     }

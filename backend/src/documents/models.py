@@ -1,6 +1,5 @@
 from django.db import models
-from django.db.models import BooleanField, ExpressionWrapper, Q, Value
-from django.db.models.functions import Coalesce
+from django.db.models import BooleanField, ExpressionWrapper, Q
 
 # The full extracted text is ~90% of a documents row. Metadata paths (lists,
 # registration, alerts) must never load it: the hourly sync and the library
@@ -18,13 +17,12 @@ class DocumentQuerySet(models.QuerySet):
 
     def without_text(self):
         """Defer the extracted text; annotate ``has_text`` computed in SQL."""
-        # Any non-whitespace character, matching Python's str.strip() check
-        # (SQL TRIM only strips spaces).
-        has_text = ExpressionWrapper(
-            Q(**{f"{TEXT_FIELD}__regex": r"\S"}), output_field=BooleanField()
-        )
+        # Compared with "" and not searched for a letter: Postgres knows the size
+        # of a text without reading it, and the library asks this of every
+        # document. persist_extracted_markdown stores blanks as "".
+        has_text = Q(**{f"{TEXT_FIELD}__isnull": False}) & ~Q(**{TEXT_FIELD: ""})
         return self.defer(TEXT_FIELD).annotate(
-            has_text=Coalesce(has_text, Value(False))
+            has_text=ExpressionWrapper(has_text, output_field=BooleanField())
         )
 
 
