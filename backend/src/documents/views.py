@@ -20,6 +20,7 @@ from .services.library import (
     newest_published_first,
     source_statuses,
 )
+from .services.library_search import best_match_first, search_documents
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +226,9 @@ class DocumentIndexView(APIView):
     def get(self, request):  # noqa: C901  # baseline 2026-12; split when next changed
         query = (request.query_params.get("q") or "").strip()
         category = (request.query_params.get("category") or "").strip()
-        sort = (request.query_params.get("sort") or "-created_at").strip()
+        sort = (request.query_params.get("sort") or "").strip()
+        if not sort:
+            sort = "relevance" if query else "-created_at"
         embedded_filter = _parse_bool(
             request.query_params.get("embedded", ""), "embedded"
         )
@@ -267,14 +270,7 @@ class DocumentIndexView(APIView):
         queryset = library_documents()
 
         if query:
-            queryset = queryset.filter(
-                Q(title__icontains=query)
-                | Q(filename__icontains=query)
-                | Q(category__icontains=query)
-                | Q(summary__icontains=query)
-                | Q(source_page__icontains=query)
-                | Q(source_url__icontains=query)
-            )
+            queryset = search_documents(queryset, query)
 
         if embedded_filter is True:
             queryset = queryset.filter(embedded=True)
@@ -325,6 +321,7 @@ class DocumentIndexView(APIView):
                 queryset = queryset.filter(category__in=selected_categories)
 
         allowed_sorts = {
+            "relevance",
             "created_at",
             "-created_at",
             "upload_year",
@@ -339,7 +336,14 @@ class DocumentIndexView(APIView):
         if sort not in allowed_sorts:
             raise ValidationError({"sort": "Use a supported sort value."})
 
-        if sort in {"upload_year", "-upload_year"}:
+        if sort == "relevance" and not query:
+            sort = "-upload_year"
+
+        # Ranking reads each match's search vector, so only the page query does it.
+        ranked = best_match_first(queryset, query) if sort == "relevance" else None
+        if ranked is not None:
+            queryset = queryset.order_by()
+        elif sort in {"upload_year", "-upload_year"}:
             # "Newest/oldest published" — prefer real publication dates, fall
             # back to upload-path year/month; undated documents sort last.
             if sort.startswith("-"):
@@ -419,7 +423,8 @@ class DocumentIndexView(APIView):
 
         paginator = DocumentPagination()
         paginated_queryset: list[Document] = (
-            paginator.paginate_queryset(queryset, request) or []
+            paginator.paginate_queryset(queryset if ranked is None else ranked, request)
+            or []
         )
         context = _serializer_context(request, paginated_queryset)
         serialized = DocumentSerializer(
