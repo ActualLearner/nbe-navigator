@@ -38,6 +38,8 @@ A failed download or extraction increments `Document.fetch_failures` and sets
 `next_fetch_at` to now + 1h, 2h, 4h, … capped at 7 days. Documents inside their
 window are counted as `backed_off` and skipped. A success resets both.
 
+A registered file without text is retried even when no listing shows it any more.
+
 ### Provider failures
 
 Summaries use the same provider fallback chain as chat (see
