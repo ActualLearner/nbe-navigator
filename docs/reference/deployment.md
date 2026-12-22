@@ -127,11 +127,15 @@ backend always goes first, so a frontend never ships ahead of the API it calls.
   deploy: nbe-navigator" in `heroku authorizations`), `VERCEL_TOKEN` (scoped to
   this project), `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
 - **Manual run:** Actions → Deploy → Run workflow (deploys the tip of `main`).
-- Dependabot branches get no Vercel preview (`git.deploymentEnabled` in
-  `frontend/vercel.json`): CI builds them, and each failed one sent an email.
-- Vercel's Git integration still builds previews for pull requests, but pushes
-  to `main` don't deploy production by themselves (`frontend/vercel.json`
-  `git.deploymentEnabled.main = false`).
+- **Vercel allows 100 deployments a day** on the free plan, previews included. Over
+  that, the site step fails until older ones are a day old; the backend has already
+  gone out, and the next merge tries the site again. So:
+  - Git pushes create no deployments (`git.deploymentEnabled` in
+    `frontend/vercel.json`). For a preview of a branch, run `vercel deploy` in it.
+  - The site is built only when `frontend/` changed, or on the first merge of a day
+    (UTC), because the build copies the document list into the pages.
+    `https://birrai.tech/build.txt` names the frontend tree and day of the live site.
+    A manual run always builds: use it after changing a Vercel variable.
 
 Rollback: `heroku releases:rollback -a birr-ai-api-eu` for the API (only when
 no migration in between is irreversible), and `cd frontend && vercel rollback`

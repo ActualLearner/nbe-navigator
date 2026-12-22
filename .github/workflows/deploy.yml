@@ -70,15 +70,33 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.backend.outputs.sha }}
+      # Vercel's free plan allows 100 deployments a day. build.txt says which
+      # frontend the live site has and the day it was built, so a merge that only
+      # touches the backend skips the rest. The first merge of a day always
+      # builds, because the build also copies the document list into the pages.
+      - name: Compare with the live site
+        id: live
+        run: |
+          build="$(git rev-parse HEAD:frontend) $(date -u +%F)"
+          echo "$build" > frontend/public/build.txt
+          live="$(curl -fsS --max-time 15 "$SITE_URL/build.txt" || true)"
+          if [ "$live" = "$build" ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            echo "The live site already has this frontend."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v7
+        if: steps.live.outputs.changed
         with:
           node-version: 22
       - run: npm install --global vercel@69.6.1
+        if: steps.live.outputs.changed
       # Vercel builds it: the production variables (VITE_API_URL,
       # VITE_POSTHOG_KEY) are stored as secrets, which `vercel pull` only
       # returns as "[SENSITIVE]", so a build on this runner would ship
       # without them. The project's root directory is frontend/, so this
       # runs from the repository root.
       - run: vercel deploy --prod --yes --token="$VERCEL_TOKEN"
+        if: steps.live.outputs.changed
       - name: Site answers
         run: curl -fsS --max-time 15 -o /dev/null "$SITE_URL/"
