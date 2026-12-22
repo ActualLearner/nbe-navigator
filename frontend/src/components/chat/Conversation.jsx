@@ -13,23 +13,23 @@ import MessageList from '../MessageList'
 import WelcomeScreen from '../WelcomeScreen'
 
 /**
- * What another page handed over: a question to start from and the document it
- * is about, in the address or the router's state. Taken once, then cleared, so
- * a reload doesn't bring it back.
+ * What another page handed over in the address: a question to start from, and
+ * the document it is about. Taken once, then cleared, so a reload doesn't bring
+ * it back.
  */
 function useHandoff() {
-  const { state, pathname } = useLocation()
+  const { pathname } = useLocation()
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const doc = state?.documentIds?.[0] ?? params.get('doc')
-  const question = state?.prompt || params.get('q') || ''
+  const doc = params.get('doc')
+  const question = params.get('q') || ''
   const [draft, setDraft] = useState(question)
   const [scope, setScope] = useState(doc ? { id: Number(doc), title: params.get('docTitle') || `Document #${doc}` } : null)
 
   useEffect(() => {
     if (!question && !doc) return
     if (question) setDraft(question)
-    navigate(pathname, { replace: true, state: null })
+    navigate(pathname, { replace: true })
   }, [question, doc, pathname, navigate])
 
   const clearScope = useCallback(() => setScope(null), [])
