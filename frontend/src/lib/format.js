@@ -2,10 +2,10 @@
 
 /**
  * @param {string | null | undefined} value
- * @param {{ fallbackYear?: number | null, style?: "short" | "long" }} [options]
- * "YYYY" | "YYYY-MM" | "YYYY-MM-DD" → "Mar 2026" / "March 2026" / "Mar 21, 2026". */
-export function formatPublicationLabel(value, { fallbackYear = null, style = 'short' } = {}) {
-  if (!value) return fallbackYear ? String(fallbackYear) : 'Unknown'
+ * @param {{ style?: "short" | "long" }} [options]
+ * "YYYY" | "YYYY-MM" | "YYYY-MM-DD" → "2026" / "Mar 2026" / "Mar 21, 2026". */
+export function formatPublicationLabel(value, { style = 'short' } = {}) {
+  if (!value) return 'No date'
   const [year, month, day] = String(value).split('-')
   if (!month) return year
   return new Date(Number(year), Number(month) - 1, day ? Number(day) : 1).toLocaleDateString('en-US', {
@@ -67,4 +67,9 @@ export function urlWithoutProtocol(url) {
 /** Escape a string for use inside a RegExp. */
 export function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** "pdf" → "PDF". Some official links don't say what they lead to. */
+export function fileTypeLabel(type) {
+  return !type || type === 'other' ? 'File' : type.toUpperCase()
 }

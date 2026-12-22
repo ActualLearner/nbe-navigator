@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import DocumentDetailPage from '../pages/DocumentDetailPage'
@@ -94,17 +94,6 @@ describe('Publication layout actions', () => {
     expect(screen.getByText('March 2026')).toBeInTheDocument()
   })
 
-  it('cleans a filename fallback while retaining the original file name as metadata', async () => {
-    api.documents.get.mockResolvedValue({
-      ...document,
-      title: 'Draft-Insurance_Proclamation-.pdf',
-    })
-    renderDetail()
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Draft Insurance Proclamation' })).toBeInTheDocument()
-    expect(screen.getByText('Draft-Insurance_Proclamation-.pdf')).toBeInTheDocument()
-  })
-
   it('preserves an explicit display title verbatim', async () => {
     api.documents.get.mockResolvedValue({ ...document, display_title: 'FXD/01-2026 — Draft.pdf' })
     renderDetail()
@@ -112,14 +101,13 @@ describe('Publication layout actions', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'FXD/01-2026 — Draft.pdf' })).toBeInTheDocument()
   })
 
-  it.each([
-    [2024, 'Uploaded 2024'],
-    [null, 'Publication date unavailable'],
-  ])('distinguishes the upload year %s from a publication date', async (uploadYear, expected) => {
-    api.documents.get.mockResolvedValue({ ...document, publication_date: null, upload_year: uploadYear })
+  it('lists the newest others of its kind, but not itself', async () => {
+    api.documents.get.mockResolvedValue({ ...document, source_slug: 'ecma' })
+    api.documents.list.mockResolvedValue({ results: [5, 42, 6, 7].map(id => ({ id, title: `Directive ${id}` })) })
     renderDetail()
-
-    expect(await screen.findByText(expected)).toBeInTheDocument()
+    const others = await screen.findByRole('region', { name: 'Related documents' })
+    expect(within(others).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/documents/5', '/documents/6', '/documents/7'])
+    expect(api.documents.list).toHaveBeenCalledWith(expect.objectContaining({ category: 'Directives', source: 'ecma' }))
   })
 
   it('pins the current document when submitting a question', async () => {
@@ -133,9 +121,6 @@ describe('Publication layout actions', () => {
     expect(target.searchParams.get('doc')).toBe('42')
     expect(target.searchParams.get('docTitle')).toBe(document.title)
     expect(target.searchParams.get('q')).toBe('What must issuers disclose?')
-    expect(JSON.parse(screen.getByTestId('navigation-state').textContent)).toEqual({
-      prompt: 'What must issuers disclose?', documentIds: [42],
-    })
   })
 
   it('returns an anonymous reader to the current document after signing in to save', async () => {

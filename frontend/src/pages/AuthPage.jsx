@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react'
 import Guilloche from '../components/brand/Guilloche'
 import Seo from '../components/Seo'
@@ -70,6 +70,8 @@ function StatusMessage({ error, success }) {
 
 function AuthPage() {
   const navigate = useNavigate()
+  // Where the reader was when something asked them to sign in (useSignIn).
+  const next = useLocation().state?.from || '/chat'
   const { user, isGuest } = useAuth()
   const [mode, setMode] = useState(MODES.email)
   const [email, setEmail] = useState('')
@@ -81,11 +83,11 @@ function AuthPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  // Accounts go straight to the workspace. Guests stay here to sign in; their
-  // chats move into the account automatically.
+  // Someone with an account has nothing to do here. Guests stay to sign in;
+  // their chats move into the account automatically.
   useEffect(() => {
-    if (user && !isGuest) navigate('/chat', { replace: true })
-  }, [isGuest, navigate, user])
+    if (user && !isGuest) navigate(next, { replace: true })
+  }, [isGuest, navigate, next, user])
 
   function switchMode(nextMode) {
     setMode(nextMode)
@@ -131,7 +133,7 @@ function AuthPage() {
         result = await auth.resetPassword({ email: email.trim(), code, password })
       }
       if (result?.error) throw result.error
-      navigate('/chat', { replace: true })
+      navigate(next, { replace: true })
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {

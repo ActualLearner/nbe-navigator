@@ -23,8 +23,9 @@ function LoadingScreen() {
 // useAuth ensureSession), so visitors get the workspace without any step.
 function AccountRoute({ children }) {
   const { user, isGuest, loading } = useAuth()
+  const { pathname, search } = useLocation()
   if (loading) return <LoadingScreen />
-  if (!user || isGuest) return <Navigate to="/auth" replace />
+  if (!user || isGuest) return <Navigate to="/auth" state={{ from: pathname + search }} replace />
   return children
 }
 

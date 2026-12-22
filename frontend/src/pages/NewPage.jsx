@@ -61,9 +61,9 @@ function NewPage() {
           </header>
 
           {groupByMonth(documents).map(([month, published]) => (
-            <section key={month} className="mb-10" aria-label={month ? formatPublicationLabel(month, { style: 'long' }) : 'No date'}>
+            <section key={month} className="mb-10" aria-label={formatPublicationLabel(month, { style: 'long' })}>
               <div className="index-results-band">
-                <h2 className="text-lg">{month ? formatPublicationLabel(month, { style: 'long' }) : 'No date'}</h2>
+                <h2 className="text-lg">{formatPublicationLabel(month, { style: 'long' })}</h2>
               </div>
               <ul className="index-publications">
                 {published.map(document => (
