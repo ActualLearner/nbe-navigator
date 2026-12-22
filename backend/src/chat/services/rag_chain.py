@@ -28,6 +28,7 @@ from typing import Any
 
 import sentry_sdk
 from asgiref.sync import sync_to_async
+from django.utils import timezone
 
 from core.llm import build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
@@ -135,7 +136,9 @@ _BASE_SYSTEM = (
     "- The reader can't see the excerpts, so never mention excerpts, context or "
     "structured facts. If the answer isn't there, say in one sentence that you "
     "couldn't find it in the documents you can search, then give the closest thing "
-    "you did find, if there is one.\n"
+    "you did find, if there is one. If the question is about something else "
+    "altogether, don't answer it from memory: say in one sentence that you only "
+    "answer from Ethiopia's official financial and tax documents.\n"
     "- Reply in the language of the question.\n"
     "Cite the Context excerpts you use: put the excerpt's number in square "
     "brackets right after the claim it supports, e.g. [1], or [1][3] for "
@@ -144,6 +147,16 @@ _BASE_SYSTEM = (
     "references at the end; the caller shows it.\n\n"
     "STRUCTURED DOCUMENT FACTS:\n{structured_facts}\n\n"
     "Context:\n{context}"
+)
+
+# After the excerpts, where the model weighs it most.
+_REMINDER = (
+    "\n\nBefore you write: today is {today}. Compare every date in the excerpts "
+    "with it. Where a rule came in by steps or had a transition period that is "
+    "over, state only the final step, as the rule in force now; don't list the "
+    "earlier ones unless asked. If a rule depends on a group or term the "
+    "excerpts don't define, say so; never guess what it means. Put the excerpt's "
+    "number after every claim."
 )
 
 _TITLE_INSTRUCTION = (
@@ -203,7 +216,9 @@ class RagChatBot:
                 settings.ANSWER_TEMPERATURE if temperature is None else temperature
             ),
             max_tokens=settings.ANSWER_MAX_TOKENS,
-            reasoning_effort="low",
+            # At "low" the model misread figures and explained terms the
+            # documents don't define (Dec 2026); "medium" takes a second longer.
+            reasoning_effort="medium",
             timeout=settings.LLM_TIMEOUT_SECONDS,
         )
         return cls(vector_store, llm)
@@ -407,6 +422,7 @@ class RagChatBot:
         system = (
             (_SCOPED_DOCUMENT_NOTE if is_document_scoped else "")
             + _BASE_SYSTEM
+            + _REMINDER.format(today=f"{timezone.localdate():%-d %B %Y}")
             + (_TITLE_INSTRUCTION if is_new_session else "")
         )
         return PromptTemplate.from_messages(

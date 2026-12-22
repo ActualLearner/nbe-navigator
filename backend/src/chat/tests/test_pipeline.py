@@ -5,6 +5,9 @@ came-from-structured-facts flag) — no environment mutation, no patching of
 internals.
 """
 
+from datetime import UTC, datetime
+from unittest.mock import patch
+
 from django.test import TransactionTestCase
 
 from chat.services.rag_chain import RagChatBot
@@ -62,6 +65,15 @@ class AnswerPipelineTests(TransactionTestCase):
         self.assertEqual(result.source_urls, ["https://nbe.gov.et/files/a.pdf"])
         # Tokens streamed before the terminal event.
         self.assertTrue(tokens)
+
+    def test_the_model_is_told_todays_date(self):
+        with patch("django.utils.timezone.now") as now:
+            now.return_value = datetime(2026, 12, 2, 9, tzinfo=UTC)
+            prompt = self._bot("", [])._qa_prompt(is_new_session=False)
+        system = prompt.format_messages(
+            input="?", chat_history=[], structured_facts="", context=""
+        )[0]
+        self.assertIn("today is 2 December 2026.", system["content"])
 
     def test_a_greeting_searches_nothing_and_does_not_name_the_chat(self):
         adapter = FakeVectorAdapter([self._chunk("https://nbe.gov.et/a.pdf", "text")])
