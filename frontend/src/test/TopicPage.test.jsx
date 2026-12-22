@@ -18,7 +18,10 @@ const { built } = vi.hoisted(() => ({
     { id: 504, title: 'Foreign exchange news', source_slug: 'mor', status: '', publication_date: '2026-12-02' },
   ],
 }))
-vi.mock('../data/documents', async original => ({ ...(await original()), allDocuments: built }))
+vi.mock('library:topics', async () => {
+  const { pageParts } = await import('../data/pageParts')
+  return { default: pageParts(built).topics }
+})
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Footer', () => ({ default: () => null }))

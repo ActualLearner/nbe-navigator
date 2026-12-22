@@ -2,11 +2,9 @@
 /**
  * Build-time document snapshot generator.
  *
- * Crawls the PUBLIC documents list endpoint and writes a lean JSON snapshot
- * (metadata + summary only — no full extracted text) that vite-react-ssg reads
- * to (a) enumerate the static /documents/:id routes and (b) prerender real
- * content into the HTML for SEO. The client hydrates and refreshes live data
- * (filters, full markdown, per-user saved state) after load.
+ * Crawls the public documents list and writes what the build needs of each
+ * document (no full text). vite.library.js splits it into the part each page
+ * shows before the API answers, and a page is rendered for every document.
  *
  * Resilient by design: if the API is unreachable, an existing committed
  * snapshot is kept (so deploys never break on a transient API outage) and the

@@ -1,3 +1,4 @@
+import { createBrowserRouter } from 'react-router-dom'
 import { ViteReactSSG } from 'vite-react-ssg'
 import { routes } from './App.jsx'
 import { mount } from './mount.jsx'
@@ -15,5 +16,12 @@ const root = typeof document === 'undefined' ? null : document.getElementById('r
 // another path (see vercel.json's rewrites).
 const mountFresh = root && (!root.hasChildNodes() || window.location.search !== '')
 
+// vite-react-ssg gives every route a loader that fetches a file listing all pages
+// before the first click does anything. Pages here load what they need themselves.
+const withoutLoaders = list => list.map(route => (
+  { ...route, loader: undefined, children: route.children && withoutLoaders(route.children) }
+))
+const customCreateRouter = (list, options) => createBrowserRouter(withoutLoaders(list), options)
+
 // vite-react-ssg calls the export in Node; in the browser it hydrates.
-export const createRoot = mountFresh ? mount(root, routes) : ViteReactSSG({ routes })
+export const createRoot = mountFresh ? mount(root, routes) : ViteReactSSG({ routes, customCreateRouter })

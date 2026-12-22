@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import LandingHero from '../components/landing/LandingHero'
-import { allDocuments, recentDocuments } from '../data/documents'
+import library from 'library:landing'
 
 function DocumentDestination() {
   const { id } = useParams()
@@ -22,28 +22,6 @@ function renderHero() {
 }
 
 describe('landing research entry', () => {
-  it('keeps the covered publications when newer records enter the snapshot', () => {
-    const savedRecent = [...recentDocuments]
-    const savedDocuments = [...allDocuments]
-    const publication = {
-      id: 99999,
-      title: 'New publication without a cached cover',
-      source_url: 'https://nbe.gov.et/new-publication.pdf',
-      publication_date: '2099-01',
-    }
-    recentDocuments.unshift(publication)
-    allDocuments.unshift(publication)
-    try {
-      renderHero()
-      const papers = screen.getAllByRole('link', { name: /^Open / })
-      expect(papers).toHaveLength(3)
-      papers.forEach(paper => expect(paper.querySelector('img')).not.toBeNull())
-      expect(papers[0]).not.toHaveAttribute('href', '/documents/99999')
-    } finally {
-      recentDocuments.splice(0, recentDocuments.length, ...savedRecent)
-      allDocuments.splice(0, allDocuments.length, ...savedDocuments)
-    }
-  })
   it('provides direct chat and browsing links beneath the introduction', () => {
     renderHero()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Find the rule.')
@@ -64,10 +42,10 @@ describe('landing research entry', () => {
     const papers = screen.getAllByRole('link', { name: /^Open / })
     expect(papers).toHaveLength(3)
     papers.forEach((paper, index) => {
-      expect(paper).toHaveAttribute('href', `/documents/${recentDocuments[index].id}`)
+      expect(paper).toHaveAttribute('href', `/documents/${library.featured[index].id}`)
     })
     fireEvent.click(papers[1])
-    expect(screen.getByText(`Document ${recentDocuments[1].id}`)).toBeInTheDocument()
+    expect(screen.getByText(`Document ${library.featured[1].id}`)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
   })
 
@@ -92,36 +70,6 @@ describe('landing research entry', () => {
     const first = screen.getAllByRole('link', { name: /^Open / })[0]
     fireEvent.error(first.querySelector('img'))
     expect(first).toHaveTextContent('Document record')
-    expect(first).toHaveAttribute('href', `/documents/${recentDocuments[0].id}`)
-  })
-
-  it('keeps document browsing available when the saved index is empty', () => {
-    const savedDocuments = allDocuments.splice(0)
-    try {
-      renderHero()
-      const atlas = screen.getByRole('figure')
-      expect(within(atlas).getByRole('link', { name: 'Browse documents' })).toHaveAttribute('href', '/documents')
-      expect(screen.queryByRole('link', { name: /^Open / })).not.toBeInTheDocument()
-    } finally {
-      allDocuments.push(...savedDocuments)
-    }
-  })
-
-  it('uses a recent document record if covered publications leave the snapshot', () => {
-    const savedDocuments = allDocuments.splice(0)
-    allDocuments.push({
-      id: 99999,
-      title: 'New publication without a cached cover',
-      source_url: 'https://nbe.gov.et/new-publication.pdf',
-      publication_date: '2099-01',
-    })
-    try {
-      renderHero()
-      const paper = screen.getByRole('link', { name: 'Open New publication without a cached cover' })
-      expect(paper).toHaveAttribute('href', '/documents/99999')
-      expect(paper).toHaveTextContent('Document record')
-    } finally {
-      allDocuments.splice(0, allDocuments.length, ...savedDocuments)
-    }
+    expect(first).toHaveAttribute('href', `/documents/${library.featured[0].id}`)
   })
 })

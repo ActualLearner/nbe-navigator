@@ -1,16 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, FileText, Library } from 'lucide-react'
-import { allDocuments } from '../../data/documents'
+import library from 'library:landing'
 import './document-atlas.css'
-
-// Low-resolution first-page previews, rendered from these official source PDFs.
-// Match URLs rather than database IDs so a different snapshot cannot mislabel a cover.
-const COVERS = {
-  'https://nbe.gov.et/wp-content/uploads/2026/04/Draft-Insurance-Proclamation-.pdf': '/images/publications/draft-insurance.webp',
-  'https://nbe.gov.et/wp-content/uploads/2026/03/DIRECTIVE-NO.-SIB-62-2026-LICENSING-OF-INSURANCE-BROKER-.pdf': '/images/publications/insurance-broker.webp',
-  'https://nbe.gov.et/wp-content/uploads/2026/03/DIRECTIVE-NO.-SIB-63-2026-REQUIREMENTS-FOR-PERSONS-WITH-SIGNIFICANT-INFLUENCE-IN-AN-INSURANCE-COMPANY-.pdf': '/images/publications/significant-influence.webp',
-}
 
 const PLACEMENTS = [
   { x: '70%', y: '22%', angle: '-9deg', path: 'M 57 250 C 171 250 136 110 307 110' },
@@ -18,44 +10,26 @@ const PLACEMENTS = [
   { x: '79%', y: '78%', angle: '-6deg', path: 'M 57 250 C 185 250 149 390 350 390' },
 ]
 
-function readableTitle(document) {
-  const title = (document.title || 'Untitled document').trim()
-  return /\.pdf$/i.test(title)
-    ? title.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ').trim()
-    : title
-}
-
 function DocumentCover({ document }) {
   const [failed, setFailed] = useState(false)
-  const cover = COVERS[document.source_url]
-  if (cover && !failed) {
-    return <img className="atlas-paper-image" src={cover} alt="" width="637" height="900" draggable="false" onError={() => setFailed(true)} />
+  if (document.cover && !failed) {
+    return <img className="atlas-paper-image" src={document.cover} alt="" width="637" height="900" draggable="false" onError={() => setFailed(true)} />
   }
   return (
     <span className="atlas-record-cover">
       <FileText size={22} strokeWidth={1.25} aria-hidden="true" />
       <span>Document record</span>
-      <span>{readableTitle(document)}</span>
+      <span>{document.title}</span>
       <span>{document.category || 'Publication'}</span>
     </span>
   )
 }
 
+const documents = library.featured
+
 export default function DocumentAtlas() {
-  const documents = useMemo(() => {
-    // Keep the reviewed PDF previews when the build fetches newer publications.
-    // Resolve current metadata and IDs by source URL rather than snapshot order.
-    const covered = Object.keys(COVERS)
-      .map(url => allDocuments.find(document => document.source_url === url))
-      .filter(Boolean)
-    const remaining = allDocuments
-      .filter(document => !COVERS[document.source_url])
-      .sort((a, b) => String(b.publication_date || '').localeCompare(String(a.publication_date || '')))
-    return [...covered, ...remaining].slice(0, PLACEMENTS.length)
-  }, [])
   const [selected, setSelected] = useState(0)
   const sceneRef = useRef(null)
-  const document = documents[selected]
 
   function followPointer(event) {
     if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -73,7 +47,7 @@ export default function DocumentAtlas() {
 
   return (
     <figure className="document-atlas research-enter" style={/** @type {React.CSSProperties} */ ({ '--entry-delay': '90ms' })}>
-      {document ? (
+      {documents.length > 0 ? (
         <>
           <div className="atlas-scene" role="group" aria-label="Featured publications" ref={sceneRef} onPointerMove={followPointer} onPointerLeave={resetPointer}>
             <div className="atlas-map">
@@ -95,10 +69,10 @@ export default function DocumentAtlas() {
                 const placement = PLACEMENTS[index]
                 return (
                   <Link
-                    key={item.source_url}
+                    key={item.id}
                     to={`/documents/${item.id}`}
                     className="atlas-paper"
-                    aria-label={`Open ${readableTitle(item)}`}
+                    aria-label={`Open ${item.title}`}
                     data-active={selected === index}
                     onPointerEnter={() => setSelected(index)}
                     onFocus={() => setSelected(index)}

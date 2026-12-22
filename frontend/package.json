@@ -7,7 +7,7 @@
     "dev": "vite",
     "snapshot": "node scripts/generate-doc-snapshot.mjs",
     "prebuild": "node scripts/generate-doc-snapshot.mjs && node scripts/generate-sitemap.mjs",
-    "build": "vite-react-ssg build && node -e \"require('fs').copyFileSync('dist/index.html', 'dist/404.html')\"",
+    "build": "vite-react-ssg build && node scripts/finish-build.mjs",
     "preview": "vite preview --outDir dist",
     "test": "vitest run",
     "lint": "oxlint && tsc && knip --no-progress",

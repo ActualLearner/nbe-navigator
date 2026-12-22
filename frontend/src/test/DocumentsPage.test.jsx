@@ -28,7 +28,7 @@ vi.mock('../lib/api', () => ({
 }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => authState }))
 vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-vi.mock('../data/documents', () => ({ allDocuments: documents }))
+vi.mock('library:library', () => ({ default: { documents: { results: documents, count: 2, total_pages: 1 }, groups: [] } }))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))
 vi.mock('../components/documents/LibraryFreshness', () => ({ default: () => null }))

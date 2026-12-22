@@ -6,11 +6,11 @@ import Footer from '../components/Footer'
 import Seo from '../components/Seo'
 import LibraryFreshness from '../components/documents/LibraryFreshness'
 import { Button } from '@/components/ui/button'
-import { newestDocuments } from '../data/documents'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 import { formatDay, formatPublicationLabel } from '../lib/format'
 import '../components/documents/document-index.css'
+import newest from 'library:newest'
 
 /** Documents arrive newest first; one group per publication month. */
 function groupByMonth(documents) {
@@ -25,7 +25,7 @@ function groupByMonth(documents) {
 function NewPage() {
   const { user } = useAuth()
   // The prerendered list from the last site build, until the live one is here.
-  const [documents, setDocuments] = useState(newestDocuments)
+  const [documents, setDocuments] = useState(/** @type {any[]} */ (newest))
 
   useEffect(() => {
     let current = true
@@ -69,7 +69,7 @@ function NewPage() {
                 {published.map(document => (
                   <li key={document.id} className="publication-row">
                     <div className="publication-row-content">
-                      <h3><Link to={`/documents/${document.id}`}>{document.display_title || document.title}</Link></h3>
+                      <h3><Link to={`/documents/${document.id}`} state={{ document }}>{document.display_title || document.title}</Link></h3>
                       <p className="publication-row-meta">
                         {document.source_name && <span>{document.source_name}</span>}
                         {document.category && <span>{document.category}</span>}

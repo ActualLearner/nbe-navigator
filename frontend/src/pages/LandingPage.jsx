@@ -15,10 +15,11 @@ import Seo from '../components/Seo'
 import Footer from '../components/Footer'
 import { useAuth } from '../hooks/useAuth'
 import { useCountUp, useScramble } from '../hooks/useAnimatedNumber'
-import { corpusStats, formatPublicationDate, recentDocuments } from '../data/documents'
 import { topics } from '../data/topics'
+import { formatPublicationLabel } from '../lib/format'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import library from 'library:landing'
 
 /* Page-scoped keyframes/classes (index.css is owned elsewhere). */
 const LANDING_CSS = `
@@ -77,17 +78,17 @@ function Reveal({ className = '', delay = 0, children }) {
 /* ---------- Corpus facts wall ---------- */
 
 function FactsWall() {
-  const docsValue = corpusStats.documents.toLocaleString('en')
+  const docsValue = library.stats.documents.toLocaleString('en')
   const docsRef = useScramble(docsValue)
-  const directivesRef = useCountUp(corpusStats.directives, { delay: 120 })
-  const yearsRef = useCountUp(corpusStats.yearsCovered, { delay: 240 })
-  const categoriesRef = useCountUp(corpusStats.categories, { delay: 360 })
+  const directivesRef = useCountUp(library.stats.directives, { delay: 120 })
+  const yearsRef = useCountUp(library.stats.yearsCovered, { delay: 240 })
+  const categoriesRef = useCountUp(library.stats.categories, { delay: 360 })
 
   const facts = [
     { ref: docsRef, fallback: docsValue, label: 'Official documents indexed' },
-    { ref: directivesRef, fallback: String(corpusStats.directives), label: 'Directives' },
-    { ref: yearsRef, fallback: String(corpusStats.yearsCovered), label: 'Years covered' },
-    { ref: categoriesRef, fallback: String(corpusStats.categories), label: 'Categories harvested' },
+    { ref: directivesRef, fallback: String(library.stats.directives), label: 'Directives' },
+    { ref: yearsRef, fallback: String(library.stats.yearsCovered), label: 'Years covered' },
+    { ref: categoriesRef, fallback: String(library.stats.categories), label: 'Categories harvested' },
   ]
 
   return (
@@ -108,12 +109,11 @@ function FactsWall() {
 
 /* ---------- Marquee ticker (real snapshot titles) ---------- */
 
-const TICKER_ITEMS = recentDocuments
-  .concat([...recentDocuments].reverse())
+const TICKER_ITEMS = [...library.recent, ...[...library.recent].reverse()]
   .slice(0, 6)
   .map((doc) => [
-    formatPublicationDate(doc.publication_date) || 'NBE',
-    (doc.title || '').replace(/\.pdf$/i, '').slice(0, 60),
+    formatPublicationLabel(doc.publication_date, { style: 'long' }),
+    doc.title.slice(0, 60),
   ])
 
 function TickerList({ hidden = false }) {
@@ -229,10 +229,10 @@ const STEPS = [
   },
 ]
 
-const FRESH_ROWS = recentDocuments.map((doc) => ({
+const FRESH_ROWS = library.recent.map((doc) => ({
   id: doc.id,
   date: doc.publication_date || '—',
-  title: (doc.title || '').replace(/\.pdf$/i, ''),
+  title: doc.title,
   category: doc.category || 'Document',
   accent: doc.category === 'Directives',
 }))
