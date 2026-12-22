@@ -26,6 +26,7 @@ from .question_signals import (
     Intent,
     QueryPlan,
     active_category_vocab,
+    question_subject,
 )
 
 logger = logging.getLogger("chat.router")
@@ -51,6 +52,7 @@ _ALLOWED_KEYS = {
     "categories",
     "date_windows",
     "is_content_question",
+    "subject",
 }
 
 _SYSTEM_PROMPT = """\
@@ -76,6 +78,11 @@ through December.
 - "is_content_question": true when the question asks about what documents \
 say (requirements, rules, explanations), false when it is purely structural \
 (counts, availability, lists).
+- "subject": the words of the question that say what the wanted documents are \
+about or called, copied exactly ("how many directives about capital adequacy" \
+-> "capital adequacy"; "do you have SBB/90/2024" -> "SBB/90/2024"; "the latest \
+forex directive" -> "forex"). null when the question only names a document \
+type or a date.
 
 Disambiguation rules:
 - Use intent "list" whenever the question asks WHICH document(s) match — \
@@ -228,6 +235,20 @@ def _validated_windows(raw: list[dict]) -> tuple[DateWindow, ...]:
     return tuple(windows)
 
 
+def _validated_subject(
+    payload: dict, question: str, categories: tuple[str, ...]
+) -> str | None:
+    """The router's subject if the question contains it, else the planner's own."""
+    raw = payload.get("subject")
+    if "subject" in payload and raw is None:
+        return None
+    if isinstance(raw, str) and raw.strip():
+        subject = " ".join(raw.casefold().split())
+        if subject in " ".join(question.casefold().split()):
+            return subject
+    return question_subject(question, categories)
+
+
 def _primary_intent(intents: list[str]) -> Intent:
     # Precedence mirrors the regex planner so both adapters rank identically.
     ranked: tuple[Intent, ...] = (
@@ -288,6 +309,11 @@ def _plan_from_payload(
         categories=categories,
         date_windows=windows,
         topic_text=question if is_content else None,
+        subject=(
+            _validated_subject(payload, question, categories)
+            if wants_count or wants_availability or wants_list or temporal
+            else None
+        ),
         explicit_document_ids=tuple(explicit_document_ids),
         conversation_scope=(
             bool(explicit_document_ids)

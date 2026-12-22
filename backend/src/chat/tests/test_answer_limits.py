@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from chat.models import ChatMessage, ChatSession, RateLimitCounter
@@ -134,6 +135,10 @@ class ClientKeyTests(TestCase):
 @override_settings(ANSWER_LIMITS=LIMITS)
 class AskEndpointTests(TransactionTestCase):
     def setUp(self):
+        # Limits count per clock minute and day; a test must not cross into the next.
+        clock = patch("django.utils.timezone.now", return_value=timezone.now())
+        clock.start()
+        self.addCleanup(clock.stop)
         self.client = APIClient()
         self.sign_in(guest())
 

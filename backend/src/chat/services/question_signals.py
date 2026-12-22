@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
@@ -76,8 +76,14 @@ _CONVERSATIONAL_REFERENT_RE = re.compile(
     re.I,
 )
 
-_AVAILABILITY_FILLER_RE = re.compile(
+# Words around a subject that are not part of it.
+_SUBJECT_FILLER_RE = re.compile(
     r"\b(?:do|you|we|have|has|got|is|are|there|can|i|find|get|carry|"
+    r"how|many|much|number|count|total|what|which|list|show|give|tell|me|all|"
+    r"every|exist|exists|were|was|been|did|does|issued|out|by|nbe|to|and|or|them|"
+    r"related|relating|concerning|mention|mentions|mentioning|say|says|"
+    r"require|requires|cover|covers|contain|contains|apply|applies|"
+    r"explain|describe|summari[sz]e|compare|days|weeks|months|years|\d+|two|three|"
     r"available|any|some|the|a|an|please|in|your|collection|"
     r"document|documents|file|files|publication|publications|"
     r"directive|directives|regulation|regulations|proclamation|proclamations|"
@@ -87,12 +93,12 @@ _AVAILABILITY_FILLER_RE = re.compile(
     r"about|regarding|on|of|for|with)\b",
     re.I,
 )
-_AVAILABILITY_CONTENT_CLAUSE_RE = re.compile(
+_CONTENT_CLAUSE_RE = re.compile(
     r"(?:[,;?.]\s*(?:and\s+)?|\s+(?:and|then)\s+)"
     r"(?:please\s+)?(?:explain|describe|summari[sz]e|tell me|what|how|why)\b",
     re.I,
 )
-_AVAILABILITY_DATE_RE = re.compile(
+_SUBJECT_DATE_RE = re.compile(
     r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?)?"
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
     r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -135,14 +141,14 @@ def _detect_categories(text: str) -> tuple[str, ...]:
     return tuple(found)
 
 
-def _availability_topic(text: str, categories: tuple[str, ...]) -> str | None:
-    """Extract a subject while leaving category-only availability unscoped."""
-    candidate = _AVAILABILITY_CONTENT_CLAUSE_RE.split(text or "", maxsplit=1)[0]
+def question_subject(text: str, categories: tuple[str, ...]) -> str | None:
+    """What the wanted documents are about or called; None for "any directives"."""
+    candidate = _CONTENT_CLAUSE_RE.split(text or "", maxsplit=1)[0]
     identifiers: list[str] = []
 
     def preserve_identifier(match: re.Match[str]) -> str:
         identifiers.append(match.group())
-        return f"__availability_identifier_{len(identifiers) - 1}__"
+        return f"__identifier_{len(identifiers) - 1}__"
 
     # Dates and category words embedded in filenames/codes are literal names:
     # "MAR-2024.pdf" must never become "2024.pdf" or match an unrelated file.
@@ -157,20 +163,20 @@ def _availability_topic(text: str, categories: tuple[str, ...]) -> str | None:
     for term in sorted(category_terms, key=len, reverse=True):
         candidate = _term_pattern(term).sub(" ", candidate)
     candidate = _YEAR_RE.sub(" ", candidate)
-    candidate = _AVAILABILITY_DATE_RE.sub(" ", candidate)
+    candidate = _SUBJECT_DATE_RE.sub(" ", candidate)
     candidate = re.sub(r"[^\w\s/.-]", " ", candidate, flags=re.UNICODE)
     candidate = " ".join(candidate.split()).strip(" -/.")
-    # Availability boilerplate surrounds the subject. Removing these words
+    # Boilerplate surrounds the subject. Removing these words
     # inside it would corrupt names such as "capital requirements for banks".
     words = candidate.split()
     start, end = 0, len(words)
-    while start < end and _AVAILABILITY_FILLER_RE.fullmatch(words[start]):
+    while start < end and _SUBJECT_FILLER_RE.fullmatch(words[start]):
         start += 1
-    while end > start and _AVAILABILITY_FILLER_RE.fullmatch(words[end - 1]):
+    while end > start and _SUBJECT_FILLER_RE.fullmatch(words[end - 1]):
         end -= 1
     topic = " ".join(words[start:end])
     for index, identifier in enumerate(identifiers):
-        topic = topic.replace(f"__availability_identifier_{index}__", identifier)
+        topic = topic.replace(f"__identifier_{index}__", identifier)
     return topic.lower() or None
 
 
@@ -246,7 +252,8 @@ class QueryPlan:
     categories: tuple[str, ...]
     date_windows: tuple[DateWindow, ...] = ()
     topic_text: str | None = None
-    availability_topic: str | None = None
+    # What counted, listed or looked-for documents are about or called.
+    subject: str | None = None
     explicit_document_ids: tuple[int, ...] = ()
     conversation_scope: bool = False
     wants_count: bool = False
@@ -258,6 +265,16 @@ class QueryPlan:
     def date_window(self) -> DateWindow | None:
         """Backward-compatible accessor for the (single) primary window."""
         return self.date_windows[0] if self.date_windows else None
+
+    @property
+    def wants_documents(self) -> bool:
+        """The documents themselves are (part of) the answer, not just their content."""
+        return (
+            self.wants_count
+            or self.wants_availability
+            or self.wants_list
+            or self.temporal_selection is not None
+        )
 
     @property
     def has_structured_intent(self) -> bool:
@@ -289,13 +306,7 @@ def build_plan(
         from .llm_router import RouterError, llm_build_plan
 
         try:
-            plan = llm_build_plan(question, explicit_document_ids=explicit_document_ids)
-            if plan.wants_availability:
-                return replace(
-                    plan,
-                    availability_topic=_availability_topic(question, plan.categories),
-                )
-            return plan
+            return llm_build_plan(question, explicit_document_ids=explicit_document_ids)
         except RouterError as exc:
             logger.warning("router fallback: %s", exc)
         except Exception as exc:  # provider SDKs raise assorted types
@@ -369,8 +380,10 @@ def build_regex_plan(
         categories=categories,
         date_windows=(date_window,) if date_window else (),
         topic_text=text if is_content else None,
-        availability_topic=(
-            _availability_topic(text, categories) if wants_availability else None
+        subject=(
+            question_subject(text, categories)
+            if wants_count or wants_availability or wants_list or temporal_selection
+            else None
         ),
         explicit_document_ids=tuple(explicit_document_ids),
         conversation_scope=(
