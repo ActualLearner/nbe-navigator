@@ -135,7 +135,8 @@ Represents one human or AI turn.
 |-------|------|-------|
 | `session` | ForeignKey | Parent session. |
 | `role` | CharField | `human` or `ai`. |
-| `content` | TextField | Message text. |
+| `content` | TextField | Message text. AI answers keep their canonical `[n]` citation markers. |
+| `citations` | JSONField, default `[]` (also a DB default) | AI answer citations, one per marker: `{n, document_id, title, source_url, page, page_end}` (see `api.md`). `[]` for human turns and older answers. |
 | `created_at` | DateTimeField | Creation time. |
 
 Messages are ordered by `created_at`.
