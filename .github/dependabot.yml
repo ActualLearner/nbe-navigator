@@ -14,6 +14,9 @@ updates:
     groups:
       python-minor-patch: { update-types: [minor, patch] }
       python-security: { applies-to: security-updates, patterns: ["*"] }
+    ignore:
+      # 3.x removes start_transaction, which chat tracing uses.
+      - { dependency-name: sentry-sdk, update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: npm
     directory: /frontend
@@ -22,6 +25,9 @@ updates:
     groups:
       npm-minor-patch: { update-types: [minor, patch] }
       npm-security: { applies-to: security-updates, patterns: ["*"] }
+    ignore:
+      # 4.x replaces the config file and class names: a design migration.
+      - { dependency-name: tailwindcss, update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: docker
     directory: /backend
