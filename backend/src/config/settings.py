@@ -100,6 +100,11 @@ LLM_CHAIN = os.environ.get(
 # with GROQ_MODEL, whose requests are for answers. One model is enough: the regex
 # planner takes over from it, and Qwen's JSON was broken 2 times in 14 (Dec 2026).
 LLM_ROUTER_CHAIN = os.environ.get("LLM_ROUTER_CHAIN", "groq:openai/gpt-oss-20b")
+# Summaries, made in the hourly run. They can wait, so they never use up the free
+# requests of a model that answers: a third of Groq's went to them (Dec 2026).
+LLM_BACKGROUND_CHAIN = os.environ.get(
+    "LLM_BACKGROUND_CHAIN", f"gemini:{GEMINI_FAST_MODEL}"
+)
 LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
 LLM_COOLDOWN_SECONDS = int(os.environ.get("LLM_COOLDOWN_SECONDS", "60"))
 LLM_AUTH_COOLDOWN_SECONDS = int(os.environ.get("LLM_AUTH_COOLDOWN_SECONDS", "600"))
