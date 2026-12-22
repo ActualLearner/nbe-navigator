@@ -1,151 +1,160 @@
-# Deployment Runbook
+# Deployment and operations
 
-The backend runs on **Heroku** (container stack), the frontend on **Vercel**, and the database is **Heroku Postgres** (essential-0, pgvector) attached as `DATABASE_URL`. Supabase is no longer used: sign-in moved into the backend (ADR 0003) and the data moved to Heroku Postgres on 2026-12-21 (see "Database" below). Decisions: D38 (deployment shape), D43 (observability), D7 (schedulers).
+How production runs, how to release and undo a release, and what to do when something breaks.
+Settings are listed in [environment](environment.md), the hourly sync in [etl](etl.md).
 
-Cost target: ≤ $13/mo, covered by the GitHub Student Developer Pack Heroku credit ($13/mo × 24 months).
+## What runs where
 
-## Architecture
+| Part | Where | Cost |
+|---|---|---|
+| Site, <https://birrai.tech> | Vercel, project `nbe-navigator`, free plan | 0 |
+| API, <https://birr-ai-api-eu-98896651617d.herokuapp.com> | Heroku app `birr-ai-api-eu`, one Basic web dyno, region eu, built from `backend/Dockerfile` | $7 a month |
+| Database | Heroku Postgres 18 essential-0 with pgvector, 1 GB (about 270 MB used) | $5 a month |
+| Hourly sync | Heroku Scheduler, a one-off Basic dyno: `python src/manage.py sync_docs --all --trigger scheduler` | cents (under an hour a day) |
+| Email | Resend, from `noreply@birrai.tech` | 0 |
+| Answers | Groq, then Gemini | 0 |
+| Embeddings and scanned pages | Gemini | 0 |
+| Errors and the sync alarm | Sentry | 0 |
 
+The GitHub Student Pack covers $13 of Heroku a month. The domain's DNS is at its registrar.
+
+## Release
+
+Merge to `main`. `.github/workflows/deploy.yml` starts when CI passes:
+
+```text
+push the commit to Heroku
+  build the image
+  release phase (backend/scripts/release.sh): migrations, vector table
+  new version takes traffic
+wait for /api/health/
+build and deploy the site on Vercel, if needed
 ```
-Vercel (frontend) ──CORS──> Heroku Basic web dyno, region eu (Docker, heroku.yml)
-                                │ DATABASE_URL (attachment, rotates with the add-on)
-                                ▼
-                          Heroku Postgres essential-0 (pgvector 0.8), eu
-Heroku Scheduler (hourly, one-off dyno) ── sync_docs --all
+
+- **The API goes first**, so the site never calls an endpoint that isn't there yet.
+- **The old version serves while migrations run.** A migration must leave the tables usable
+  by the release before it. Drop a column in two releases: first the code that uses it,
+  then the column.
+- **The site is built only when `frontend/` changed**, or on the first merge of a day (UTC),
+  because the build copies the document list into the pages.
+  <https://birrai.tech/build.txt> names the frontend tree and day of the live site. After
+  changing a Vercel variable, build by hand: Actions, Deploy, Run workflow.
+- **Vercel's free plan allows 100 deployments in 24 hours.** Over that the site step fails
+  while the API is already out; the next merge tries again. Git pushes make no previews
+  (`git.deploymentEnabled` in `frontend/vercel.json`); run `vercel deploy` for one.
+- **Pause releases:** `gh variable set DEPLOY_ENABLED --body false`.
+- **Secrets of the workflow:** `HEROKU_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`,
+  `VERCEL_PROJECT_ID`. The Vercel build runs on Vercel, because `vercel pull` returns the
+  production variables only as `[SENSITIVE]`.
+
+## Undo a release
+
+```bash
+heroku releases -a birr-ai-api-eu                # find the last good version
+heroku releases:rollback v98 -a birr-ai-api-eu   # API
+cd frontend && vercel rollback                   # site
 ```
 
-- `heroku.yml` builds `backend/Dockerfile` (build context = `backend/`, which the Dockerfile expects).
-- **Release phase** (`backend/scripts/release.sh`) runs migrations + vector init exactly once per deploy.
-- The image entrypoint skips migration when `SKIP_MIGRATE=true` — set this config var or every dyno migrates on boot.
+A rollback restores code, not tables. Going back one release is safe if migrations follow the
+rule above. To go back further, read the migrations in between first. Then revert the commit
+on `main`, or the next merge releases it again.
+
+## When something breaks
+
+Start with these:
+
+```bash
+curl "https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/?deep=1"
+heroku ps -a birr-ai-api-eu
+heroku logs -n 300 -a birr-ai-api-eu
+```
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| `deep=1` answers 503 | The database is down or out of connections (essential-0 allows 20) | `heroku pg:info`, then `heroku pg:killall`, then [status.heroku.com](https://status.heroku.com) |
+| Site loads, chat says it is busy | Groq's free limit, one or two questions a minute, and Gemini's | It clears within minutes. For more, pay Groq or Gemini; no code change |
+| Every answer fails | A provider rejected its key: look for `401` or `403` in the logs | Replace the key with `heroku config:set`, which also restarts the app |
+| "Couldn't find" for a document in the library | The document has no vectors yet | [How far indexing is](#how-far-indexing-is) |
+| Sentry: missed or failed `hourly-sync` | The sync crashed or the scheduler stopped | `heroku logs --ps scheduler`, then the job in Dashboard, Scheduler |
+| No new documents from one source | Its site refuses Heroku or changed | Admin, Harvest runs: `errors` says which. esx.et often refuses for hours |
+| Sign-in codes or alerts don't arrive | Resend | Its dashboard lists every email. Alerts that failed are sent again on the next sync |
+| The site won't open for some people | Their network's path to Vercel | See [Domain](#domain) |
+
+Error reports leave out request bodies, variables, search text, link tokens, IP addresses and
+cookies (`backend/src/config/sentry.py`).
+
+## How far indexing is
+
+```bash
+heroku pg:psql -a birr-ai-api-eu -c "
+  select s.slug, count(*) filter (where embedded) searchable, count(*) filter (where not embedded) waiting
+  from documents_document d join documents_source s on s.id = d.source_id group by 1"
+```
+
+Gemini's free tier embeds 1,000 texts a day, of which the sync uses 800. It resets at
+08:00 UTC. [ADR 0006](../adr/0006-shared-vectors-while-documents-wait.md) explains the order.
 
 ## Database
 
-Heroku Postgres **essential-0** (1 GB, pgvector 0.8), attached as `DATABASE`.
-About 230 MB is in use, mostly `corpus_chunks` (about 22k chunks of
-`halfvec(1536)` under HNSW; see ADR 0004).
+- **`DATABASE_URL` belongs to the add-on**, which changes it when credentials rotate. Never
+  set it by hand.
+- **Read:** `heroku pg:psql -a birr-ai-api-eu`. **Change data** only through migrations and
+  tested management commands.
+- **Search reads every vector** (`corpus_chunks`, about 0.1 to 0.2 seconds). There is no
+  vector index on purpose: [ADR 0005](../adr/0005-exact-vector-search.md).
+- **At 1 GB the database stops taking writes.** `heroku pg:info` shows the size.
 
-- **Never set `DATABASE_URL` by hand.** The attachment owns it and follows
-  credential rotation. `heroku pg:info` shows the size and connections.
-- **Backups:** take one before any risky migration with
-  `heroku pg:backups:capture -a birr-ai-api-eu`, and list them with
-  `heroku pg:backups`.
-- **Moved from Supabase on 2026-12-21.** The Supabase project exceeded its
-  egress quota, because 3072-dim unindexed vectors meant every question
-  scanned the whole table, and it was suspended.
-  - The move: maintenance on, web scaled to 0, then a one-off dyno
-    binary-COPYed every table, converting embeddings with
-    `l2_normalize(subvector(embedding, 1, 1536))::halfvec(1536)`.
-  - Then `heroku pg:promote`, then a deploy with
-    `RATE_LIMIT_MIGRATION_DRAINED=true`.
-  - Row counts matched the source.
+### Backups
 
-## One-time human steps
-
-### 1. Claims (Student Pack)
-
-- [ ] Heroku credit: claim at education.github.com/pack → Heroku ($13/mo, 24 months).
-- [ ] Sentry education plan: same pack → Sentry. Note the DSN for step 3.
-
-### 2. Create the app
+One is made daily at 02:00 UTC. Make one before a risky migration or command:
 
 ```bash
-heroku login
-App `birr-ai-api-eu` created 2026-08-21 (stack container, region eu) per D45; web URL below.
+heroku pg:backups:capture -a birr-ai-api-eu
+heroku pg:backups -a birr-ai-api-eu              # list
 ```
 
-### 3. Config vars
-
-Set all of these (`heroku config:set KEY=value`, never commit real secrets):
-
-| Key | Value | Notes |
-|---|---|---|
-| `SECRET_KEY` | existing Django secret | copy from Render |
-| `DEBUG` | `False` | |
-| `ALLOWED_HOSTS` | `birr-ai-api-eu-98896651617d.herokuapp.com` | |
-| `DATABASE_URL` | set by the Heroku Postgres attachment | never set by hand: the add-on rotates credentials and updates the attachment |
-| `GROQ_API_KEY` | existing | |
-| `GOOGLE_API_KEY` | existing | embeddings + extraction |
-| `EMBEDDINGS_MODEL` | `gemini-embedding-001` | note plural |
-| `CORS_ALLOWED_ORIGINS` | `https://birrai.tech,https://www.birrai.tech` | every Vercel origin actually used |
-| `CSRF_TRUSTED_ORIGINS` | same list as CORS | |
-| `SKIP_MIGRATE` | `true` | required — release phase owns migrations (D38) |
-| `VITE_POSTHOG_KEY` | PostHog public key | funnel analytics (`question_sent`, `document_opened`, pageviews); set as a **Vercel** env var — frontend build only, fully inert when unset |
-| `EMAIL_HOST_PASSWORD` | Resend API key (aliases: `EMAIL_PASSWORD`, `RESEND_API_KEY`) | alert email SMTP (#78); required when the SMTP backend is active, startup fails without it; host/user/port default to `smtp.resend.com:465` as `resend`. `SITE_URL` (default `https://birrai.tech`) builds frontend links; `BACKEND_URL` (default current Heroku API origin) builds unsubscribe links and must follow any backend host change |
-| `SENTRY_DSN` | Sentry project DSN (EU ingest) | error reports and 10% of traces (D43), `backend/src/config/sentry.py`; nothing is sent when unset. `SENTRY_ENVIRONMENT` defaults to `production`. Releases are tagged with `HEROKU_RELEASE_VERSION`, which needs `heroku labs:enable runtime-dyno-metadata` (enabled) |
-
-Error reports leave out request bodies, stack-frame variables, query strings, unsubscribe tokens, IP addresses and cookies. Sentry's Google GenAI integration is off: it reported every failed Gemini call, including the 429s and 503s the provider chain recovers from. The code that gives up logs the failure itself.
-
-### 4. Deploy & verify
+To look at a backup, or to take a few rows from it, restore it into an app of its own.
+Tested on 2026-12-22: under a minute, and it costs cents. Delete the app afterwards; it holds
+user data.
 
 ```bash
-git push heroku main          # or enable the GitHub integration
-heroku ps:scale web=1:basic
-heroku logs --tail            # watch release phase, then boot
-curl https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/?deep=1
+heroku create birr-restore --region eu --no-remote
+heroku addons:create heroku-postgresql:essential-0 -a birr-restore --wait
+heroku pg:backups:restore birr-ai-api-eu::b004 DATABASE_URL -a birr-restore --confirm birr-restore
+heroku pg:psql -a birr-restore
+heroku apps:destroy -a birr-restore --confirm birr-restore
 ```
 
-Expect `{"status": "ok", "database": "ok"}`. Check `heroku releases` shows the release phase task succeeded.
+To put production back to a backup. **Everything written since is lost**:
 
-### 5. Harvest scheduling (D7, final)
+```bash
+heroku maintenance:on -a birr-ai-api-eu
+heroku pg:backups:capture -a birr-ai-api-eu      # keep the broken state too
+heroku pg:backups:restore b004 DATABASE_URL -a birr-ai-api-eu --confirm birr-ai-api-eu
+heroku restart -a birr-ai-api-eu
+heroku maintenance:off -a birr-ai-api-eu
+```
 
-**Heroku Scheduler runs the pipeline hourly** as a one-off Basic dyno: `python src/manage.py sync_docs --all --trigger scheduler` (~$2–3/mo within the student credit). Configured in Dashboard → birr-ai-api-eu → Scheduler — the one piece of Heroku with no CLI/API.
+## Domain
 
+`birrai.tech` is registered at a reseller of orderbox (`tech-domains.*.orderbox-dns.com`);
+its DNS records are edited there. The API has no domain of its own.
 
-`sync_docs` takes a Postgres advisory lock and exits fast when nothing is new, so overlapping runs are harmless. Its last stage, housekeeping (`users.housekeeping.prune_expired`), deletes rate-limit counters older than two days, day-old sign-in codes, dead refresh tokens, and guests idle past the refresh-token lifetime, along with their chats. Run it alone with `sync_docs --all --stage housekeeping`. Verify recent runs: Django admin → Harvest Runs (`trigger=scheduler`), or `heroku logs --ps scheduler -a birr-ai-api-eu`.
+If the host of the API changes, change these: `VITE_API_URL` on Vercel, `BACKEND_URL` and
+`ALLOWED_HOSTS` on Heroku. If the site's domain changes: `VITE_SITE_URL`
+on Vercel, `SITE_URL`, `CORS_ALLOWED_ORIGINS`
+and `CSRF_TRUSTED_ORIGINS` on Heroku, and the sender domain at Resend.
 
-### 6. Healthchecks.io (job monitoring, D43)
+## Set up from nothing
 
-1. Create a check named `scheduled-etl` (period: **1 hour**, grace ~30 min — the workflow runs hourly).
-2. Copy the ping URL → repo Settings → Secrets → `HEALTHCHECK_PING_URL`.
-3. The workflow pings `/start`, then success or `/fail` on every run; a missing ping alerts when runs stop happening.
-
-### 7. Uptime monitors (Better Stack, D43)
-
-- Monitor 1: `https://birr-ai-api-eu-98896651617d.herokuapp.com/api/health/` (30s interval)
-- Monitor 2: `https://birrai.tech` frontend
-- Alerting: email.
-
-## Cutover
-
-1. Confirm Heroku serves chat SSE end-to-end (send a real chat message against the Heroku URL).
-2. Vercel project → Settings → Environment Variables:
-   - `VITE_API_URL` = `https://birr-ai-api-eu-98896651617d.herokuapp.com` (no trailing slash)
-   - Redeploy so the build-time snapshot picks up the new origin.
-3. Smoke-test the production site: landing stats, documents rail, chat, refresh-on-chat-route.
-
-## Releasing
-
-`.github/workflows/deploy.yml` releases `main` after CI passes on a push: it
-force-pushes the commit to Heroku's git remote (which builds the image and runs
-the release phase: guard, migrations, vector-table upgrade), waits for
-`/api/health/`, then has Vercel build and deploy the frontend to production (`vercel deploy --prod`). The build runs on Vercel, not on the runner, because the production variables are Vercel secrets that `vercel pull` only returns as `[SENSITIVE]`. The
-backend always goes first, so a frontend never ships ahead of the API it calls.
-
-- **Off switch:** the workflow does nothing unless the repository variable
-  `DEPLOY_ENABLED` is `true` (`gh variable set DEPLOY_ENABLED --body false` to pause).
-- **Secrets:** `HEROKU_API_KEY` (a dedicated authorization, "GitHub Actions
-  deploy: nbe-navigator" in `heroku authorizations`), `VERCEL_TOKEN` (scoped to
-  this project), `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
-- **Manual run:** Actions → Deploy → Run workflow (deploys the tip of `main`).
-- **Vercel allows 100 deployments a day** on the free plan, previews included. Over
-  that, the site step fails until older ones are a day old; the backend has already
-  gone out, and the next merge tries the site again. So:
-  - Git pushes create no deployments (`git.deploymentEnabled` in
-    `frontend/vercel.json`). For a preview of a branch, run `vercel deploy` in it.
-  - The site is built only when `frontend/` changed, or on the first merge of a day
-    (UTC), because the build copies the document list into the pages.
-    `https://birrai.tech/build.txt` names the frontend tree and day of the live site.
-    A manual run always builds: use it after changing a Vercel variable.
-
-Rollback: `heroku releases:rollback -a birr-ai-api-eu` for the API (only when
-no migration in between is irreversible), and `cd frontend && vercel rollback`
-for the site.
-
-## Retire Render
-
-- [ ] Delete the `nbe-navigator` web service on Render (after cutover is verified).
-- [ ] Delete the Telegram chatbot service on Render (confirmed unwanted, 2026-08-21).
-
-## Rollback
-
-Repoint `VITE_API_URL` at the Render URL and redeploy Vercel — until Render services are deleted, rollback is one env var + redeploy. After Render deletion, rollback is `heroku releases:rollback <v>` for backend regressions. For the quota-counter identity change (#204), first follow the guarded maintenance rollback above; restoring old application code against migration 0009 is unsafe.
+1. `heroku create <app> --region eu --stack container`, then
+   `heroku addons:create heroku-postgresql:essential-0` and `heroku addons:create scheduler:standard`.
+2. Set the required variables from [environment](environment.md), plus `SKIP_MIGRATE=true` (the
+   release phase migrates; without it every dyno does so at boot), `EMAIL_HOST_PASSWORD` (a
+   Resend key; the app won't start without it) and `SENTRY_DSN`.
+   `heroku labs:enable runtime-dyno-metadata` gives error reports their release number.
+3. Restore a backup, or start empty: the first full sync finds the documents, and indexing
+   them on the free tier takes days.
+4. Vercel: import `frontend/`, set `VITE_API_URL` and `VITE_SITE_URL`, add the domain.
+5. Add the four workflow secrets, set `DEPLOY_ENABLED` to `true`, and merge something.
+6. Scheduler: add the hourly job from the table above. It has no command line.
