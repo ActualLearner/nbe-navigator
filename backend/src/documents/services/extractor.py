@@ -21,17 +21,6 @@ from pymupdf4llm.helpers import pymupdf_rag
 
 MULTISPACE_RE = re.compile(r"[ \t]{2,}")
 MULTIBLANK_RE = re.compile(r"\n{3,}")
-PAGE_SEPARATOR_RE = re.compile(r"^--- end of page=\d+ ---$", re.IGNORECASE)
-PICTURE_PLACEHOLDER_RE = re.compile(
-    r"^==> picture .* intentionally omitted <==$", re.IGNORECASE
-)
-PICTURE_TEXT_MARKER_RE = re.compile(
-    r"^----- (?:Start|End) of picture text -----$", re.IGNORECASE
-)
-NOISE_ONLY_RE = re.compile(r"^[•\-–—*]+$")
-MARKDOWN_BOLD_RE = re.compile(r"\*\*")
-HTML_BREAK_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
-WHITESPACE_RE = re.compile(r"[ \t]+")
 
 
 def normalize_text(text: str) -> str:
@@ -40,33 +29,6 @@ def normalize_text(text: str) -> str:
     text = MULTISPACE_RE.sub(" ", text)
     text = MULTIBLANK_RE.sub("\n\n", text)
     return text.strip()
-
-
-def _basic_clean_line(line: str) -> str:
-    line = HTML_BREAK_RE.sub("\n", line)
-    line = MARKDOWN_BOLD_RE.sub("", line)
-    line = line.replace("\u00a0", " ")
-    line = line.replace("\ufffd", "")
-    line = WHITESPACE_RE.sub(" ", line)
-    return line.strip()
-
-
-def _clean_block(text: str) -> list[str]:
-    lines: list[str] = []
-    for raw_line in text.splitlines():
-        line = _basic_clean_line(raw_line)
-        if not line:
-            continue
-        if PAGE_SEPARATOR_RE.match(line):
-            continue
-        if PICTURE_PLACEHOLDER_RE.match(line):
-            continue
-        if PICTURE_TEXT_MARKER_RE.match(line):
-            continue
-        if NOISE_ONLY_RE.match(line):
-            continue
-        lines.append(line)
-    return lines
 
 
 def cleanup_markdown(markdown_text: str) -> str:
@@ -103,12 +65,12 @@ def _extract_pdf(pdf: fitz.Document, title: str) -> str:
         ignore_graphics=True,
         force_text=True,
         table_strategy="lines_strict",
-        page_separators=True,
     )
 
     page_blocks: list[str] = []
-    for chunk in page_chunks:
-        page_number = int(chunk["metadata"]["page"]) + 1
+    # One entry per page, in order. The library's own number changed its base
+    # between releases, which once put every page label one too high.
+    for page_number, chunk in enumerate(page_chunks, start=1):
         page_text = cleanup_markdown(chunk.get("text", ""))
         if page_text:
             page_blocks.append(f"## Page {page_number}\n\n{page_text.strip()}")
