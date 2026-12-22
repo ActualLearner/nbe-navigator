@@ -22,6 +22,7 @@ NBE seed pages.
 | `embedded` | BooleanField | True after vectors have been written to pgvector. |
 | `english_extracted` | BooleanField | False when the extracted text is >90% Ethiopic (#69, D4/D5); those documents are excluded from embedding but remain listed in the index. |
 | `extracted_markdown` | TextField, nullable | Durable, **English-only** Markdown extracted from the document. |
+| `ocr_at` | DateTimeField, nullable | When a scan was read by OCR. NULL for documents with a text layer and scans not read yet. |
 | `summary` | TextField, nullable | Short generated summary or fallback message. |
 | `created_at` | DateTimeField | First discovery time. |
 | `updated_at` | DateTimeField | Last metadata/content update time. |

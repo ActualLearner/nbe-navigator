@@ -316,6 +316,11 @@ function DocumentDetail({ documentId }) {
                     )}
                     {!markdownLoading && doc.extracted_markdown && (
                       <div className="publication-extracted prose prose-sm max-w-none dark:prose-invert prose-headings:font-display prose-a:text-primary">
+                        {doc.text_from_scan && (
+                          <p className="publication-scan-note">
+                            This publication is a scan. Its text was read automatically and may contain mistakes, so check numbers and dates in the official PDF.
+                          </p>
+                        )}
                         <ReactMarkdown>{doc.extracted_markdown}</ReactMarkdown>
                       </div>
                     )}

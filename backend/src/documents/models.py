@@ -151,8 +151,10 @@ class Document(models.Model):
     # >90% Ethiopic. Those documents are excluded from embedding but remain
     # listed in the index. Default True keeps the pre-D4 corpus embeddable.
     english_extracted = models.BooleanField(default=True)
-    # NULL = never extracted; "" = extraction ran and found no text layer.
+    # NULL = never extracted; "" = extraction ran and found no text layer (a scan).
     extracted_markdown = models.TextField(blank=True, null=True)  # noqa: DJ001
+    # When a scan was read by OCR (#301). NULL = has a text layer, or not read yet.
+    ocr_at = models.DateTimeField(null=True, blank=True)
     summary = models.TextField(blank=True, null=True)  # noqa: DJ001  # NULL = not summarized
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

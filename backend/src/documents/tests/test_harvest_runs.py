@@ -177,11 +177,13 @@ class SyncDocsHarvestRunTests(TestCase):
                 CONNECTOR_REGISTRY, {"esx": (_EsxConnector,), "mor": (_MorConnector,)}
             ),
             patch(HARVEST, return_value=HarvestSummary()),
+            patch("documents.services.etl.read_scanned_documents", return_value=(0, 0)),
             patch(EMBED, return_value=(0, 0)) as mock_embed,
             patch(SUMMARIZE, return_value=(0, 0)),
             patch(
                 "documents.management.commands.sync_docs.time.monotonic",
-                side_effect=[started, harvest_finished],
+                # The start, then the scan and embed stages.
+                side_effect=[started, harvest_finished, harvest_finished],
             ),
         ):
             call_command("sync_docs", "--all")

@@ -138,7 +138,24 @@ Documents that already have `extracted_markdown` are skipped by harvest even if
 they are not embedded yet. This prevents quota-deferred documents from being
 downloaded and extracted again on the next nightly run.
 
-## Stage 2: Embed
+## Stage 2: Read scans
+
+`documents.services.etl.read_scanned_documents` reads PDFs that have no text layer
+(`extracted_markdown = ""`) with Tesseract. A page whose English reading is uncertain
+is read again with Amharic, so that Amharic pages are recognized and dropped instead of
+becoming gibberish. Lines that Tesseract is unsure of (stamps, letterheads, dotted
+lines) are left out.
+
+- Each scan is downloaded again and read once; `ocr_at` records when, also if no page
+  had text. Failed downloads wait like failed harvest downloads.
+- Rules (directives, regulations, proclamations, guidelines) come first, newest first.
+- A run starts no new document after `OCR_PASS_SECONDS` (default 600). A page takes
+  1 to 4 seconds. To clear a backlog, run the stage alone with a larger budget:
+  `heroku run:detached -e OCR_PASS_SECONDS=20000 -- python src/manage.py sync_docs --source nbe --stage ocr`
+- The API marks such text with `text_from_scan`, and the document page says it may
+  contain mistakes.
+
+## Stage 3: Embed
 
 `documents.services.etl.embed_pending_documents` queries:
 
@@ -148,8 +165,8 @@ Document.objects.filter(embedded=False)
     .exclude(extracted_markdown="")
 ```
 
-Pending documents are processed newest-first so a directive harvested today is
-not queued behind the backlog. For each document:
+Rules come first, then the newest documents, so a directive harvested today is not
+queued behind the backlog. For each document:
 
 1. Split the persisted Markdown into chunks.
 2. Call the Gemini embedding provider through google-genai.
@@ -179,7 +196,7 @@ returns zero processed documents. The lock is released after success, quota
 exhaustion, or failure, so the next scheduled run can retry safely without two
 passes interleaving a document's delete-and-replace vector writes.
 
-## Stage 3: Summarize
+## Stage 4: Summarize
 
 `documents.services.etl.summarize_pending_documents` queries extracted
 documents with no summary, independently of embedding status:
@@ -203,7 +220,7 @@ do not block other documents from being summarized.
 
 Heroku Scheduler runs `python src/manage.py sync_docs --all --trigger scheduler`
 hourly on a one-off dyno (see [deployment](deployment.md)). Each run picks quick
-or full mode per source, then runs harvest, embed, summarize, alerts and
+or full mode per source, then runs harvest, scans, embed, summarize, alerts and
 housekeeping. Overlapping runs exit fast on the advisory lock.
 
 ## Manual Triggers
