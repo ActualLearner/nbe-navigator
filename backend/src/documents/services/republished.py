@@ -28,6 +28,7 @@ _FROM_THE_NEW_FILE = (
     "source_page",
     "filename",
     "title",
+    "original_title",
     "category",
     "extracted_markdown",
     "english_extracted",

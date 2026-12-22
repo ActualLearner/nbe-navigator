@@ -12,9 +12,11 @@ invocation writes one `HarvestRun` row per source (started/finished, mode,
 per-stage counts, truncated errors, trigger), visible in the Django admin.
 
 1. **Harvest**: discover, register, download and extract new documents.
-2. **Embed**: chunk extracted Markdown and write vectors.
-3. **Summarize**: plain-language summaries.
-4. **Alerts**: send due alert deliveries (never fails the sync).
+2. **Read scans**: OCR for documents without a text layer.
+3. **Titles**: English titles for documents named in Amharic.
+4. **Embed**: chunk extracted Markdown and write vectors.
+5. **Summarize**: plain-language summaries.
+6. **Alerts**: send due alert deliveries (never fails the sync).
 
 ### Quick and full sync
 
@@ -166,6 +168,22 @@ lines) are left out.
 - The API marks such text with `text_from_scan`, and the document page says it may
   contain mistakes.
 
+## Titles in English
+
+`documents.services.english_titles.translate_titles` (`--stage titles`) gives every
+document with an Amharic title an English one. `title` is the English one, for the
+library, search, chat sources and emails; the institution's own moves to
+`original_title`, which the document page shows and the library search also finds.
+
+- Only Gemini models from `LLM_CHAIN` translate. Groq's returned the same wrong title for
+  unrelated laws. A title that no model translated keeps its Amharic one until the next run.
+- A translation is refused if its numbers differ from the original's, or if a fiscal year
+  is not marked "E.C.". "(No. 1341)" at the
+  end is never sent, so issues of a newspaper share one translation.
+- Harvest compares with `original_title`. When the institution renames a document, the new
+  title is translated again.
+- To correct a translation, change `title` in the admin. No later run overwrites it.
+
 ## Stage 3: Embed
 
 `documents.services.etl.embed_pending_documents` queries:
@@ -252,7 +270,7 @@ the primary production scheduler.
 | Endpoint | Behavior |
 |----------|----------|
 | `POST /api/etl/harvest/` | Runs Stage 1 synchronously for all active sources. |
-| `POST /api/etl/embed/` | Runs Stage 2, then Stage 3, synchronously. |
+| `POST /api/etl/embed/` | Runs Stage 3, then Stage 4, synchronously. |
 
 Both require `X-Sync-Secret` matching `SYNC_SECRET`. Without `SYNC_SECRET`,
 they return `503`.

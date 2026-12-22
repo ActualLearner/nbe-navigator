@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from alerts.models import AlertDelivery, AlertEvent, AlertSubscription, WatchlistEntry
 from alerts.services.delivery import process_alert_deliveries
-from alerts.services.mailer import MAX_DOCUMENTS, unsubscribe_url
+from alerts.services.mailer import MAX_DOCUMENTS, user_from_token
 from documents.models import Document
 from documents.tests.factories import create_document, source
 from users.models import User
@@ -90,7 +90,9 @@ class DigestTests(AlertTestCase):
         self.assertEqual(
             message.subject, f"New from the {self.nbe.name}: Reserve requirement"
         )
-        stop = unsubscribe_url(self.user)
+        # Not signed again here: the signature changes with the second.
+        stop = message.extra_headers["List-Unsubscribe"].strip("<>")
+        self.assertEqual(user_from_token(stop.rstrip("/").split("/")[-1]), self.user)
         for text in (message.body, message.alternatives[0][0]):
             for part in (
                 f"https://birrai.tech/documents/{document.pk}",
@@ -101,7 +103,6 @@ class DigestTests(AlertTestCase):
                 "https://birrai.tech/account",
             ):
                 self.assertIn(part, text)
-        self.assertEqual(message.extra_headers["List-Unsubscribe"], f"<{stop}>")
         self.assertEqual(
             message.extra_headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click"
         )

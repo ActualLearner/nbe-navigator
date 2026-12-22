@@ -117,7 +117,8 @@ upload-year range, embedded counts, document stats, richer computed metadata,
 and whether each row is saved by the current user. Each result row carries its
 institution as `source_slug` / `source_name` (#76). `status` is `replaced` or `amended`
 when a later law in the library says so, else empty: that is not proof that a law applies. `found_in_text` is true for a
-search result that matched in its text and not in its title.
+search result that matched in its text and not in its title. `original_title` is the
+institution's Amharic title when `title` is an automatic translation of it, else empty.
 
 Legacy compatibility: `GET /api/` currently serves the same document index.
 

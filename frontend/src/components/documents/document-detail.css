@@ -32,6 +32,15 @@
   line-height: 1.2;
   letter-spacing: -0.035em;
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.publication-original-title {
+  max-width: 760px;
+  margin-top: 14px;
+  color: hsl(var(--muted-foreground));
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .law-status {

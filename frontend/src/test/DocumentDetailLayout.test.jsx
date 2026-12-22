@@ -70,6 +70,25 @@ afterEach(() => {
 })
 
 describe('Publication layout actions', () => {
+  it('shows the official title when the English one is a translation', async () => {
+    const official = 'የተጨማሪ እሴት ታክስ አዋጅ (No. 1341)'
+    api.documents.get.mockResolvedValue({
+      ...document, title: 'Value Added Tax Proclamation (No. 1341)', original_title: official,
+    })
+    renderDetail()
+
+    expect(await screen.findByRole('heading', { level: 1 }))
+      .toHaveTextContent('Value Added Tax Proclamation (No. 1341)')
+    expect(screen.getByText(official)).toHaveAttribute('lang', 'am')
+    expect(screen.getByText(/automatic translation/)).toBeInTheDocument()
+  })
+
+  it('says nothing about a translation when the title is the official one', async () => {
+    renderDetail()
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByText(/automatic translation/)).not.toBeInTheDocument()
+  })
+
   it('uses the publication institution and host for source actions and metadata', async () => {
     renderDetail()
 
