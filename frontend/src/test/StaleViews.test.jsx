@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from 'react-router-dom'
 import DocumentDetailPage from '../pages/DocumentDetailPage'
 import ChatPage from '../pages/ChatPage'
 import { api } from '../lib/api'
 
 vi.mock('../lib/api', () => ({
   api: {
-    documents: { get: vi.fn() },
+    documents: { get: vi.fn(), list: vi.fn(async () => ({ results: [] })) },
     sessions: { list: vi.fn(), get: vi.fn() },
     account: { get: vi.fn() },
   },
@@ -18,14 +18,6 @@ vi.mock('../hooks/useAuth', () => ({
 }))
 vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../lib/posthog', () => ({ trackDocumentOpened: vi.fn(), trackQuestionSent: vi.fn() }))
-vi.mock('../data/documents', () => {
-  const documents = [1, 2].map(id => ({ id, title: `Document ${id}`, source_url: `https://nbe.gov.et/${id}.pdf` }))
-  return {
-    allDocuments: [],
-    getDocumentById: id => documents.find(doc => String(doc.id) === id),
-    documentDescription: () => '',
-  }
-})
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))
 vi.mock('../components/Sidebar', () => ({ default: () => null }))
@@ -35,6 +27,8 @@ vi.mock('../components/GuestQuotaModal', () => ({ default: () => null }))
 vi.mock('../components/MessageList', () => ({
   default: ({ messages, loading }) => <div>{loading && <p>Loading conversation</p>}{messages.map(message => <p key={message.id}>{message.content}</p>)}</div>,
 }))
+
+const documents = [1, 2].map(id => ({ id, title: `Document ${id}`, source_url: `https://nbe.gov.et/${id}.pdf` }))
 
 function deferred() {
   let resolve, reject
@@ -48,8 +42,8 @@ function deferred() {
 function Navigation() {
   const location = useLocation()
   return <nav>
-    <Link to="/documents/1">First document</Link>
-    <Link to="/documents/2">Second document</Link>
+    <Link to="/documents/1" state={{ document: documents[0] }}>First document</Link>
+    <Link to="/documents/2" state={{ document: documents[1] }}>Second document</Link>
     <Link to="/chat/first">First chat</Link>
     <Link to="/chat/second">Second chat</Link>
     <Link to="/chat">New chat</Link>
@@ -58,13 +52,14 @@ function Navigation() {
 }
 
 function renderRoute(path) {
-  render(<MemoryRouter initialEntries={[path]}>
-    <Navigation />
-    <Routes>
-      <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
-      <Route path="/chat/:sessionId?" element={<ChatPage />} />
-    </Routes>
-  </MemoryRouter>)
+  const router = createMemoryRouter([{
+    element: <><Navigation /><Outlet /></>,
+    children: [
+      { path: '/documents/:documentId', element: <DocumentDetailPage /> },
+      { path: '/chat/:sessionId?', element: <ChatPage /> },
+    ],
+  }], { initialEntries: [{ pathname: path, state: { document: documents.find(({ id }) => path === `/documents/${id}`) } }] })
+  render(<RouterProvider router={router} />)
 }
 
 function openExtractedText() {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLoaderData, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import {
   ArrowRight, ArrowUpRight, Bookmark, Check, Copy, Loader2,
@@ -10,8 +10,8 @@ import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
 import { trackDocumentOpened } from '../lib/posthog'
-import { allDocuments, getDocumentById, documentDescription } from '../data/documents'
 import { formatDay, formatPublicationLabel, urlHost, urlWithoutProtocol } from '../lib/format'
+import { documentDescription } from '../lib/seo'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -35,6 +35,7 @@ function publicationDateLabel(document) {
   return document.upload_year ? `Uploaded ${document.upload_year}` : 'Publication date unavailable'
 }
 
+const RELATED = 3
 const SUGGESTED_QUESTIONS = [
   'What does this document require?',
   'Who does this apply to?',
@@ -61,12 +62,12 @@ function DocumentDetail({ documentId }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  // Seed from the build-time snapshot so the prerendered HTML (and the first
-  // client render) shows real content; the client effect then loads full
-  // detail (per-user saved state, created_at) and merges it in. Extracted
-  // markdown is lazy-fetched the first time its tab is opened.
-  const seed = getDocumentById(documentId)
-  const [doc, setDoc] = useState(/** @type {any} */ (seed)) // the snapshot is a subset of the API document
+  // What we know before the API answers: a prerendered page brings its document
+  // along (App.jsx), and so does a click in a list. The text loads with its tab.
+  const [built] = useState(/** @type {any} */ (useLoaderData()))
+  const seed = built?.document || location.state?.document
+  const [doc, setDoc] = useState(seed)
+  const [related, setRelated] = useState(built?.related || [])
   const [loading, setLoading] = useState(!seed)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -100,6 +101,16 @@ function DocumentDetail({ documentId }) {
       clearTimeout(copyResetTimer.current)
     }
   }, [documentId, seed])
+
+  const { id, category, source_slug: source } = doc || {}
+  useEffect(() => {
+    if (built || !category) return undefined
+    let alive = true
+    api.documents.list({ category, source, sort: '-upload_year', page_size: RELATED + 1 })
+      .then(({ results }) => { if (alive) setRelated(results.filter(other => other.id !== id).slice(0, RELATED)) })
+      .catch(console.error)
+    return () => { alive = false }
+  }, [built, id, category, source])
 
   // Funnel analytics: one document_opened event per loaded document. Waits
   // for the full detail (seeded docs already have it; others get it from the
@@ -175,12 +186,6 @@ function DocumentDetail({ documentId }) {
       { state: { prompt: content, documentIds: [doc.id] } }
     )
   }
-
-  const related = doc
-    ? allDocuments
-        .filter(item => String(item.id) !== String(doc.id) && (!doc.category || item.category === doc.category))
-        .slice(0, 3)
-    : []
 
   const sourceHost = urlHost(doc?.source_url, 'official source')
 
@@ -400,7 +405,7 @@ function DocumentDetail({ documentId }) {
                     <ul>
                       {related.map(item => (
                         <li key={item.id}>
-                          <Link to={`/documents/${item.id}`}>
+                          <Link to={`/documents/${item.id}`} state={{ document: item }}>
                             {publicationTitle(item)}
                           </Link>
                           <p>{publicationDateLabel(item)}</p>

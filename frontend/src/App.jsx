@@ -57,10 +57,15 @@ function RootLayout() {
 }
 
 
-// Route table consumed by vite-react-ssg (see main.jsx). Public routes ('/',
-// '/documents', '/documents/:documentId') are prerendered to static HTML for
-// SEO; the document detail route enumerates concrete paths from the build-time
-// snapshot via getStaticPaths. Auth-gated routes stay client-rendered.
+// Only the build has the whole library. It renders a page for each document and
+// puts that document's data in the page's HTML, where useLoaderData() finds it.
+const documentsAtBuild = import.meta.env.SSR && {
+  getStaticPaths: async () => Object.keys((await import('library:documents')).default).map(id => `/documents/${id}`),
+  loader: async ({ params }) => (await import('library:documents')).default[params.documentId] ?? null,
+}
+
+// Route table consumed by vite-react-ssg (see main.jsx). Public pages are
+// prerendered to static HTML for search engines and a fast first load.
 export const routes = [
   {
     element: <RootLayout />,
@@ -106,7 +111,7 @@ export const routes = [
         path: '/documents/:documentId',
         lazy: () => import('./pages/DocumentDetailPage.jsx'),
         entry: 'src/pages/DocumentDetailPage.jsx',
-        getStaticPaths: async () => (await import('./data/documents')).documentPaths,
+        ...documentsAtBuild,
       },
       {
         path: '/privacy',

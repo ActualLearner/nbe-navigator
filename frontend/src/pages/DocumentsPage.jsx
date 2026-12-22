@@ -9,7 +9,6 @@ import AppTopbar from '../components/AppTopbar'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api, getErrorMessage } from '../lib/api'
-import { allDocuments } from '../data/documents'
 import { escapeRegExp, formatPublicationLabel, urlHost } from '../lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -25,6 +24,7 @@ import {
 
 import LibraryFreshness from '../components/documents/LibraryFreshness'
 import '../components/documents/document-index.css'
+import library from 'library:library'
 
 const PAGE_SIZE = 24
 const SORT_OPTIONS = [
@@ -42,20 +42,6 @@ const RECENT_OPTIONS = [
   { value: 'month', label: 'Last 30 days' },
   { value: 'quarter', label: 'This quarter' },
 ]
-
-// Snapshot-backed initial results so the prerendered /documents HTML lists real
-// documents (newest first). The client refetches live data (filters, per-user
-// saved state, category counts) on mount.
-const SEED_DATA = {
-  results: allDocuments.slice(0, PAGE_SIZE),
-  count: allDocuments.length,
-  total_pages: Math.max(1, Math.ceil(allDocuments.length / PAGE_SIZE)),
-  categories: [...new Set(allDocuments.map((d) => d.category).filter(Boolean))].sort(),
-  category_counts: allDocuments.reduce((acc, d) => {
-    if (d.category) acc[d.category] = (acc[d.category] || 0) + 1
-    return acc
-  }, {}),
-}
 
 function useDebounce(value, delay) {
   const [debounced, setDebounced] = useState(value)
@@ -169,7 +155,7 @@ function DocumentRow({ doc, query, saving, saveError, onSaveToggle }) {
   return (
     <article className="publication-row">
       <div className="publication-row-content">
-        <h2><Link to={`/documents/${doc.id}`}><Highlight text={title} query={query} /></Link></h2>
+        <h2><Link to={`/documents/${doc.id}`} state={{ document: doc }}><Highlight text={title} query={query} /></Link></h2>
         <div className="publication-row-meta">
           <span>{doc.source_name || doc.source_host || urlHost(doc.source_url, 'Official source')}</span>
           {doc.category && <span>{doc.category}</span>}
@@ -223,7 +209,8 @@ function DocumentsPage() {
   const [customOpen, setCustomOpen] = useState(Boolean(searchParams.get('year_from') || searchParams.get('year_to')))
   const [draftFrom, setDraftFrom] = useState(searchParams.get('year_from') || '')
   const [draftTo, setDraftTo] = useState(searchParams.get('year_to') || '')
-  const [data, setData] = useState(SEED_DATA)
+  // The library as it was when the site was built, until the API answers.
+  const [data, setData] = useState(/** @type {any} */ (library.documents))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [savingIds, setSavingIds] = useState(new Set())
@@ -244,7 +231,7 @@ function DocumentsPage() {
   // Categories grouped by source (#76): the rail renders one muted header
   // per source and narrows to the selected sources. Flat facets from the
   // index response remain the fallback when this request fails.
-  const [sourceGroups, setSourceGroups] = useState([])
+  const [sourceGroups, setSourceGroups] = useState(library.groups)
   useEffect(() => {
     let alive = true
     api.documents.categoriesGrouped()

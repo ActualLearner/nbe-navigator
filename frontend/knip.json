@@ -11,5 +11,8 @@
   "ignore": [
     "src/components/ui/**"
   ],
+  "ignoreDependencies": [
+    "library"
+  ],
   "ignoreExportsUsedInFile": true
 }

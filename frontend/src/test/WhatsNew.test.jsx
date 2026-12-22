@@ -10,7 +10,7 @@ const { built } = vi.hoisted(() => ({
   built: [{ id: 1, title: 'From the last build', publication_date: '2026-11-01', source_name: 'NBE', created_at: '2026-11-03T08:00:00Z' }],
 }))
 vi.mock('../lib/api', () => ({ api: { documents: { list: vi.fn(), status: vi.fn() } } }))
-vi.mock('../data/documents', () => ({ newestDocuments: built }))
+vi.mock('library:newest', () => ({ default: built }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Footer', () => ({ default: () => null }))

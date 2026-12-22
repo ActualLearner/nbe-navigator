@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { libraryParts } from './vite.library.js'
 
 
 if (process.env.NODE_ENV === 'production') {
@@ -15,7 +16,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), libraryParts()],
   ssgOptions: {
     // index.html compares this with the address before the page is hydrated.
     onPageRendered: (route, html) => html.replace('<div id="root"', `<div id="root" data-path="${route}"`),

@@ -1,23 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import DocumentDetailPage from '../pages/DocumentDetailPage'
 import { api } from '../lib/api'
 
 const authState = vi.hoisted(() => ({ user: null }))
 
 vi.mock('../lib/api', () => ({
-  api: { documents: { get: vi.fn(), save: vi.fn(), unsave: vi.fn() } },
+  api: { documents: { get: vi.fn(), list: vi.fn(), save: vi.fn(), unsave: vi.fn() } },
   getErrorMessage: (error, fallback) => fallback,
 }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => authState }))
 vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../lib/posthog', () => ({ trackDocumentOpened: vi.fn() }))
-vi.mock('../data/documents', () => ({
-  allDocuments: [],
-  getDocumentById: () => null,
-  documentDescription: () => '',
-}))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({
   default: ({ jsonLd }) => <span data-testid="publisher">{jsonLd?.publisher.name}</span>,
@@ -46,21 +41,19 @@ function Destination() {
 }
 
 function renderDetail() {
-  return render(
-    <MemoryRouter initialEntries={['/documents/42']}>
-      <Routes>
-        <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
-        <Route path="/chat" element={<Destination />} />
-        <Route path="/auth" element={<Destination />} />
-      </Routes>
-    </MemoryRouter>
-  )
+  const router = createMemoryRouter([
+    { path: '/documents/:documentId', element: <DocumentDetailPage /> },
+    { path: '/chat', element: <Destination /> },
+    { path: '/auth', element: <Destination /> },
+  ], { initialEntries: ['/documents/42'] })
+  return render(<RouterProvider router={router} />)
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   authState.user = null
   api.documents.get.mockResolvedValue(document)
+  api.documents.list.mockResolvedValue({ results: [] })
   api.documents.save.mockResolvedValue({ saved_by_current_user: true })
   api.documents.unsave.mockResolvedValue({ saved_by_current_user: false })
 })
