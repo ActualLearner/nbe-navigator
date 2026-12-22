@@ -165,8 +165,8 @@ Document.objects.filter(embedded=False)
     .exclude(extracted_markdown="")
 ```
 
-Rules come first, then whatever was registered in the last seven days, then the
-shortest, with a proclamation counted at a tenth of its length because it is the main
+Rules that no later law replaced come first, then whatever was registered in the last
+seven days, then the shortest, with a proclamation counted at a tenth of its length because it is the main
 law. A directive harvested today does not wait behind the backlog, and the daily
 budget covers as many documents as it can. For each document:
 

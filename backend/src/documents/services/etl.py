@@ -49,6 +49,7 @@ from documents.services.language_filter import (
     filter_english_blocks,
 )
 from documents.services.law_references import LAW_CATEGORY, law_fields
+from documents.services.law_status import LawBook
 from documents.services.pdf_harvester import (
     HarvestSummary,
     PendingItem,
@@ -304,17 +305,15 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
     return summary
 
 
-_IS_LAW = ExpressionWrapper(
-    Q(category__iregex=LAW_CATEGORY.pattern),
-    output_field=BooleanField(),
-)
+_LAW = Q(category__iregex=LAW_CATEGORY.pattern)
+_IS_LAW = ExpressionWrapper(_LAW, output_field=BooleanField())
 
 
 def _short_laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:
     """Order the embedding backlog so each day's budget covers the most documents.
 
-    Rules come first, and what was registered this week goes ahead of the older
-    ones. Then the shortest: one long report costs as much as 50 directives. A
+    Rules in force come first, and what was registered this week goes ahead of the
+    older ones. Then the shortest: one long report costs as much as 50 directives. A
     proclamation counts as a tenth of its length. It is the law the directives
     fill in, so it must not wait for all of them because it is long.
     """
@@ -322,11 +321,17 @@ def _short_laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:
     weight = Case(
         When(category__icontains="proclamation", then=length / 10), default=length
     )
+    in_force = ExpressionWrapper(
+        _LAW & ~Q(pk__in=LawBook.load().replaced_ids()),
+        output_field=BooleanField(),
+    )
     is_new = ExpressionWrapper(
         Q(created_at__gte=timezone.now() - timedelta(days=7)),
         output_field=BooleanField(),
     )
-    return queryset.order_by(_IS_LAW.desc(), is_new.desc(), weight, "pk")
+    return queryset.order_by(
+        in_force.desc(), _IS_LAW.desc(), is_new.desc(), weight, "pk"
+    )
 
 
 def _laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:

@@ -360,11 +360,12 @@ class EmbedPendingQuotaTests(TransactionTestCase):
         self.assertFalse(new.embedded)
         self.assertEqual(EmbeddingUsage.objects.get(day=self.today).chunks, 791)
 
-    def test_rules_then_this_weeks_then_the_shortest_are_embedded_first(self):
+    def test_rules_in_force_then_new_then_the_shortest_are_embedded_first(self):
         backlog = timezone.now() - timedelta(days=30)
         for name, category, length, created_at in (
             ("report.pdf", "Annual Report", 50, backlog),
             ("long rule.pdf", "Directives", 900, backlog),
+            ("replaced rule.pdf", "Directives", 50, backlog),
             ("short rule.pdf", "Directives", 100, backlog),
             ("proclamation.pdf", "Income Tax Proclamation", 2000, backlog),
             ("new long rule.pdf", "Directives", 900, timezone.now()),
@@ -375,6 +376,12 @@ class EmbedPendingQuotaTests(TransactionTestCase):
                 extracted_markdown="x" * length,
                 created_at=created_at,
             )
+        Document.objects.filter(filename="replaced rule.pdf").update(
+            reference="SBB/84/2022"
+        )
+        Document.objects.filter(filename="long rule.pdf").update(
+            reference="SBB/97/2025", repeals=["SBB/84/2022"]
+        )
         order = []
 
         async def _fake_embed(document, markdown_text, **kwargs):
@@ -384,7 +391,7 @@ class EmbedPendingQuotaTests(TransactionTestCase):
         with patch.object(etl, "embed_document", side_effect=_fake_embed):
             ok, err = etl.embed_pending_documents()
 
-        self.assertEqual((ok, err), (5, 0))
+        self.assertEqual((ok, err), (6, 0))
         self.assertEqual(
             order,
             [
@@ -392,6 +399,7 @@ class EmbedPendingQuotaTests(TransactionTestCase):
                 "short rule.pdf",
                 "proclamation.pdf",
                 "long rule.pdf",
+                "replaced rule.pdf",
                 "report.pdf",
             ],
         )

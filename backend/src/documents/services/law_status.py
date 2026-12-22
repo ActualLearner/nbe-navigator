@@ -142,6 +142,10 @@ class LawBook:
     def _replacing(self, target: Law) -> list[Law]:
         return [law for law in self._laws if _names(law, law.repeals, target)]
 
+    def replaced_ids(self) -> list[int]:
+        """The laws that are no longer in force."""
+        return [law.id for law in self._laws if self._replacing(law)]
+
     def status(self, document_id: int) -> LawStatus:
         law = self._by_id.get(document_id)
         if law is None:
