@@ -25,12 +25,11 @@ export function shownError(message, fields = {}) {
 export function apiError(status, data) {
   const body = data && typeof data === 'object' && !Array.isArray(data) ? data : null
   const text = typeof body?.user_message === 'string' ? body.user_message.trim() : ''
-  const error = new Error(text || `Request failed: ${status}`)
-  error.status = status
-  error.code = body?.code
-  error.response = body
-  if (text) error.userMessage = text
-  return error
+  return Object.assign(
+    new Error(text || `Request failed: ${status}`),
+    { status, code: body?.code, response: body },
+    text ? { userMessage: text } : {},
+  )
 }
 
 export function getErrorMessage(error, fallback = 'We could not complete that request. Please try again.') {

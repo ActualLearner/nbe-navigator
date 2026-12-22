@@ -43,7 +43,7 @@ const prefersReducedMotion = () =>
   fully visible; the hidden state is applied only after mount, then the
   fade-up animation runs as the block enters view. `delay` staggers siblings.
 */
-function Reveal({ className, delay = 0, children }) {
+function Reveal({ className = '', delay = 0, children }) {
   const ref = useRef(null)
 
   useEffect(() => {
@@ -115,7 +115,7 @@ const TICKER_ITEMS = recentDocuments
     (doc.title || '').replace(/\.pdf$/i, '').slice(0, 60),
   ])
 
-function TickerList({ hidden }) {
+function TickerList({ hidden = false }) {
   return (
     <ul
       className="landing-marquee-track flex min-w-max flex-none items-center gap-10 pr-10"
@@ -144,7 +144,7 @@ function Ticker() {
 
 /* ---------- Numbered editorial sections ---------- */
 
-function SectionHead({ overline, title, text, center = false, className = '' }) {
+function SectionHead({ overline, title, text = '', center = false, className = '' }) {
   return (
     <div className={cn(center && 'text-center', 'mb-14 max-w-lg md:mb-20', center && 'mx-auto', className)}>
       <p className="mb-3 text-xs font-normal text-muted-foreground">{overline}</p>

@@ -48,7 +48,7 @@ async function publicRequest(path, options = {}) {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
+      ...options.headers,
     },
   })
   const data = await readResponseBody(res)
@@ -64,7 +64,7 @@ async function request(path, options = {}) {
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`,
-      ...(options.headers || {}),
+      ...options.headers,
     },
   })
   let res = await send(await getToken())
@@ -84,7 +84,7 @@ async function streamRequest(path, options = {}, onEvent) {
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`,
-      ...(options.headers || {}),
+      ...options.headers,
     },
   })
   let res = await send(await getToken())
@@ -150,7 +150,7 @@ export const api = {
     list: (sessionId) => request(`/api/sessions/${sessionId}/messages/`),
     // documentIds (optional) scopes the question to specific documents — used
     // by the document-detail "ask about this document" flow.
-    ask: (sessionId, content, onToken, { documentIds } = {}) =>
+    ask: (sessionId, content, onToken, { documentIds = [] } = {}) =>
       streamRequest(`/api/sessions/${sessionId}/messages/ask/`, {
         method: 'POST',
         body: JSON.stringify({

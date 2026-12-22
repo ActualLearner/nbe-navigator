@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": [
+    "src/main.jsx"
+  ],
+  "project": [
+    "src/**",
+    "smoke/**",
+    "scripts/**"
+  ],
+  "ignore": [
+    "src/components/ui/**"
+  ],
+  "ignoreExportsUsedInFile": true
+}

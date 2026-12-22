@@ -5,7 +5,8 @@
 #   scripts/check lint
 #   scripts/check types                        mypy, then vulture (unused code)
 #   scripts/check backend [test labels...]     e.g. documents.tests.test_etl
-#   scripts/check frontend [vitest filters...] filters skip the production build
+#   scripts/check frontend [vitest filters...] lint, tests, build, browser smoke test;
+#                                              filters run vitest only
 #
 # The last line is always "RESULT: PASS" or "RESULT: FAIL (...)".
 set -uo pipefail
@@ -44,7 +45,13 @@ backend() (
 
 frontend() (
   cd frontend || exit 1
-  npx vitest run "$@" && { [ $# -gt 0 ] || npm run build; }
+  if [ $# -gt 0 ]; then npx vitest run "$@"; exit; fi
+  { npm run lint && npx vitest run; } &
+  # Any free port, so checks in several worktrees can run at once.
+  npm run build && SMOKE_PORT=$(node -e 's=require("net").listen(0,()=>{console.log(s.address().port);s.close()})') \
+    npm run smoke
+  smoke=$?
+  wait $! && exit $smoke
 )
 
 run() { # run <check> [args...]: one verdict line, plus the log when it fails
@@ -68,7 +75,7 @@ trap 'rm -rf "$logs"' EXIT
 case "${1:-all}" in
   all) run lint & run types & run backend & run frontend & wait ;;
   lint | types | backend | frontend) run "$@" ;;
-  *) sed -n '2,10s/^# \{0,1\}//p' "$0"; echo "RESULT: FAIL (unknown check: $1)"; exit 2 ;;
+  *) sed -n '2,11s/^# \{0,1\}//p' "$0"; echo "RESULT: FAIL (unknown check: $1)"; exit 2 ;;
 esac
 
 failed=$(cd "$logs" && ls -- *.failed 2>/dev/null | sed 's/\.failed$//' | paste -sd' ')

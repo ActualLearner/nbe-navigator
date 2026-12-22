@@ -25,7 +25,7 @@ const HOME_OPTIONS = [
   { value: 'documents', label: 'Documents' },
 ]
 
-function Overline({ children, className }) {
+function Overline({ children, className = '' }) {
   return (
     <p className={cn('text-xs text-muted-foreground', className)}>
       {children}

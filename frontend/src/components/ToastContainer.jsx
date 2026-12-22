@@ -1,6 +1,6 @@
 import { Toaster } from 'sonner'
 
-export function ToastContainer() {
+export default function ToastContainer() {
   return (
     <Toaster
       position="top-center"
@@ -9,14 +9,14 @@ export function ToastContainer() {
       duration={4000}
       offset={{ top: 72 }}
       mobileOffset={{ top: 72, left: 16, right: 16 }}
-      style={{
+      style={/** @type {React.CSSProperties} */ ({
         // Sonner's theme variables follow the app's light/dark tokens.
         '--normal-bg': 'hsl(var(--popover))',
         '--normal-text': 'hsl(var(--popover-foreground))',
         '--normal-border': 'hsl(var(--border))',
         '--border-radius': 'var(--radius)',
         fontFamily: 'inherit',
-      }}
+      })}
       toastOptions={{
         closeButtonAriaLabel: 'Dismiss notification',
         classNames: {
@@ -31,5 +31,3 @@ export function ToastContainer() {
     />
   )
 }
-
-export default ToastContainer

@@ -81,7 +81,7 @@ export default function Footer() {
 
       <div className="border-border/40 border-t">
         <div className="container flex flex-col gap-2.5 py-5 text-xs leading-relaxed text-muted-foreground sm:flex-row sm:items-start sm:justify-between">
-          <p className="shrink-0">© {new Date().getFullYear()} Birr AI. All rights reserved.</p>
+          <p className="shrink-0">© Birr AI. All rights reserved.</p>
           <p className="max-w-2xl sm:text-right">
             Independent and unaffiliated. Not legal advice, so always verify against official sources.
           </p>

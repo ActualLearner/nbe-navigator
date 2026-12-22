@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
-import { AlertBell } from '../components/alerts/AlertBell'
-import { AlertDrawer } from '../components/alerts/AlertDrawer'
+import AlertBell from '../components/alerts/AlertBell'
+import AlertDrawer from '../components/alerts/AlertDrawer'
 import { ToastProvider } from '../context/ToastContext'
 import { api } from '../lib/api'
 
