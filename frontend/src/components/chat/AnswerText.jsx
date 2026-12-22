@@ -50,9 +50,13 @@ function CitationMarker({ 'data-citation': marker }) {
   )
 }
 
-/** Pages of this site open here, official files in a new tab. */
+/**
+ * A document's page opens here, everything else in a new tab. The address can
+ * come from the model's text, and React Router 6 follows paths like `/\host`
+ * off the site (CVE-2025-68470), so only the exact shape goes to the router.
+ */
 export function AnswerLink({ href, children, node: _node = undefined, ...props }) {
-  if (href?.startsWith('/')) return <Link to={href} {...props}>{children}</Link>
+  if (/^\/documents\/\d+$/.test(href || '')) return <Link to={href} {...props}>{children}</Link>
   return <a href={href} target="_blank" rel="noopener noreferrer" {...props}>{children}</a>
 }
 

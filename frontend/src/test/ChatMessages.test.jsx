@@ -21,6 +21,16 @@ describe('answers in chat', () => {
     expect(within(screen.getByRole('table')).getByRole('cell', { name: '200,000' })).toBeInTheDocument()
   })
 
+  it('opens our document pages here and any other address in a new tab', () => {
+    renderMessages([{ id: 1, role: 'ai', content: '[ours](/documents/12) [backslash](/\\\\evil.example) [slashes](//evil.example) [script](javascript:alert(1))' }])
+    expect(screen.getByRole('link', { name: 'ours' })).not.toHaveAttribute('target')
+    for (const name of ['backslash', 'slashes']) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('target', '_blank')
+      expect(screen.getByRole('link', { name })).toHaveAttribute('rel', 'noopener noreferrer')
+    }
+    expect(screen.getByText('script')).not.toHaveAttribute('href', expect.stringContaining('javascript'))
+  })
+
   it('shows no sources under an answer that has none', () => {
     renderMessages([{ id: 1, role: 'ai', content: 'Hello!', source_urls: [], documents: [], citations: [] }])
     expect(screen.queryByRole('region')).not.toBeInTheDocument()

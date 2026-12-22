@@ -28,7 +28,7 @@ export default function MessageList({ messages, loading, onDeleteMessage, onFeed
 
 function Question({ message, onDelete }) {
   return (
-    <div className="group flex items-center justify-end gap-1">
+    <div data-question className="group flex items-center justify-end gap-1">
       <div className="flex shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-sm:hidden">
         <CopyAction text={message.content} label="Copy question" />
         <IconAction label="Delete question" onClick={onDelete}><Trash2 /></IconAction>

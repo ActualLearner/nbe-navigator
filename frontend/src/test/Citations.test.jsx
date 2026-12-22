@@ -76,10 +76,21 @@ describe('numbered citations in answers', () => {
     const list = screen.getByRole('region', { name: 'Sources' })
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(3)
-    expect(items[0]).toHaveTextContent('1Capital Directivepage 4 · nbe.gov.et')
-    expect(within(items[0]).getByRole('link')).toHaveAttribute('href', `${PDF}#page=4`)
-    expect(items[2]).toHaveTextContent('Forex DirectiveBirr AI library')
+    expect(items[0]).toHaveTextContent('Capital Directive1 page 4nbe.gov.et')
+    expect(within(items[0]).getByRole('link', { name: 'Capital Directive' })).toHaveAttribute('href', '/documents/11')
+    expect(within(items[0]).getByRole('link', { name: 'Open source 1, page 4' })).toHaveAttribute('href', `${PDF}#page=4`)
+    expect(items[2]).toHaveTextContent('Birr AI library')
     expect(screen.queryByText('uncited.pdf')).not.toBeInTheDocument()
+  })
+
+  it('lists a document once, with every page it is cited for', () => {
+    const cited = [{ ...citations[0], n: 1 }, { ...citations[1], n: 2 }, { ...citations[0], n: 3, page: 6, page_end: 7 }]
+    renderMessages([answer({ citations: cited })])
+
+    const items = within(screen.getByRole('region', { name: 'Sources' })).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('Capital Directive1 page 43 pages 6–7nbe.gov.et')
+    expect(within(items[0]).getByRole('link', { name: 'Open source 3, pages 6–7' })).toHaveAttribute('href', `${PDF}#page=6`)
   })
 
   it('leaves brackets in code and unknown numbers as plain text', () => {

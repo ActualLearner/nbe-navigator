@@ -63,6 +63,16 @@ export function citationMap(citations) {
   return map
 }
 
+/** Citations of the same document together, in the order they first appear. */
+export function citationsByDocument(citations) {
+  const documents = new Map()
+  for (const citation of citations) {
+    const key = citation.source_url || citation.document_id
+    documents.set(key, [...(documents.get(key) || []), citation])
+  }
+  return [...documents.values()]
+}
+
 function splitText(value) {
   const nodes = []
   let last = 0

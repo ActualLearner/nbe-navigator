@@ -98,6 +98,7 @@ function ChatPage() {
   const scrollerRef = useRef(null)
   // Follow the answer as it grows, unless the reader scrolled up.
   const followRef = useRef(true)
+  const followedToRef = useRef(0)
   const skipNextLoadRef = useRef(null)
   const sendingRef = useRef(false)
   const dragStateRef = useRef(null)
@@ -181,16 +182,25 @@ function ChatPage() {
 
   useEffect(() => {
     followRef.current = true
+    followedToRef.current = 0
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0
   }, [activeId])
 
   useEffect(() => {
     const scroller = scrollerRef.current
-    if (scroller && followRef.current && messages.length > 0) scroller.scrollTop = scroller.scrollHeight
+    const question = [...(scroller?.querySelectorAll('[data-question]') || [])].at(-1)
+    if (!question || !followRef.current) return
+    // Down to the end, but never past the question: a long answer is read from its start.
+    const end = scroller.scrollHeight - scroller.clientHeight
+    const questionTop = scroller.scrollTop + question.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16
+    const target = Math.min(end, questionTop)
+    if (target <= scroller.scrollTop) return
+    scroller.scrollTop = target
+    followedToRef.current = scroller.scrollTop
   }, [messages])
 
   function onScroll() {
-    const { scrollHeight, scrollTop, clientHeight } = scrollerRef.current
-    followRef.current = scrollHeight - scrollTop - clientHeight < 80
+    if (scrollerRef.current.scrollTop < followedToRef.current - 8) followRef.current = false
   }
 
   // Drag-to-resize with animated collapse hand-off: while dragging, width
