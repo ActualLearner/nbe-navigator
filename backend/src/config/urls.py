@@ -20,7 +20,7 @@ def health(request):
     """Shallow liveness probe by default; ``?deep=1`` also checks the DB.
 
     The shallow form stays dependency-free so load-balancer probes and
-    Render's health check can't be failed by a transient DB blip; the deep
+    the deploy workflow can't be failed by a transient DB blip; the deep
     form is for humans and uptime monitors that want to detect a wedged
     database connection.
     """

@@ -259,7 +259,7 @@ CORS_ALLOW_CREDENTIALS = True
 # Sync endpoint secret for protected manual ETL triggers.
 SYNC_SECRET = os.environ.get("SYNC_SECRET", "")
 
-# Transport security. The app runs behind a TLS-terminating proxy (Render), so
+# Transport security. The app runs behind a TLS-terminating proxy (Heroku), so
 # trust its forwarded-proto header and force HTTPS for everything — the Bearer
 # API is header-authenticated, but /admin/ uses session cookies. Skipped under
 # the test runner (CI runs DEBUG=False), where the test client speaks http.

@@ -241,7 +241,8 @@ do not block other documents from being summarized.
 Heroku Scheduler runs `python src/manage.py sync_docs --all --trigger scheduler`
 hourly on a one-off dyno (see [deployment](deployment.md)). Each run picks quick
 or full mode per source, then runs harvest, scans, embed, summarize, alerts and
-housekeeping. Overlapping runs exit fast on the advisory lock.
+housekeeping. Two runs never embed at once: the later one skips that stage. Each run
+checks in with Sentry, which emails when two in a row fail or never start.
 
 ## Manual Triggers
 
