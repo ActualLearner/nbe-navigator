@@ -40,14 +40,14 @@ def library_documents() -> QuerySet[DatedDocument]:
     HTML pages are chat-retrieval-only (D3, #70): never in the index, facets,
     stats or feed.
     """
-    return _with_publication_parts(
+    return with_publication_parts(
         Document.objects.without_text()
         .exclude(doc_kind=Document.DocKind.HTML_PAGE)
         .select_related("source")
     )
 
 
-def _with_publication_parts(
+def with_publication_parts(
     queryset: QuerySet[Document],
 ) -> QuerySet[DatedDocument]:
     """Annotate the best-known publication year/month/day for sort/filter.

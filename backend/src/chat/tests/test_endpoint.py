@@ -121,7 +121,7 @@ class ChatEndpointTests(TransactionTestCase):
 
             body = async_to_sync(_collect)(response).decode()
 
-        self.assertNotIn("trouble answering", body)
+        self.assertNotIn("RAG chain failed", body)
         self.assertEqual(captured.get("explicit_document_ids"), (doc.id,))
         human = ChatMessage.objects.get(
             session=self.session, role=ChatMessage.Role.HUMAN
@@ -169,7 +169,7 @@ class ChatEndpointTests(TransactionTestCase):
 
             body = async_to_sync(_collect)(response).decode()
 
-        self.assertIn("trouble answering", body)
+        self.assertIn("come through", body)
         human = ChatMessage.objects.filter(
             session=self.session, role=ChatMessage.Role.HUMAN
         )

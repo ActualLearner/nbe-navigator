@@ -1,0 +1,30 @@
+/* The model's Markdown. Long directive names and URLs must wrap, never widen the page. */
+.answer-text { font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.answer-text > * + * { margin-top: .85em; }
+.answer-text :is(h1, h2, h3, h4) { font-size: 17px; line-height: 1.4; letter-spacing: -.02em; }
+.answer-text > * + :is(h1, h2, h3, h4) { margin-top: 1.4em; }
+.answer-text :is(ul, ol) { padding-left: 1.35em; }
+.answer-text ul { list-style: disc; }
+.answer-text ol { list-style: decimal; }
+.answer-text li + li, .answer-text li > :is(ul, ol) { margin-top: .4em; }
+.answer-text li::marker { color: hsl(var(--muted-foreground)); }
+.answer-text a:not([data-citation-link]) { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
+.answer-text code { padding: 1px 5px; border-radius: 5px; background: hsl(var(--secondary)); font-size: .9em; }
+.answer-text pre { overflow-x: auto; padding: 12px 14px; border-radius: 12px; background: hsl(var(--secondary)); }
+.answer-text pre code { padding: 0; background: none; }
+.answer-text blockquote { padding: 10px 14px; border-radius: 12px; background: hsl(var(--secondary) / .6); }
+.answer-text hr { border-color: hsl(var(--border)); }
+
+.answer-table { overflow-x: auto; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
+.answer-table table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55; }
+.answer-table :is(th, td) { min-width: 7rem; padding: 10px 14px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.answer-table th { background: hsl(var(--secondary) / .55); color: hsl(var(--muted-foreground)); font-size: 13px; }
+.answer-table tbody tr { border-top: 1px solid hsl(var(--border)); }
+
+/* The caret follows the last word, not the block after it. */
+.answer-text.is-streaming > :last-child:not(ul, ol, .answer-table)::after,
+.answer-text.is-streaming > :is(ul, ol):last-child > li:last-child::after {
+  content: ''; display: inline-block; width: 2px; height: .95em; margin-left: 3px;
+  vertical-align: text-bottom; background: hsl(var(--primary)); animation: caret-blink 1s step-end infinite;
+}
+@keyframes caret-blink { 50% { opacity: 0; } }

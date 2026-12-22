@@ -3,6 +3,7 @@ import unicodedata
 from rest_framework import serializers
 
 from .models import CHAT_MESSAGE_MAX_LENGTH, ChatMessage, ChatSession
+from .services.structured_retrieval import document_cards
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -115,7 +116,23 @@ class SessionSerializer(serializers.ModelSerializer):
 
 
 class SessionDetailSerializer(SessionSerializer):
-    messages = MessageSerializer(many=True, read_only=True)
+    messages = serializers.SerializerMethodField()
+
+    def get_messages(self, session):
+        """The conversation as it was shown, with the documents under each answer."""
+        messages = list(session.messages.order_by("created_at", "id"))
+        cards = document_cards(
+            id for message in messages for id in message.answer_document_ids
+        )
+        return [
+            {
+                **MessageSerializer(message).data,
+                "documents": [
+                    cards[id] for id in message.answer_document_ids if id in cards
+                ],
+            }
+            for message in messages
+        ]
 
     class Meta(SessionSerializer.Meta):
         fields = ["id", "name", "created_at", "message_count", "messages"]

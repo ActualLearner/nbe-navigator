@@ -32,7 +32,6 @@ vi.mock('../components/Sidebar', () => ({ default: () => null }))
 vi.mock('../components/Composer', () => ({ default: () => null }))
 vi.mock('../components/WelcomeScreen', () => ({ default: () => <p>New conversation</p> }))
 vi.mock('../components/GuestQuotaModal', () => ({ default: () => null }))
-vi.mock('../components/SignInNudgeModal', () => ({ default: () => null }))
 vi.mock('../components/MessageList', () => ({
   default: ({ messages, loading }) => <div>{loading && <p>Loading conversation</p>}{messages.map(message => <p key={message.id}>{message.content}</p>)}</div>,
 }))

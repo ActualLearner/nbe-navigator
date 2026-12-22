@@ -116,7 +116,7 @@ class RagPipelineExtendedTests(TransactionTestCase):
             mock_llm = GroqClient()
 
         async def mock_astream(messages):
-            yield "Answer citing documents.<n>Test Citation Title</n>"
+            yield "One rule [2]. Another [1]. Again [2].<n>Test Citation Title</n>"
 
         mock_llm.astream = mock_astream
 
@@ -127,10 +127,10 @@ class RagPipelineExtendedTests(TransactionTestCase):
 
         done = events[-1]
         result = done["result"]
-        # Preserves order, removes duplicates and missing URLs
+        # Each cited document once, in the order the answer cites them.
         self.assertEqual(
             result.source_urls,
-            ["https://nbe.gov.et/doc1.pdf", "https://nbe.gov.et/doc2.pdf"],
+            ["https://nbe.gov.et/doc2.pdf", "https://nbe.gov.et/doc1.pdf"],
         )
 
     def test_gemini_client_streaming_and_roles(self):
@@ -143,7 +143,7 @@ class RagPipelineExtendedTests(TransactionTestCase):
             # Mock astream on gemini_llm directly
             async def mock_gemini_astream(messages):
                 yield "Gemini token 1 "
-                yield "Gemini token 2<n>Gemini Chat</n>"
+                yield "Gemini token 2 [1]<n>Gemini Chat</n>"
 
             gemini_llm.astream = mock_gemini_astream
 
@@ -155,9 +155,9 @@ class RagPipelineExtendedTests(TransactionTestCase):
             events = list(_drain(bot.stream_answer("Question for Gemini", history=[])))
             tokens = [e["token"] for e in events if "token" in e]
             self.assertEqual(
-                tokens, ["Gemini token 1 ", "Gemini token 2<n>Gemini Chat</n>"]
+                tokens, ["Gemini token 1 ", "Gemini token 2 [1]<n>Gemini Chat</n>"]
             )
             done = events[-1]
             self.assertEqual(done["session_name"], "Gemini Chat")
-            self.assertEqual(done["result"].answer, "Gemini token 1 Gemini token 2")
+            self.assertEqual(done["result"].answer, "Gemini token 1 Gemini token 2 [1]")
             self.assertEqual(done["result"].source_urls, ["https://nbe.gov.et/gem.pdf"])

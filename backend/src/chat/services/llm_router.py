@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date
 
 from django.conf import settings
@@ -245,7 +246,9 @@ def _validated_subject(
     if isinstance(raw, str) and raw.strip():
         subject = " ".join(raw.casefold().split())
         if subject in " ".join(question.casefold().split()):
-            return subject
+            # "newest directives" only repeats the type and the order.
+            named = re.search(r"\d", subject) or question_subject(subject, categories)
+            return subject if named else None
     return question_subject(question, categories)
 
 

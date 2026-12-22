@@ -148,7 +148,7 @@ class AskEndpointTests(TransactionTestCase):
         self.client.force_authenticate(user=user)
 
     @contextmanager
-    def bot(self, *, fails=False, setup_fails=False):
+    def bot(self, *, fails=False, setup_fails=False, small_talk=False):
         with patch("chat.views.RagChatBot.create") as create:
             if setup_fails:
                 create.side_effect = RuntimeError("vector store down")
@@ -166,15 +166,23 @@ class AskEndpointTests(TransactionTestCase):
                     ),
                     "session_name": None,
                     "documents": [],
+                    "small_talk": small_talk,
                 }
 
             bot.stream_answer = stream
             create.return_value = bot
             yield
 
-    def ask(self, ip="198.51.100.7", fails=False, setup_fails=False, **headers):
+    def ask(
+        self,
+        ip="198.51.100.7",
+        fails=False,
+        setup_fails=False,
+        small_talk=False,
+        **headers,
+    ):
         """POST a question; returns (response, the stream's events)."""
-        with self.bot(fails=fails, setup_fails=setup_fails):
+        with self.bot(fails=fails, setup_fails=setup_fails, small_talk=small_talk):
             response = self.client.post(
                 f"/api/sessions/{self.session.id}/messages/ask/",
                 {"content": "What is the reserve requirement?"},
@@ -201,6 +209,10 @@ class AskEndpointTests(TransactionTestCase):
         done = next(e for e in events if e.get("done"))
         self.assertEqual(done["answers"]["limit"], 3)
         self.assertEqual(done["answers"]["remaining"], 2)
+
+    def test_a_greeting_costs_no_answer(self):
+        _, events = self.ask(small_talk=True)
+        self.assertEqual(events[-1]["answers"]["remaining"], 3)
 
     def test_a_guest_out_of_answers_is_offered_sign_in(self):
         for _ in range(3):
@@ -265,6 +277,17 @@ class AskEndpointTests(TransactionTestCase):
         self.assertEqual(events[-1]["error"], "RAG chain failed.")
         self.assertEqual(daily_allowance(self.user).remaining, 3)
         self.assertEqual(RateLimitCounter.objects.get(user=None).count, 0)
+
+    def test_asking_again_after_a_failure_does_not_repeat_the_question(self):
+        self.ask(fails=True)
+        self.ask()
+        self.assertEqual(
+            list(self.session.messages.order_by("id").values_list("role", flat=True)),
+            ["human", "ai"],
+        )
+        # Answered since: the same words are a new question.
+        self.ask()
+        self.assertEqual(self.session.messages.count(), 4)
 
     def test_a_failed_setup_is_refunded(self):
         response, _ = self.ask(setup_fails=True)

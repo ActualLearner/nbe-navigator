@@ -76,6 +76,8 @@ class LLMRouterAdapterTests(TestCase):
             (None, None),
             # Not in the question: the planner reads it from the question itself.
             ("liquidity", "capital adequacy for banks"),
+            # Only the type of document, which the category already covers.
+            ("how many directives", None),
         ):
             with self.subTest(subject=subject):
                 raw = _payload(

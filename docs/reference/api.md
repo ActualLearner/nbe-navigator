@@ -242,7 +242,11 @@ Behavior:
    `/api/account/`).
 
 If the answer fails (setup `503`, or an `error` event mid-stream), the answer
-is refunded.
+is refunded. The question stays saved, and asking the same question again
+answers it instead of adding a second copy.
+
+A greeting or a thank-you gets a fixed reply: nothing is searched, no sources
+are listed, and the answer is refunded.
 
 Response content type: `text/event-stream`. Each event is one `data:` line of
 JSON:
@@ -292,7 +296,14 @@ inside code or link text, and bracketed numbers of four or more digits, are
 not citations. `citations` is `[]` for answers built from structured document
 facts, for answers that cite nothing, and for messages stored before
 citations existed. Clients show those with `source_urls` instead.
-`source_urls` keeps listing every retrieved source.
+
+`source_urls` lists the documents the answer is about: matched documents
+first, then cited ones. Excerpts that were searched but not cited are left out.
+
+Answers built from document facts ("What are the newest directives?") have only
+the headline in `content`. The documents themselves are in `documents`, and
+session detail returns the same `documents` on each message, so a reopened chat
+looks as it did.
 
 Message lists and session detail return the same `citations` field on each
 message.

@@ -25,7 +25,6 @@ vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))
 vi.mock('../components/Sidebar', () => ({ default: () => null }))
 vi.mock('../components/WelcomeScreen', () => ({ default: () => null }))
-vi.mock('../components/SignInNudgeModal', () => ({ default: () => null }))
 vi.mock('../components/MessageList', () => ({
   default: ({ messages }) => <div>{messages.map(m => <p key={m.id}>{m.role}: {m.content}</p>)}</div>,
 }))

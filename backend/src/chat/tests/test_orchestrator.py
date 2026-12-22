@@ -276,7 +276,7 @@ class OrchestratorContentPathTests(TransactionTestCase):
             self._make_doc("https://nbe.gov.et/files/other.pdf", "unrelated text"),
             self._make_doc("https://nbe.gov.et/files/pinned.pdf", "issuer rules"),
         ]
-        bot = self._bot_with_docs("The pinned directive says …", docs)
+        bot = self._bot_with_docs("The pinned directive says … [1]", docs)
 
         events = list(
             _drain(

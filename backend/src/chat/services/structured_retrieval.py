@@ -17,14 +17,15 @@ from __future__ import annotations
 
 import calendar
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from urllib.parse import quote
 
 from django.contrib.postgres.search import SearchQuery, SearchVector
-from django.db.models import F, Func, Q, QuerySet, Value
+from django.db.models import Func, Q, QuerySet, Value
 from django.db.models.functions import Concat
 
 from documents.models import Document
+from documents.services.library import newest_published_first, with_publication_parts
 
 from .question_signals import DateWindow, QueryPlan
 
@@ -43,6 +44,16 @@ class MatchedDocument:
     category: str
     publication_label: str
     source_url: str
+
+    def as_card(self) -> dict:
+        """What the chat shows for this document."""
+        return {
+            "id": self.id,
+            "title": self.title,
+            "category": self.category,
+            "publication_date": self.publication_label,
+            "source_url": self.source_url,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,15 +129,9 @@ class StructuredContext:
             )
         return "\n".join(lines)
 
-    def as_answer_block(self) -> str:
-        """Render the facts as a user-facing answer, in Markdown."""
-        items = [
-            f"- [{re.sub(r'([\[\]])', r'\\\1', doc.title)}]"
-            f"({quote(doc.source_url, safe=':/?&=%#+,;@~')})"
-            + (f", {doc.publication_label}" if doc.publication_label else "")
-            for doc in self.matched_documents
-        ]
-        return "\n".join([self._headline(), "", *items]).strip()
+    def as_answer(self) -> str:
+        """The facts as an answer. The chat lists the documents below it."""
+        return self._headline()
 
 
 def _publication_label(year: int | None, month: int | None) -> str:
@@ -177,11 +182,21 @@ def _matched_documents(docs) -> tuple[MatchedDocument, ...]:
             id=doc.pk,
             title=doc.title or doc.filename,
             category=doc.category,
-            publication_label=_publication_label(doc.upload_year, doc.upload_month),
+            publication_label=(
+                f"{doc.publication_date:%B %Y}"
+                if doc.publication_date
+                else _publication_label(doc.upload_year, doc.upload_month)
+            ),
             source_url=doc.source_url,
         )
         for doc in docs
     )
+
+
+def document_cards(ids: Iterable[int]) -> dict[int, dict]:
+    """Cards by document id, for answers that are opened again later."""
+    documents = Document.objects.without_text().filter(id__in=set(ids))
+    return {doc.id: doc.as_card() for doc in _matched_documents(documents)}
 
 
 def _about(
@@ -222,7 +237,7 @@ def _about_subject(
     # "The latest X" is one document, so look for one that is called X. In "what
     # does the latest annual report say about inflation?" none is: the subject
     # is inside the report.
-    named = _about(queryset, subject, names_only=True)
+    named = _about(queryset, subject, names_only=plan.temporal_selection != "top_n")
     return None if plan.topic_text and not named.exists() else named
 
 
@@ -272,14 +287,11 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
 
     total_count = queryset.count()
 
-    newest_day = F("publication_date").desc(nulls_last=True)
-    sort_base = ["-upload_year", "-upload_month", newest_day, "title", "id"]
+    ordered = newest_published_first(with_publication_parts(queryset))
     if plan.temporal_selection == "earliest":
-        sort_base = ["upload_year", "upload_month", "title", "id"]
-        # Explicit handling of missing metadata: exclude them
-        queryset = queryset.filter(upload_year__isnull=False)
-    elif plan.temporal_selection == "latest":
-        queryset = queryset.filter(upload_year__isnull=False)
+        ordered = ordered.order_by("pub_year", "pub_month", "pub_day", "title", "id")
+    if plan.temporal_selection in ("latest", "earliest"):
+        ordered = ordered.filter(pub_year__isnull=False)
 
     limit = MAX_LISTED_DOCUMENTS
     if plan.intent == "comparison":
@@ -287,9 +299,9 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
     elif plan.temporal_selection in ("latest", "earliest"):
         limit = 1
     elif plan.temporal_selection == "top_n":
-        limit = 2
+        limit = 5
 
-    matched = _matched_documents(queryset.order_by(*sort_base)[:limit])
+    matched = _matched_documents(ordered[:limit])
     if plan.temporal_selection:
         scope_urls = tuple(doc.source_url for doc in matched)
     else:
