@@ -102,6 +102,11 @@ class LibrarySearchTests(TestCase):
         self._doc("Microfinance Business")
         self.assertEqual(self._titles("finance"), ["Microfinance Business"])
 
+    def test_a_short_search_matches_whole_words_only(self):
+        self._doc("Derivatives Exchanges", year=2026)
+        self._doc("VAT Withholding Declaration", year=2010)
+        self.assertEqual(self._titles("VAT"), ["VAT Withholding Declaration"])
+
     def test_symbols_and_stop_words_never_fail(self):
         self._doc("Reserve Requirement")
         for query in ("&", "a | b", "the", "'); --", "reserve:*A & !", "()", "\\", "–"):
