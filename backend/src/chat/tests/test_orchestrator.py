@@ -7,6 +7,7 @@ from django.test import TestCase, TransactionTestCase
 from chat.services.rag_chain import RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
+from documents.tests import factories
 from documents.tests.factories import create_document
 
 from .helpers import drain as _drain
@@ -49,6 +50,9 @@ class OrchestratorWiringTests(TransactionTestCase):
     that sync_to_async dispatches build_structured_context to.
     """
 
+    def setUp(self):
+        factories.seed_sources()
+
     def _bot(self, reply: str) -> tuple[RagChatBot, FakeVectorAdapter]:
         llm = FakeLLMClient(responses=[reply])
         adapter = FakeVectorAdapter()
@@ -90,7 +94,10 @@ class OrchestratorWiringTests(TransactionTestCase):
 
         # No prompt-header artifact may leak into the user-facing answer.
         self.assertNotIn("STRUCTURED DOCUMENT FACTS", result.answer)
-        self.assertIn("1 document in Directives (last month)", result.answer)
+        self.assertIn(
+            "1 document in Directives or Domestic Directives (last month)",
+            result.answer,
+        )
         self.assertNotIn("document id", result.answer)
 
     def test_named_availability_does_not_add_unrelated_semantic_matches(self):

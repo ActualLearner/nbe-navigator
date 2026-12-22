@@ -365,6 +365,24 @@ class DispatcherFallbackTests(TestCase):
         self.assertEqual(seen, [True])
         self.assertEqual(plan.intent, "availability")
 
+    @override_settings(ROUTER_MODE="llm")
+    def test_a_year_in_the_subject_does_not_limit_the_routed_plan(self):
+        window = {
+            "label": "2023/24",
+            "start_year": 2023,
+            "start_month": 7,
+            "end_year": 2024,
+            "end_month": 6,
+        }
+        raw = _payload(
+            intents=["fact"], date_windows=[window], is_content_question=True
+        )
+        with patch.object(llm_router, "_get_client", lambda: _client(raw)):
+            inflation = build_plan("What was the inflation rate in 2023/24?")
+            published = build_plan("What did documents issued in 2023/24 cover?")
+        self.assertEqual(inflation.date_windows, ())
+        self.assertEqual(len(published.date_windows), 1)
+
 
 class RegexPlannerBackwardCompatTests(TestCase):
     """The regex fallback keeps its public behavior byte-identical."""

@@ -1,10 +1,11 @@
 """ORM-backed structured retrieval (counts, availability, explicit ids)."""
 
 import uuid
+from dataclasses import replace
 
 from django.test import TestCase
 
-from chat.services.question_signals import QueryPlan, build_plan
+from chat.services.question_signals import DateWindow, QueryPlan, build_plan
 from chat.services.structured_retrieval import build_structured_context
 from documents.tests.factories import create_document
 
@@ -367,10 +368,6 @@ class MultiWindowRetrievalTests(TestCase):
         plan = build_plan("List directives from February or April 2026", today=_TODAY)
         # The regex planner only detects one window; simulate what the LLM
         # router produces by extending the plan's windows.
-        from dataclasses import replace
-
-        from chat.services.question_signals import DateWindow
-
         plan = replace(
             plan,
             date_windows=(
@@ -385,6 +382,26 @@ class MultiWindowRetrievalTests(TestCase):
         self.assertEqual(ctx.total_count, 2)
         self.assertNotIn(march.id, [d.id for d in ctx.matched_documents])
         self.assertIn("February 2026", ctx.window_label or "")
+
+    def test_a_fiscal_year_finds_the_report_named_after_it(self):
+        self._make("Annual Report 2023-2024", 2025, 6)
+        self._make("Annual Report 2023/24 (Amharic)", 2025, 8)
+        self._make("Published in it", 2023, 9)
+        self._make("Annual Report 2022-2023", 2024, 8)
+        self._make("Circular 2023-245", 2025, 6)
+        plan = replace(
+            build_plan("What does the 2024 directive say?", today=_TODAY),
+            date_windows=(DateWindow("2023/24", 2023, 7, 2024, 6),),
+        )
+        titles = {d.title for d in build_structured_context(plan).matched_documents}
+        self.assertEqual(
+            titles,
+            {
+                "Annual Report 2023-2024",
+                "Annual Report 2023/24 (Amharic)",
+                "Published in it",
+            },
+        )
 
     def test_single_window_behavior_unchanged(self):
         inside = self._make("In window", 2026, 5)
