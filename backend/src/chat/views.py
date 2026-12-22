@@ -27,6 +27,7 @@ from .serializers import (
     SessionDetailSerializer,
     SessionSerializer,
 )
+from .services.citations import strip_citation_markers
 from .services.rag_chain import RagChatBot
 from .services.rate_limits import (
     RateLimitExceeded,
@@ -54,7 +55,10 @@ def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
         if msg.role == ChatMessage.Role.HUMAN:
             result.append(HumanMessage(content=msg.content))
         else:
-            result.append(AIMessage(content=msg.content))
+            # A stored answer's [n] markers number an earlier turn's
+            # excerpts; replayed as-is they would invite the model to cite
+            # this turn's excerpts with stale numbers.
+            result.append(AIMessage(content=strip_citation_markers(msg.content)))
     return result
 
 
@@ -64,6 +68,7 @@ def _persist_ai_reply(
     answer,
     source_urls,
     answer_document_ids,
+    citations,
     duration_ms,
 ):
     """Save a completed reply."""
@@ -73,6 +78,7 @@ def _persist_ai_reply(
         content=answer,
         source_urls=source_urls,
         answer_document_ids=answer_document_ids,
+        citations=citations,
         duration_ms=duration_ms,
     )
 
@@ -363,6 +369,7 @@ class ChatEndpoint(AsyncAPIView):
                     source_urls = result.source_urls
                     documents = event.get("documents", [])
                     document_tag_ids = event.get("document_tag_ids") or []
+                    citations = [c.as_dict() for c in result.citations]
 
                     # When the LLM tagged specific documents inline, persist
                     # only those so the stored answer matches what the user
@@ -379,6 +386,7 @@ class ChatEndpoint(AsyncAPIView):
                         answer,
                         source_urls,
                         answer_document_ids,
+                        citations,
                         int((time.monotonic() - started_at) * 1000),
                     )
 
@@ -396,6 +404,8 @@ class ChatEndpoint(AsyncAPIView):
                     response_data["document_tag_ids"] = list(document_tag_ids)
                     response_data["session_name"] = session_name
                     response_data["done"] = True
+                    # The corrected answer (citation markers renumbered, title
+                    # and document tags stripped) replaces the streamed text.
                     response_data["content"] = answer
                     allowance = await sync_to_async(daily_allowance)(request.user)
                     response_data["answers"] = allowance and allowance.as_dict()
