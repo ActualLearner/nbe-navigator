@@ -22,10 +22,7 @@ from django.db.models import (
 from django.db.models.functions import Length
 from django.utils import timezone
 
-from alerts.services.events import (
-    detect_and_record_amendments,
-    record_new_document_event,
-)
+from alerts.services.events import record_new_document_event
 from core.llm import LLMUnavailableError, ProviderAuthError
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
@@ -66,7 +63,6 @@ def _record_alert_event(document: Document) -> None:
     """Best-effort alert event capture (#77, #188): must never fail or slow harvest."""
     try:
         record_new_document_event(document)
-        detect_and_record_amendments(document)
     except Exception:
         logger.exception("Alert event capture failed for document %s", document.pk)
 
@@ -187,10 +183,7 @@ def _harvest_pages(
         status, error = harvest_html_page(document, session=http)
         if status == "updated":
             summary.extracted += 1
-            # D3 (v2-decisions.md:40): a hash change triggers re-indexing only.
-            # UPDATED_IN_SOURCE alert events are NOT created here; the event type
-            # is reserved for explicit product-triggered updates confirmed in a
-            # future decision record.
+            # D3: a changed web page is indexed again, and nobody is alerted.
             # The filter ran inside harvest_html_page; re-read the flag it
             # persisted so all-Amharic pages surface in the harvest output.
             document.refresh_from_db(fields=["english_extracted"])

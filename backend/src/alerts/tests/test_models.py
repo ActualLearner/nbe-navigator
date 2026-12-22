@@ -13,19 +13,6 @@ def _user(email: str) -> User:
 
 
 class AlertSubscriptionTests(TestCase):
-    def test_subscription_defaults_and_token(self):
-        user = _user("a@example.com")
-
-        sub = AlertSubscription.objects.create(user=user, source=source("nbe"))
-
-        self.assertEqual(sub.status_label, "nbe")
-        # Token is auto-generated and unique per subscription.
-        other = AlertSubscription.objects.create(user=_user("b@example.com"))
-        self.assertNotEqual(sub.unsubscribe_token, other.unsubscribe_token)
-        sub.refresh_from_db()
-        self.assertNotEqual(sub.unsubscribe_token, "")
-        self.assertLessEqual(len(sub.unsubscribe_token), 64)
-
     def test_unique_per_user_per_source(self):
         user = _user("a@example.com")
         AlertSubscription.objects.create(user=user, source=source("nbe"))

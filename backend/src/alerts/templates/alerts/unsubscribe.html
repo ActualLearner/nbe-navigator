@@ -1,0 +1,10 @@
+{% extends "alerts/base.html" %}
+{% block title %}Stop alert emails · Birr AI{% endblock %}
+{% block content %}
+          <h1 style="margin:8px 0 10px 0;font-size:21px;font-weight:400;">Stop all alert emails?</h1>
+          <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;">You will no longer hear about new documents or changes to the laws you follow.</p>
+          <form method="post">
+            <input type="hidden" name="List-Unsubscribe" value="One-Click">
+            <button type="submit" style="background-color:#b1552b;color:#fff7f0;border:0;border-radius:12px;padding:11px 20px;font:inherit;font-size:14px;cursor:pointer;">Stop all emails</button>
+          </form>
+{% endblock %}
