@@ -6,14 +6,8 @@ document during harvest; the delivery command turns events into
 double-email.
 """
 
-import secrets
-
 from django.db import models
 from django.db.models import Q
-
-
-def generate_unsubscribe_token() -> str:
-    return secrets.token_urlsafe(48)[:64]
 
 
 class AlertSubscription(models.Model):
@@ -35,10 +29,6 @@ class AlertSubscription(models.Model):
         null=True,
         blank=True,
         related_name="alert_subscriptions",
-    )
-    # Unused since emails carry a signed link; to be dropped once that is live.
-    unsubscribe_token = models.CharField(
-        max_length=64, unique=True, default=generate_unsubscribe_token
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -66,7 +56,7 @@ class AlertSubscription(models.Model):
 
 
 class AlertEvent(models.Model):
-    """An alert occurrence: new document, amendment, or content update.
+    """An alert occurrence: a new document, or a change to a followed one.
 
     Idempotent on (source, document, event_type) for direct events, and
     (source, document, amended_document, event_type) for amendment events.
@@ -75,7 +65,6 @@ class AlertEvent(models.Model):
     class EventType(models.TextChoices):
         NEW_IN_SOURCE = "new_in_source", "New in Source"
         AMENDS_WATCHED = "amends_watched", "Amends Watched Document"
-        UPDATED_IN_SOURCE = "updated_in_source", "Updated in Source"
 
     source = models.ForeignKey(
         "documents.Source",
@@ -99,11 +88,6 @@ class AlertEvent(models.Model):
         default=EventType.NEW_IN_SOURCE,
         choices=EventType.choices,
     )
-    content_hash = models.CharField(
-        max_length=64,
-        blank=True,
-        default="",
-    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -119,16 +103,10 @@ class AlertEvent(models.Model):
                 condition=Q(event_type="amends_watched"),
                 name="alerts_event_unique_source_doc_amended",
             ),
-            models.UniqueConstraint(
-                fields=["source", "document", "content_hash", "event_type"],
-                condition=Q(event_type="updated_in_source"),
-                name="alerts_event_unique_source_doc_hash_type",
-            ),
         ]
         indexes = [
             models.Index(fields=["document"], name="alerts_event_document_idx"),
             models.Index(fields=["amended_document"], name="alerts_event_amended_idx"),
-            models.Index(fields=["content_hash"], name="alerts_event_hash_idx"),
         ]
 
     def __str__(self):
@@ -137,8 +115,6 @@ class AlertEvent(models.Model):
                 f"Amendment in {self.source.slug}: {self.document} "
                 f"amends {self.amended_document}"
             )
-        if self.event_type == self.EventType.UPDATED_IN_SOURCE:
-            return f"Updated in {self.source.slug}: {self.document}"
         return f"New document in {self.source.slug}: {self.document}"
 
 
