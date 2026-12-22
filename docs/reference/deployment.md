@@ -13,7 +13,7 @@ Settings are listed in [environment](environment.md), the hourly sync in [etl](e
 | Hourly sync | Heroku Scheduler, a one-off Basic dyno: `python src/manage.py sync_docs --all --trigger scheduler` | cents (under an hour a day) |
 | Email | Resend, from `noreply@birrai.tech` | 0 |
 | Answers | Groq, then Gemini | 0 |
-| Embeddings and scanned pages | Gemini | 0 |
+| Embeddings | Gemini | 0 |
 | Errors and the sync alarm | Sentry | 0 |
 
 The GitHub Student Pack covers $13 of Heroku a month. The domain's DNS is at its registrar.

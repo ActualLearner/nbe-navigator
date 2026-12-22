@@ -10,8 +10,11 @@ from unittest.mock import AsyncMock, patch
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
+from google.genai import types
 
 from core import llm
+from core.embeddings import GoogleGenAIEmbeddings
+from core.gemini import open_client
 from core.llm import (
     FallbackLLMClient,
     LLMClient,
@@ -281,6 +284,26 @@ class GeminiConfigTests(SimpleTestCase):
         ]
         self.assertEqual(timeouts, [10_000, 30_000])
 
+    def test_every_google_client_uses_the_version_that_has_our_models(self):
+        """v1, the SDK's default, has no gemini-flash-lite-latest (Dec 2026)."""
+        with patch("google.genai.Client") as client_cls:
+            llm.GeminiClient(model="gemini-flash-lite-latest", timeout=30)
+            llm.GeminiClient(model="gemini-flash-lite-latest")
+            GoogleGenAIEmbeddings(model="gemini-embedding-001", api_key="key")
+        versions = [
+            call.kwargs["http_options"].api_version
+            for call in client_cls.call_args_list
+        ]
+        self.assertEqual(versions, ["v1beta"] * 3)
+
+    def test_an_unreachable_provider_counts_as_unavailable(self):
+        """Or it would be tried first again on every question."""
+        nothing_listens = types.HttpOptions(base_url="http://127.0.0.1:9")
+        client = open_client("key", nothing_listens)
+        with self.assertRaises(Exception) as failure:
+            client.models.generate_content(model="gemini-test", contents="hi")
+        self.assertTrue(llm.is_unavailable_error(failure.exception))
+
     def test_json_mode_maps_to_response_mime_type(self):
         client = llm.GeminiClient(
             model="gemini-2.5-flash",
@@ -354,7 +377,8 @@ class ClientCloseTests(SimpleTestCase):
             client = llm.GeminiClient(model="gemini-2.5-flash")
             asyncio.run(client.aclose())
 
-        genai_client.assert_called_once_with(api_key="google-key", http_options=None)
+        genai_client.assert_called_once()
+        self.assertEqual(genai_client.call_args.kwargs["api_key"], "google-key")
         genai_client.return_value.aio.aclose.assert_awaited_once()
 
     @override_settings(GOOGLE_API_KEY="google-key")
