@@ -69,7 +69,28 @@ class LLMRouterAdapterTests(TestCase):
         self.assertIsNone(plan.topic_text)
 
     @override_settings(ROUTER_MODE="llm")
-    def test_build_plan_recovers_named_availability_topic(self):
+    def test_subject_must_come_from_the_question(self):
+        question = "How many directives cover Capital  Adequacy for banks?"
+        for subject, expected in (
+            ("capital adequacy", "capital adequacy"),
+            (None, None),
+            # Not in the question: the planner reads it from the question itself.
+            ("liquidity", "capital adequacy for banks"),
+        ):
+            with self.subTest(subject=subject):
+                raw = _payload(
+                    intents=["count"],
+                    categories=["Directives"],
+                    is_content_question=False,
+                    subject=subject,
+                )
+                with patch.object(
+                    llm_router, "_get_client", lambda raw=raw: _client(raw)
+                ):
+                    self.assertEqual(build_plan(question).subject, expected)
+
+    @override_settings(ROUTER_MODE="llm")
+    def test_build_plan_recovers_named_subject(self):
         raw = _payload(
             intents=["availability"],
             categories=["Directives"],
@@ -79,7 +100,7 @@ class LLMRouterAdapterTests(TestCase):
             plan = build_plan("Do you have the Space Laser directive?")
 
         self.assertIsNone(plan.topic_text)
-        self.assertEqual(plan.availability_topic, "space laser")
+        self.assertEqual(plan.subject, "space laser")
 
     @override_settings(ROUTER_MODE="llm")
     def test_build_plan_availability_preserves_structured_question_filters(self):
@@ -161,7 +182,7 @@ class LLMRouterAdapterTests(TestCase):
                     plan = build_plan(question)
                 ctx = build_structured_context(plan)
 
-                self.assertEqual(plan.availability_topic, topic)
+                self.assertEqual(plan.subject, topic)
                 self.assertEqual(ctx.total_count, len(expected_ids))
                 self.assertEqual(
                     [doc.id for doc in ctx.matched_documents], expected_ids
