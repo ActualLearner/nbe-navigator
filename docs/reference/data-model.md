@@ -91,10 +91,9 @@ Search runs vector-only when the query has no identifiers, or blends a vector
 arm with an identifier keyword arm using Reciprocal Rank Fusion when
 `exact_terms` finds identifiers. Metadata filters (`source_url`, `source`,
 `doc_kind`) apply to both arms. If the query embedding fails, search falls back
-to keyword-only ranking over `content_tsv` using
-`replace(plainto_tsquery('english', query)::text, ' & ', ' | ')::tsquery`,
-matching any term (OR), ranked by `ts_rank_cd` (tie-broken by
-`langchain_id`), with the same metadata filters; a stop-words-only query
+to keyword-only ranking: passages with any of the question's words, scored by
+how rare each word is in the collection, and half as much again if the document's
+title has it. The same metadata filters apply; a stop-words-only query
 returns no chunks.
 
 The embedding metadata includes:
