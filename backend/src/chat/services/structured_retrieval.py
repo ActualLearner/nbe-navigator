@@ -156,7 +156,19 @@ def _filter_by_windows(queryset, windows: tuple[DateWindow, ...]):
     combined = Q()
     for window in windows:
         combined |= _window_q(window)
-    return queryset.filter(combined).filter(upload_year__isnull=False)
+    in_window = combined & Q(upload_year__isnull=False)
+    return queryset.filter(in_window | _names_fiscal_year(windows))
+
+
+def _names_fiscal_year(windows: tuple[DateWindow, ...]) -> Q:
+    """Titles with a fiscal year: "Annual Report 2023-2024" came out in 2025."""
+    named = Q(pk__in=[])
+    for window in windows:
+        first, last = window.start_year, window.end_year
+        if last == first + 1:
+            years = rf"{first}\s*[-/–]\s*({last}|{last % 100:02d})([^0-9]|$)"
+            named |= Q(title__regex=years)
+    return named
 
 
 def _matched_documents(docs) -> tuple[MatchedDocument, ...]:

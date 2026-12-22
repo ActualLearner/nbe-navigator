@@ -9,7 +9,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
-from django.db.models import BooleanField, ExpressionWrapper, F, Q
+from django.conf import settings
+from django.db.models import BooleanField, ExpressionWrapper, F, Q, QuerySet
 from django.utils import timezone
 
 from alerts.services.events import (
@@ -23,14 +24,15 @@ from documents.connectors.base import (
     build_requests_session,
 )
 from documents.models import Document, Source
+from documents.services import ocr
 from documents.services.embedder import EmbedPass, embed_document
-from documents.services.embedding_lock import embedding_run_lock
+from documents.services.embedding_lock import embedding_run_lock, ocr_run_lock
 from documents.services.errors import (
     DailyQuotaError,
     EmbeddingDeferred,
     EmbeddingTooLarge,
 )
-from documents.services.extractor import extract_pdf_to_text
+from documents.services.extractor import extract_pdf_to_text, markdown_has_content
 from documents.services.html_harvester import harvest_html_page
 from documents.services.language_filter import (
     NON_ENGLISH_RATIO,
@@ -291,6 +293,98 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
     return summary
 
 
+def _laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:
+    """Order a backlog by use: rules before reports and news, then newest first."""
+    is_law = Q(category__iregex=r"directive|regulat|proclamation|guideline")
+    return queryset.order_by(
+        ExpressionWrapper(is_law, output_field=BooleanField()).desc(),
+        F("upload_year").desc(nulls_last=True),
+        F("upload_month").desc(nulls_last=True),
+        "-created_at",
+    )
+
+
+def read_scanned_documents(
+    source=None, deadline: float | None = None
+) -> tuple[int, int]:
+    """Read documents without a text layer by OCR; return (read, failed).
+
+    Each document is tried once: ``ocr_at`` is set even when no page has text.
+    A failed download or read waits like a failed harvest download. ``deadline``
+    stops new documents from starting; one that has started is finished.
+    """
+    if not ocr.is_available():
+        logger.warning("Tesseract is not installed; scanned documents stay unread.")
+        return 0, 0
+    with ocr_run_lock() as acquired:
+        if not acquired:
+            logger.info("Another pass is reading scans; skipping this pass.")
+            return 0, 0
+        return _read_scanned_documents(source, deadline)
+
+
+def _read_scanned_documents(
+    source: Source | None, deadline: float | None
+) -> tuple[int, int]:
+    """Run only after acquiring the shared OCR-stage lock."""
+    if deadline is None:
+        deadline = time.monotonic() + settings.OCR_PASS_SECONDS
+
+    scans = Document.objects.filter(
+        doc_kind=Document.DocKind.FILE,
+        extracted_markdown="",
+        # Amharic documents are stored without text too, but were readable.
+        english_extracted=True,
+        ocr_at__isnull=True,
+    ).filter(Q(next_fetch_at__isnull=True) | Q(next_fetch_at__lte=timezone.now()))
+    if source is not None:
+        scans = scans.filter(source=source)
+
+    read = failed = 0
+    http = build_requests_session()
+    for document in _one_at_a_time(_laws_first(scans)):
+        if time.monotonic() >= deadline:
+            logger.info("OCR time budget reached; stopping pass.")
+            break
+        started = time.monotonic()
+        label = document.title or document.filename
+        try:
+            time.sleep(INTER_REQUEST_DELAY)
+            pdf_path = download_pdf_to_file(
+                document.source_url, session=http, label=label
+            )
+            try:
+                markdown_text = ocr.ocr_pdf(pdf_path, title=label)
+            finally:
+                _delete_temp_pdf(pdf_path)
+        except Exception:
+            logger.exception("Could not read scan %s", document.source_url)
+            _record_fetch_failure(document)
+            failed += 1
+            continue
+
+        result = persist_extracted_markdown(document, markdown_text)
+        changes: dict[str, object] = {
+            "ocr_at": timezone.now(),
+            "fetch_failures": 0,
+            "next_fetch_at": None,
+        }
+        if markdown_has_content(result.markdown):
+            # Anything made from the document before had no text to go on.
+            changes |= {"summary": None, "embedded": False}
+        else:
+            changes["extracted_markdown"] = ""
+        Document.objects.filter(pk=document.pk).update(**changes)
+        read += 1
+        logger.info(
+            "Read scan %s: %d characters in %.0fs",
+            document.source_url,
+            len(result.markdown),
+            time.monotonic() - started,
+        )
+    return read, failed
+
+
 def embed_pending_documents(
     source=None, deadline: float | None = None
 ) -> tuple[int, int]:
@@ -352,9 +446,8 @@ def _embed_pending_documents(
     )
     if source is not None:
         queryset = queryset.filter(source=source)
-    # Newest first: a directive harvested today must not sit behind the
-    # multi-week backlog.
-    for doc in _one_at_a_time(queryset.order_by("-created_at")):
+    # A directive harvested today must not sit behind the multi-week backlog.
+    for doc in _one_at_a_time(_laws_first(queryset)):
         if embed_pass.expired():
             logger.info("Embedding time budget reached; stopping pass.")
             break

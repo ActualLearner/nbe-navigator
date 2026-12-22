@@ -14,6 +14,7 @@ Why pymupdf4llm:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 import fitz
@@ -56,6 +57,22 @@ def markdown_has_content(markdown_text: str | None) -> bool:
     )
 
 
+def pages_to_markdown(title: str, page_texts: Iterable[str]) -> str:
+    """Join page texts, in order, under numbered headings; "" when all are blank."""
+    page_blocks: list[str] = []
+    for page_number, text in enumerate(page_texts, start=1):
+        page_text = cleanup_markdown(text)
+        if page_text:
+            page_blocks.append(f"## Page {page_number}\n\n{page_text}")
+
+    if not page_blocks:
+        # No text layer at all (scanned PDF). Return "" — not a heading
+        # skeleton — so the document is stored as "attempted, no text".
+        return ""
+
+    return cleanup_markdown("\n\n".join([f"# {title}\n", *page_blocks]))
+
+
 def _extract_pdf(pdf: fitz.Document, title: str) -> str:
     """Shared extraction logic for both file and bytes entry points."""
     page_chunks = pymupdf_rag.to_markdown(
@@ -67,20 +84,9 @@ def _extract_pdf(pdf: fitz.Document, title: str) -> str:
         table_strategy="lines_strict",
     )
 
-    page_blocks: list[str] = []
     # One entry per page, in order. The library's own number changed its base
     # between releases, which once put every page label one too high.
-    for page_number, chunk in enumerate(page_chunks, start=1):
-        page_text = cleanup_markdown(chunk.get("text", ""))
-        if page_text:
-            page_blocks.append(f"## Page {page_number}\n\n{page_text.strip()}")
-
-    if not page_blocks:
-        # No text layer at all (scanned PDF). Return "" — not a heading
-        # skeleton — so the document is stored as "attempted, no text".
-        return ""
-
-    return cleanup_markdown("\n\n".join([f"# {title}\n", *page_blocks]))
+    return pages_to_markdown(title, (chunk.get("text", "") for chunk in page_chunks))
 
 
 def extract_pdf_to_text(pdf_path: Path | str, title: str | None = None) -> str:

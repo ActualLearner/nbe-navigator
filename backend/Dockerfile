@@ -5,6 +5,8 @@ FROM python:3.12-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
   gcc \
   libpq-dev \
+  tesseract-ocr \
+  tesseract-ocr-amh \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -304,3 +304,9 @@
     align-items: flex-start;
   }
 }
+
+.publication-scan-note {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  line-height: 1.6;
+}
