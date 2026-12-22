@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 from django.conf import settings
 from django.db.models import BooleanField, ExpressionWrapper, F, Q, QuerySet
+from django.db.models.functions import Length
 from django.utils import timezone
 
 from alerts.services.events import (
@@ -293,11 +294,31 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
     return summary
 
 
+_IS_LAW = ExpressionWrapper(
+    Q(category__iregex=r"directive|regulat|proclamation|guideline"),
+    output_field=BooleanField(),
+)
+
+
+def _short_laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:
+    """Order the embedding backlog so each day's budget covers the most documents.
+
+    Rules come first, and what was registered this week goes ahead of the older
+    ones. Then the shortest: one long report costs as much as 50 directives.
+    """
+    is_new = ExpressionWrapper(
+        Q(created_at__gte=timezone.now() - timedelta(days=7)),
+        output_field=BooleanField(),
+    )
+    return queryset.order_by(
+        _IS_LAW.desc(), is_new.desc(), Length("extracted_markdown"), "pk"
+    )
+
+
 def _laws_first(queryset: QuerySet[Document]) -> QuerySet[Document]:
     """Order a backlog by use: rules before reports and news, then newest first."""
-    is_law = Q(category__iregex=r"directive|regulat|proclamation|guideline")
     return queryset.order_by(
-        ExpressionWrapper(is_law, output_field=BooleanField()).desc(),
+        _IS_LAW.desc(),
         F("upload_year").desc(nulls_last=True),
         F("upload_month").desc(nulls_last=True),
         "-created_at",
@@ -446,8 +467,7 @@ def _embed_pending_documents(
     )
     if source is not None:
         queryset = queryset.filter(source=source)
-    # A directive harvested today must not sit behind the multi-week backlog.
-    for doc in _one_at_a_time(_laws_first(queryset)):
+    for doc in _one_at_a_time(_short_laws_first(queryset)):
         if embed_pass.expired():
             logger.info("Embedding time budget reached; stopping pass.")
             break

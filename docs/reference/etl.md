@@ -165,8 +165,9 @@ Document.objects.filter(embedded=False)
     .exclude(extracted_markdown="")
 ```
 
-Rules come first, then the newest documents, so a directive harvested today is not
-queued behind the backlog. For each document:
+Rules come first, then whatever was registered in the last seven days, then the
+shortest. A directive harvested today does not wait behind the backlog, and the daily
+budget covers as many documents as it can. For each document:
 
 1. Split the persisted Markdown into chunks.
 2. Call the Gemini embedding provider through google-genai.
@@ -178,7 +179,7 @@ in `EmbeddingUsage` against `EMBED_DAILY_CHUNK_BUDGET`. Per-minute 429s wait
 out the provider's retry hint (capped at 90 s) and retry the same batch; a
 daily quota signal raises `DailyQuotaError` and stops the stage cleanly. A
 document that does not fit today's remaining budget is deferred without
-deleting its old chunks, so it keeps them and stays first in line tomorrow. A
+deleting its old chunks, and is tried again in the next run. A
 document larger than the whole daily budget is an error. The stage stops
 starting new documents after `EMBED_PASS_SECONDS`, and `sync_docs` caps the
 deadline so the stage finishes before the next hourly scheduler run. The
@@ -262,7 +263,7 @@ Rate limiting applies to embedding and summarization, not to PDF discovery.
 
 Embedding behavior:
 
-- Process documents sequentially, newest-first.
+- Process documents one at a time: rules, then new ones, then the shortest.
 - Batch chunks using `CHUNKS_PER_BATCH`.
 - Pace batches with `EMBED_CHUNKS_PER_MINUTE` (default 60) to leave per-minute
   headroom for chat question embeddings.
