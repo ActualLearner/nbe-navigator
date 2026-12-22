@@ -315,17 +315,6 @@ class EmbedDocumentBudgetTests(TestCase):
 
 class EmbedPendingQuotaTests(TransactionTestCase):
     def setUp(self):
-        # The migration tests deliberately leave historical schemas behind.
-        # These cross-thread tests use live models and committed rows.
-        from django.db import connection
-        from django.db.migrations.executor import MigrationExecutor
-
-        executor = MigrationExecutor(connection)
-        targets = executor.loader.graph.leaf_nodes()
-        # Re-run source seeding as well: TransactionTestCase flushes those
-        # rows and later vocabulary migrations require them to exist.
-        executor.migrate([("documents", "0004_document_publication_date")])
-        MigrationExecutor(connection).migrate(targets)
         self.today = pacific_today()
 
     def tearDown(self):

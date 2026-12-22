@@ -63,6 +63,9 @@ NBE_CATEGORY_VOCAB: tuple[dict, ...] = (
 class NbePdfConnector(WordPressConnector):
     slug: ClassVar[str] = "nbe"
     seeds: ClassVar[tuple[PdfSeed, ...]] = NBE_PDF_SEEDS
+    # The bank's web developer built the site on their own host. Listings still
+    # link there, but the host is gone; the same paths work on nbe.gov.et.
+    moved_hosts: ClassVar[dict[str, str]] = {"ebn.unravelplc.com": "nbe.gov.et"}
 
 
 # Configured informational pages (#70, D3): stable English HTML content pages

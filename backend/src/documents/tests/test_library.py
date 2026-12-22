@@ -42,6 +42,9 @@ class LibraryStatusTests(TestCase):
         _document("b")
         _document("c", source=source("mor"), embedded=True)
         _document("page", embedded=True, doc_kind=Document.DocKind.HTML_PAGE)
+        copy = _document("copy", doc_kind=Document.DocKind.DUPLICATE)
+        self.assertEqual(self.client.get(f"/api/documents/{copy.pk}/").status_code, 404)
+        self.assertEqual(self.client.get("/api/documents/").json()["count"], 3)
         status = self._status()
         self.assertEqual((status["documents"], status["searchable"]), (3, 2))
         by_slug = {s["slug"]: s for s in status["sources"]}

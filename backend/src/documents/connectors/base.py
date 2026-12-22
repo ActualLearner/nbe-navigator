@@ -13,7 +13,7 @@ import re
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import ClassVar, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunsplit
@@ -391,6 +391,16 @@ class WordPressConnector(Connector):
 
     seeds: ClassVar[tuple[PdfSeed, ...]] = ()
     max_pages: ClassVar[int] = MAX_PAGES_PER_SEED
+    # Hosts the site still links to by mistake, and the host that has the files.
+    moved_hosts: ClassVar[dict[str, str]] = {}
+
+    def _at_current_host(self, item: DiscoveredItem) -> DiscoveredItem:
+        parts = urlsplit(item.source_url)
+        host = self.moved_hosts.get(parts.netloc.lower())
+        if not host:
+            return item
+        moved = parts._replace(scheme="https", netloc=host)
+        return replace(item, source_url=urlunsplit(moved))
 
     def discover(self) -> Iterable[DiscoveredItem]:
         self.pages_visited = 0
@@ -426,6 +436,8 @@ class WordPressConnector(Connector):
             page_direct, page_detail = discover_pdf_links(
                 response.text, page_url, seed.category
             )
+
+            page_direct = [self._at_current_host(pdf) for pdf in page_direct]
 
             new_links = 0
             for pdf in page_direct:
@@ -473,7 +485,7 @@ class WordPressConnector(Connector):
                 timeout=self.timeout,
             )
             if detail_pdf:
-                direct_pdfs.append(detail_pdf)
+                direct_pdfs.append(self._at_current_host(detail_pdf))
             else:
                 logger.warning("No PDF found on detail page %s", detail_url)
                 self.errors.append(f"{detail_url}: no PDF found on detail page")

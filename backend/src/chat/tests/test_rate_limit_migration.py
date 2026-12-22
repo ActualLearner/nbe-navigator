@@ -1,24 +1,16 @@
 from datetime import UTC, datetime
 
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from django.db import IntegrityError, transaction
 
+from documents.tests.migration_case import MigrationTestCase
 from users.tests import create_test_user
 
 
-class RateLimitWindowMigrationTests(TransactionTestCase):
+class RateLimitWindowMigrationTests(MigrationTestCase):
     old_target = [("chat", "0008_chattransfertoken")]
     new_target = [("chat", "0009_ratelimitcounter_window_kind")]
 
-    def _migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
     def test_legacy_usage_is_preserved_and_rollback_keeps_usage(self):
-        latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
-        self.addCleanup(self._migrate, latest)
         user = create_test_user(email="migration@example.com")
         old_apps = self._migrate(self.old_target)
         OldCounter = old_apps.get_model("chat", "RateLimitCounter")

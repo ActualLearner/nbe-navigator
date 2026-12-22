@@ -99,7 +99,7 @@ class SourceCategoryGroupsView(APIView):
 
     def get(self, request):
         rows = (
-            Document.objects.exclude(doc_kind=Document.DocKind.HTML_PAGE)
+            Document.objects.publications()
             .exclude(category="")
             .exclude(category__isnull=True)
             .values("source__slug", "source__name", "category")
@@ -457,15 +457,11 @@ class DocumentDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get_object(self, pk: int, *, include_markdown: bool):
-        documents = Document.objects.all()
+        documents = Document.objects.publications()
         if not include_markdown:
             documents = documents.without_text()
         try:
-            return (
-                documents.exclude(doc_kind=Document.DocKind.HTML_PAGE)
-                .select_related("source")
-                .get(pk=pk)
-            )
+            return documents.select_related("source").get(pk=pk)
         except Document.DoesNotExist as exc:
             raise NotFound("Document not found.") from exc
 

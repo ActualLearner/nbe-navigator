@@ -5,9 +5,7 @@ entries. Names are the exact ``Document.category`` strings retrieval filters
 on; aliases are synonym phrases chat's question signals must also recognize.
 """
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 
 from documents.connectors.ecma import ECMA_CATEGORY_VOCAB
 from documents.connectors.esx import ESX_CATEGORY_VOCAB
@@ -16,6 +14,7 @@ from documents.connectors.nbe import NBE_CATEGORY_VOCAB, NBE_PDF_SEEDS
 from documents.models import Source
 from documents.services.vocabulary import active_category_vocab
 from documents.tests import factories
+from documents.tests.migration_case import MigrationTestCase
 
 
 class SourceCategoryVocabFieldTests(TestCase):
@@ -47,14 +46,9 @@ class SourceCategoryVocabFieldTests(TestCase):
         )
 
 
-class CategoryVocabSeedMigrationTests(TransactionTestCase):
+class CategoryVocabSeedMigrationTests(MigrationTestCase):
     migrate_from = [("documents", "0006_harvestrun")]
     migrate_to = [("documents", "0007_source_category_vocab")]
-
-    def _migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
 
     def test_nbe_row_is_seeded_with_full_vocabulary(self):
         old_apps = self._migrate(self.migrate_from)

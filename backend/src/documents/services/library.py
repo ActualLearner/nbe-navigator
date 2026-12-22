@@ -41,9 +41,7 @@ def library_documents() -> QuerySet[DatedDocument]:
     stats or feed.
     """
     return with_publication_parts(
-        Document.objects.without_text()
-        .exclude(doc_kind=Document.DocKind.HTML_PAGE)
-        .select_related("source")
+        Document.objects.publications().without_text().select_related("source")
     )
 
 
@@ -97,7 +95,7 @@ def source_statuses() -> list[SourceStatus]:
         .values_list("source_id")
         .annotate(Max("finished_at"))
     )
-    in_library = ~Q(documents__doc_kind=Document.DocKind.HTML_PAGE)
+    in_library = Q(documents__doc_kind=Document.DocKind.FILE)
     sources = (
         Source.objects.filter(active=True)
         .annotate(

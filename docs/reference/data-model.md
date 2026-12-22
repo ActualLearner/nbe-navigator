@@ -19,6 +19,7 @@ NBE seed pages.
 | `category` | CharField, blank | Category from the configured seed. |
 | `upload_year` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
 | `upload_month` | PositiveSmallIntegerField, nullable | Parsed from `/uploads/YYYY/MM/` when available. |
+| `doc_kind` | CharField | `file`, `html_page` (read only to answer questions) or `duplicate` (the same file at a second address). People see and count only `file`: start such queries from `Document.objects.publications()`. |
 | `embedded` | BooleanField | True after vectors have been written to pgvector. |
 | `english_extracted` | BooleanField | False when the extracted text is >90% Ethiopic (#69, D4/D5); those documents are excluded from embedding but remain listed in the index. |
 | `extracted_markdown` | TextField, nullable | Durable, **English-only** Markdown extracted from the document. |

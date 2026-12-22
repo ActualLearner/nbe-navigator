@@ -9,6 +9,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from core.llm import LLMUnavailableError, ProviderAuthError, is_auth_error
+from documents.connectors.nbe import NbePdfConnector
 from documents.models import Document, HarvestRun
 from documents.services import etl
 from documents.services.pdf_harvester import HarvestSummary
@@ -55,6 +56,21 @@ class QuickDiscoveryTests(TestCase):
         urls, requested = self._discover(quick=False, known=known)
         self.assertEqual(len(requested), 4)  # pages 1-3 plus the empty terminator
         self.assertEqual(len(urls), 5)
+
+    def test_files_linked_on_the_banks_dead_host_are_read_from_its_own(self):
+        dead = "https://ebn.unravelplc.com/uploads/2025/01"
+        self.pages = {
+            1: _pdf_anchor(f"{dead}/a.pdf", "A") + _pdf_anchor(f"{BASE}/a.pdf", "A"),
+            2: _pdf_anchor(f"{dead}/b.pdf", "B"),
+        }
+        with patch.object(
+            _DirectivesConnector, "moved_hosts", NbePdfConnector.moved_hosts
+        ):
+            urls, _ = self._discover(quick=False, known=set())
+            self.assertEqual(urls, [f"{BASE}/a.pdf", f"{BASE}/b.pdf"])
+            # Known under the live address, so the hourly run stops at page 1.
+            _, requested = self._discover(quick=True, known={f"{BASE}/a.pdf"})
+            self.assertEqual(len(requested), 1)
 
     def test_quick_skips_known_detail_pages(self):
         detail_known = "https://nbe.gov.et/files/known-directive/"
