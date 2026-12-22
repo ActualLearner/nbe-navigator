@@ -306,12 +306,16 @@ def _plan_from_payload(
     wants_availability = "availability" in intents
     wants_list = "list" in intents
     intent = _primary_intent(intents)
+    named = detect_categories(question)
     if intent == "fact":
         # A guessed type hides the answer: "What is the reserve requirement?"
         # searched only regulations, but a directive sets it. Lists and counts
         # keep the guess, which maps words like "laws" to a type.
-        named = detect_categories(question)
         categories = tuple(name for name in categories if name in named)
+    elif not is_content:
+        # Without the type it names, "How many directives are in the collection?"
+        # counts every document.
+        categories = categories or named
 
     return QueryPlan(
         intent=intent,

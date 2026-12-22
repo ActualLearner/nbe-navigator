@@ -112,6 +112,26 @@ class LLMRouterAdapterTests(TestCase):
                 )
 
     @override_settings(ROUTER_MODE="llm")
+    def test_a_type_the_model_missed_comes_from_the_question(self):
+        for question, about_content, expected in (
+            (
+                "How many directives are in the collection?",
+                False,
+                ("Directives", "Domestic Directives"),
+            ),
+            ("How many documents are there?", False, ()),
+            # Here the words are part of the topic and not the type wanted.
+            ("Which rules do banks' annual reports follow?", True, ()),
+        ):
+            with self.subTest(question=question):
+                raw = _payload(is_content_question=about_content)
+                with patch.object(
+                    llm_router, "_get_client", lambda raw=raw: _client(raw)
+                ):
+                    plan = llm_build_plan(question)
+                self.assertCountEqual(plan.categories, expected)
+
+    @override_settings(ROUTER_MODE="llm")
     def test_build_plan_recovers_named_subject(self):
         raw = _payload(
             intents=["availability"],

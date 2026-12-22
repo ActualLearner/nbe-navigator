@@ -105,13 +105,19 @@ moves the call to the next entry and cools the failed entry down, so later
 calls skip it. A stream that breaks off starts over on the next entry. A bare model
 id means Groq. A provider whose key is empty is skipped.
 
+Groq's free plan gives each model 100 requests and 200,000 tokens a day and 8,000
+tokens a minute (its response headers and
+[documentation](https://console.groq.com/docs/rate-limits), December 2026). One answer
+uses 3,000 to 3,500 tokens and reserves 2,048 more, so a model gives one or two answers
+a minute and about 60 a day.
+
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GROQ_MODEL` | `openai/gpt-oss-120b` | Primary model; first entry of both chains. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | The model that answers. Its free requests are kept for that. |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | First Gemini fallback. |
 | `GEMINI_FAST_MODEL` | `gemini-flash-lite-latest` | Later Gemini fallback; a self-updating alias, so it survives model retirements. |
-| `LLM_CHAIN` | `groq:$GROQ_MODEL,gemini:$GEMINI_MODEL,gemini:$GEMINI_FAST_MODEL,groq:openai/gpt-oss-20b` | Chain for answers, rephrasing and summaries. |
-| `LLM_ROUTER_CHAIN` | `groq:$GROQ_MODEL,gemini:$GEMINI_MODEL` | Chain for the question router (short, because the regex planner is its fallback). |
+| `LLM_CHAIN` | `groq:$GROQ_MODEL,gemini:$GEMINI_MODEL,groq:qwen/qwen3.8-27b,gemini:$GEMINI_FAST_MODEL,groq:openai/gpt-oss-20b` | Chain for answers and summaries. |
+| `LLM_ROUTER_CHAIN` | `groq:openai/gpt-oss-20b` | Chain for the small jobs before an answer: sorting the question (then the regex planner) and rewriting a follow-up (then `LLM_CHAIN`). |
 | `LLM_TIMEOUT_SECONDS` | `30` | Per-provider request timeout for answers. |
 | `LLM_COOLDOWN_SECONDS` | `60` | How long a rate-limited, failing or timed-out model is skipped. |
 | `LLM_AUTH_COOLDOWN_SECONDS` | `600` | How long a provider is skipped after it rejects its key. Restarting the app (any `heroku config:set`) clears every cooldown. |

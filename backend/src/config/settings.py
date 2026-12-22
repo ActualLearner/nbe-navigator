@@ -89,17 +89,17 @@ OCR_PASS_SECONDS = int(os.environ.get("OCR_PASS_SECONDS", "600"))
 # Provider fallback chains (core.llm.build_llm): each call tries these
 # "provider:model" entries in order. A rejected key, rate limit, outage or
 # timeout moves the call to the next entry and cools the failed one down.
-# Groq meters each model separately, so its small model is a real fallback.
+# Groq's free plan gives each model its own 100 requests a day (Dec 2026), so its
+# other models are real fallbacks.
 LLM_CHAIN = os.environ.get(
     "LLM_CHAIN",
-    f"groq:{GROQ_MODEL},gemini:{GEMINI_MODEL},gemini:{GEMINI_FAST_MODEL},"
-    "groq:openai/gpt-oss-20b",
+    f"groq:{GROQ_MODEL},gemini:{GEMINI_MODEL},groq:qwen/qwen3.8-27b,"
+    f"gemini:{GEMINI_FAST_MODEL},groq:openai/gpt-oss-20b",
 )
-# The router is one short JSON classification with a regex fallback, so its
-# chain stays short: a slow fallback costs more than the regex planner.
-LLM_ROUTER_CHAIN = os.environ.get(
-    "LLM_ROUTER_CHAIN", f"groq:{GROQ_MODEL},gemini:{GEMINI_MODEL}"
-)
+# Small jobs before an answer: sorting the question and rewriting a follow-up. Not
+# with GROQ_MODEL, whose requests are for answers. One model is enough: the regex
+# planner takes over from it, and Qwen's JSON was broken 2 times in 14 (Dec 2026).
+LLM_ROUTER_CHAIN = os.environ.get("LLM_ROUTER_CHAIN", "groq:openai/gpt-oss-20b")
 LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
 LLM_COOLDOWN_SECONDS = int(os.environ.get("LLM_COOLDOWN_SECONDS", "60"))
 LLM_AUTH_COOLDOWN_SECONDS = int(os.environ.get("LLM_AUTH_COOLDOWN_SECONDS", "600"))
