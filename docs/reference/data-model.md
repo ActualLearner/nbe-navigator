@@ -32,6 +32,10 @@ Indexes:
 
 - `source_url`
 - `embedded`
+- `search_vector` (GIN), a column Postgres generates from the title, filename, category,
+  summary and the first 300,000 characters of the text. It is not a model field, because
+  Django would then send it with every row. Only `documents.services.library_search`
+  reads it.
 
 Invariants:
 

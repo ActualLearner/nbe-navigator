@@ -95,6 +95,35 @@ describe('document index clarity and filters', () => {
     expect(status).toHaveTextContent(/2\s+(documents|results)/i)
   })
 
+  it('ranks a search by best match until another order is picked', async () => {
+    await renderIndex('/documents?q=reserve')
+    const order = screen.getByRole('combobox', { name: 'Sort documents' })
+    expect(order).toHaveTextContent('Best match')
+    // The API's default for a search, so an older API never sees an unknown value.
+    expect(api.documents.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'reserve', sort: '' }))
+    expect(queryParams().has('sort')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    await waitFor(() => expect(order).toHaveTextContent('Newest published'))
+    expect(api.documents.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '', sort: '-upload_year' }))
+  })
+
+  it('keeps an order that was picked for the search', async () => {
+    await renderIndex('/documents?q=reserve&sort=title')
+    expect(screen.getByRole('combobox', { name: 'Sort documents' })).toHaveTextContent('Title A–Z')
+    expect(api.documents.list).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'title' }))
+  })
+
+  it('says when a result matched in its text and not its title', async () => {
+    api.documents.list.mockResolvedValue(response({
+      results: [documents[0], { ...documents[1], found_in_text: true }],
+    }))
+    await renderIndex('/documents?q=exchange')
+    const row = title => within(screen.getByRole('link', { name: title }).closest('article'))
+    expect(row('Reporting template').getByText('Found in the text')).toBeInTheDocument()
+    expect(row('Foreign exchange directive').queryByText('Found in the text')).not.toBeInTheDocument()
+  })
+
   it('prevents empty, incomplete and reversed custom year ranges', async () => {
     await renderIndex()
     const { from, to, apply } = openYears()

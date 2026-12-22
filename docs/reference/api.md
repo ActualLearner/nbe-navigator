@@ -96,7 +96,7 @@ Query parameters:
 
 | Parameter | Values |
 |-----------|--------|
-| `q` | Text search across title, filename, category, source URL, and summary. |
+| `q` | Full-text search over title, filename, category, summary and the document's text. Every word must match, in any order; the last one may be half typed. |
 | `category` | Exact category value; comma-separated values multi-select. |
 | `source` | Source slug (e.g. `nbe`); comma-separated slugs (`nbe,esx`) multi-select (#76). Unknown slugs match nothing. |
 | `embedded` | `true` or `false`. |
@@ -106,7 +106,7 @@ Query parameters:
 | `recent` | `week`, `month`, or `quarter`, based on discovery date. |
 | `year_from` | Minimum upload year. |
 | `year_to` | Maximum upload year. |
-| `sort` | `-created_at`, `created_at`, `-upload_year`, `upload_year`, `title`, `-title`, `category`, `-category`, `filename`, `-filename`. |
+| `sort` | `relevance` (the default with `q`: title matches newest first, then text by relevance), `-created_at` (the default without), `created_at`, `-upload_year`, `upload_year`, `title`, `-title`, `category`, `-category`, `filename`, `-filename`. |
 | `page` | Page number. |
 | `page_size` | Page size, capped by the paginator. |
 
@@ -115,7 +115,8 @@ available file types, a `sources` facet (slug, name, and document count per
 institution, computed excluding the source filter itself), the filtered
 upload-year range, embedded counts, document stats, richer computed metadata,
 and whether each row is saved by the current user. Each result row carries its
-institution as `source_slug` / `source_name` (#76).
+institution as `source_slug` / `source_name` (#76). `found_in_text` is true for a
+search result that matched in its text and not in its title.
 
 Legacy compatibility: `GET /api/` currently serves the same document index.
 
