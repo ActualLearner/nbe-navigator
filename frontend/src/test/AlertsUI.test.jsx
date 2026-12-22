@@ -3,7 +3,6 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
 import AlertBell from '../components/alerts/AlertBell'
 import AlertDrawer from '../components/alerts/AlertDrawer'
-import { ToastProvider } from '../context/ToastContext'
 import { api } from '../lib/api'
 
 // Mock API
@@ -40,9 +39,7 @@ describe('AlertBell component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertBell user={{ id: 'user-1' }} />
-        </ToastProvider>
+        <AlertBell user={{ id: 'user-1' }} />
       </BrowserRouter>
     )
 
@@ -73,13 +70,11 @@ describe('AlertBell component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertBell user={{ id: 'user-1' }} />
-        </ToastProvider>
+        <AlertBell user={{ id: 'user-1' }} />
       </BrowserRouter>
     )
 
-    const bellBtn = await screen.findByTitle('Notifications')
+    const bellBtn = await screen.findByRole('button', { name: /notifications/i })
     fireEvent.click(bellBtn)
 
     await waitFor(() => {
@@ -95,13 +90,11 @@ describe('AlertBell component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertBell user={{ id: 'user-1' }} />
-        </ToastProvider>
+        <AlertBell user={{ id: 'user-1' }} />
       </BrowserRouter>
     )
 
-    const bellBtn = await screen.findByTitle('Notifications')
+    const bellBtn = await screen.findByRole('button', { name: /notifications/i })
     fireEvent.click(bellBtn)
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
@@ -122,9 +115,7 @@ describe('AlertDrawer component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
-        </ToastProvider>
+        <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
       </BrowserRouter>
     )
 
@@ -157,9 +148,7 @@ describe('AlertDrawer component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={onUnreadCountChange} />
-        </ToastProvider>
+        <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={onUnreadCountChange} />
       </BrowserRouter>
     )
 
@@ -200,9 +189,7 @@ describe('AlertDrawer component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={onUnreadCountChange} />
-        </ToastProvider>
+        <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={onUnreadCountChange} />
       </BrowserRouter>
     )
 
@@ -259,9 +246,7 @@ describe('AlertDrawer component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
-        </ToastProvider>
+        <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
       </BrowserRouter>
     )
 
@@ -305,9 +290,7 @@ describe('AlertDrawer component', () => {
 
     render(
       <BrowserRouter>
-        <ToastProvider>
-          <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
-        </ToastProvider>
+        <AlertDrawer open={true} onOpenChange={() => {}} onUnreadCountChange={() => {}} />
       </BrowserRouter>
     )
 

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import ChatPage from '../pages/ChatPage'
-import { toast } from '../hooks/useToast'
+import { toast } from '../lib/toast'
 import { api } from '../lib/api'
 import { apiError } from '../lib/errors'
 
@@ -17,7 +17,7 @@ vi.mock('../lib/api', () => ({
   },
 }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => auth }))
-vi.mock('../hooks/useToast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../lib/posthog', () => ({ trackQuestionSent: vi.fn() }))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))

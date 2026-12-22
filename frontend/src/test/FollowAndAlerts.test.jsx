@@ -15,7 +15,7 @@ vi.mock('../lib/api', () => ({
   },
   getErrorMessage: (error, fallback) => fallback,
 }))
-vi.mock('../hooks/useToast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const SOURCES = [{ slug: 'nbe', name: 'National Bank of Ethiopia' }, { slug: 'mor', name: 'Ministry of Revenue' }]
 

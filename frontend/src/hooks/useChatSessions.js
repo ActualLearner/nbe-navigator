@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { getErrorMessage } from '../lib/errors'
 import { useAuth } from './useAuth'
-import { toast } from './useToast'
+import { toast } from '../lib/toast'
 
 /** The reader's chats, newest first. Opening the page makes a visitor a guest. */
 export function useChatSessions() {

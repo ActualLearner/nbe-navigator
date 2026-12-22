@@ -16,7 +16,7 @@ vi.mock('../lib/api', () => ({
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'reader' }, loading: false }),
 }))
-vi.mock('../hooks/useToast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../lib/posthog', () => ({ trackDocumentOpened: vi.fn(), trackQuestionSent: vi.fn() }))
 vi.mock('../data/documents', () => {
   const documents = [1, 2].map(id => ({ id, title: `Document ${id}`, source_url: `https://nbe.gov.et/${id}.pdf` }))

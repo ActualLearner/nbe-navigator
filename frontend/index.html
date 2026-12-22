@@ -23,11 +23,10 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/brand/favicon-birr-192.png" />
   <link rel="manifest" href="/brand/site.webmanifest" />
   <link rel="alternate" type="application/rss+xml" title="Birr AI: new official documents" href="/feed.xml" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Space+Grotesk:wght@500;600;700&display=swap"
-    rel="stylesheet" />
+  <!-- The two typefaces every page starts with; the rest load when used (main.jsx). -->
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/dm-sans/files/dm-sans-latin-400-normal.woff2" />
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2" />
+  <link rel="preconnect" crossorigin href="%VITE_API_URL%" />
 </head>
 
 <body>

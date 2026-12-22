@@ -50,7 +50,7 @@ for (const [path, text, { returning = false } = {}] of PAGES) {
     const problems = []
     page.on('pageerror', error => problems.push(error.message))
     page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
-    // Nothing leaves the machine: the API is faked, and web fonts come back empty.
+    // Nothing leaves the machine: the API is faked.
     await page.route(url => url.origin !== baseURL, route => {
       const url = new URL(route.request().url())
       return url.port === '8000'
