@@ -5,7 +5,7 @@ import { getErrorMessage } from '../lib/errors'
 import { trackQuestionSent } from '../lib/posthog'
 import { useAuth } from './useAuth'
 import { useStableCallback } from './useStableCallback'
-import { toast } from './useToast'
+import { toast } from '../lib/toast'
 
 /** Collects streamed text and shows it once per frame; words arrive faster than that. */
 function oncePerFrame(show) {

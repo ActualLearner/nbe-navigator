@@ -4,7 +4,7 @@ import { Bell, Loader2, Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { toast } from '../../hooks/useToast'
+import { toast } from '../../lib/toast'
 import { api, getErrorMessage } from '../../lib/api'
 
 function Row({ children, removeLabel, onRemove }) {

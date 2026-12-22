@@ -11,7 +11,7 @@ vi.mock('../lib/api', () => ({
   getErrorMessage: (error, fallback) => fallback,
 }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => authState }))
-vi.mock('../hooks/useToast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../lib/posthog', () => ({ trackDocumentOpened: vi.fn() }))
 vi.mock('../data/documents', () => ({
   allDocuments: [],

@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { api, getErrorMessage } from '../../lib/api'
-import { toast } from '../../hooks/useToast'
+import { toast } from '../../lib/toast'
 import { formatPublicationLabel } from '../../lib/format'
 import { cn } from '../../lib/utils'
 

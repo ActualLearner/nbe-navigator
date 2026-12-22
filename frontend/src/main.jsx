@@ -1,6 +1,11 @@
 import { ViteReactSSG } from 'vite-react-ssg'
 import { routes } from './App.jsx'
 import { mount } from './mount.jsx'
+// One weight for the whole app, served by us: a page doesn't wait for another host.
+import '@fontsource/dm-sans/400.css'
+import '@fontsource/dm-sans/400-italic.css'
+import '@fontsource/space-grotesk/500.css'
+import '@fontsource/dm-mono/400.css'
 import './index.css'
 
 const root = typeof document === 'undefined' ? null : document.getElementById('root')

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Bell, BellRing } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { toast } from '../../hooks/useToast'
+import { toast } from '../../lib/toast'
 import { api, getErrorMessage } from '../../lib/api'
 
 /**

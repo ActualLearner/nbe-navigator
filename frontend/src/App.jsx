@@ -4,9 +4,9 @@ import { useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from './hooks/useAuth'
 import { trackPageview } from './lib/posthog'
-import { ToastProvider } from './context/ToastContext'
 import ToastContainer from './components/ToastContainer'
 import ConsentBanner from './components/ConsentBanner'
+import PageError from './components/PageError'
 import { topics } from './data/topics'
 
 function LoadingScreen() {
@@ -39,7 +39,7 @@ function AnalyticsPageviews() {
 
 function RootLayout() {
   return (
-    <ToastProvider>
+    <>
       {/* Default head; per-route <Seo> overrides title/description where present. */}
       <Head>
         <title>Birr AI</title>
@@ -52,7 +52,7 @@ function RootLayout() {
       <Outlet />
       <ToastContainer />
       <ConsentBanner />
-    </ToastProvider>
+    </>
   )
 }
 
@@ -64,6 +64,7 @@ function RootLayout() {
 export const routes = [
   {
     element: <RootLayout />,
+    errorElement: <PageError />,
     children: [
       {
         index: true,
