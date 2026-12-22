@@ -33,8 +33,10 @@ function pick(doc) {
     upload_month: doc.upload_month || null,
     file_type: doc.file_type || 'file',
     source_url: doc.source_url || '',
+    source_name: doc.source_name || '',
     source_host: doc.source_host || '',
     source_page: doc.source_page || '',
+    created_at: doc.created_at || null,
     updated_at: doc.updated_at || null,
   }
 }

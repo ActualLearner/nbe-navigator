@@ -3,9 +3,9 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from django.db.models import Count, F, IntegerField, Max, Min, Q, Value
-from django.db.models.functions import Coalesce, ExtractDay, ExtractMonth, ExtractYear
+from django.db.models import Count, F, Max, Min, Q
 from django.utils import timezone
+from django.utils.cache import patch_cache_control
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -15,6 +15,11 @@ from rest_framework.views import APIView
 
 from .models import Document, SavedDocument, Source
 from .serializers import DocumentDetailSerializer, DocumentSerializer, SourceSerializer
+from .services.library import (
+    library_documents,
+    newest_published_first,
+    source_statuses,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +63,26 @@ class SourceListView(APIView):
             .order_by("slug")
         )
         return Response(SourceSerializer(queryset, many=True).data)
+
+
+class LibraryStatusView(APIView):
+    """How fresh the library is and how much of it can be searched (#267)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        sources = source_statuses()
+        checks = [s["last_checked_at"] for s in sources if s["last_checked_at"]]
+        response = Response(
+            {
+                "last_checked_at": max(checks, default=None),
+                "documents": sum(s["documents"] for s in sources),
+                "searchable": sum(s["searchable"] for s in sources),
+                "sources": sources,
+            }
+        )
+        patch_cache_control(response, public=True, max_age=60)
+        return response
 
 
 class SourceCategoryGroupsView(APIView):
@@ -130,33 +155,6 @@ def _apply_file_type_filter(queryset, file_type: str):
     return queryset.filter(
         Q(filename__iendswith=f".{file_type}")
         | Q(source_url__iendswith=f".{file_type}")
-    )
-
-
-def _with_publication_parts(queryset):
-    """Annotate the best-known publication year/month/day for sort/filter.
-
-    Prefers the content-parsed publication_date; falls back to the WordPress
-    upload-path year/month (day pinned to 1). Kept as integer parts rather
-    than a synthesized date because date construction (make_date) is
-    Postgres-only and CI runs the suite on SQLite. Harvest date (created_at)
-    is deliberately never mixed into publication logic.
-    """
-    return queryset.annotate(
-        pub_year=Coalesce(
-            ExtractYear("publication_date"),
-            F("upload_year"),
-            output_field=IntegerField(),
-        ),
-        pub_month=Coalesce(
-            ExtractMonth("publication_date"),
-            F("upload_month"),
-            Value(1),
-            output_field=IntegerField(),
-        ),
-        pub_day=Coalesce(
-            ExtractDay("publication_date"), Value(1), output_field=IntegerField()
-        ),
     )
 
 
@@ -265,13 +263,8 @@ class DocumentIndexView(APIView):
                 }
             )
 
-        # html_page documents are chat-retrieval-only (D3, #70): never in the
-        # index, facets, or stats — and the detail endpoint 404s for them.
-        queryset = _with_publication_parts(
-            Document.objects.without_text()
-            .exclude(doc_kind=Document.DocKind.HTML_PAGE)
-            .select_related("source")
-        )
+        # The detail endpoint 404s for what the library leaves out.
+        queryset = library_documents()
 
         if query:
             queryset = queryset.filter(
@@ -350,18 +343,15 @@ class DocumentIndexView(APIView):
             # "Newest/oldest published" — prefer real publication dates, fall
             # back to upload-path year/month; undated documents sort last.
             if sort.startswith("-"):
-                published_order = [
-                    F("pub_year").desc(nulls_last=True),
-                    F("pub_month").desc(nulls_last=True),
-                    F("pub_day").desc(nulls_last=True),
-                ]
+                queryset = newest_published_first(queryset)
             else:
-                published_order = [
+                queryset = queryset.order_by(
                     F("pub_year").asc(nulls_last=True),
                     F("pub_month").asc(nulls_last=True),
                     F("pub_day").asc(nulls_last=True),
-                ]
-            queryset = queryset.order_by(*published_order, "title", "-created_at")
+                    "title",
+                    "-created_at",
+                )
         elif sort in {"title", "category", "filename"}:
             queryset = queryset.order_by(sort, "-created_at")
         elif sort in {"-title", "-category", "-filename"}:

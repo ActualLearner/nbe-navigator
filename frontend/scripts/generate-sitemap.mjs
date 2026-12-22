@@ -7,7 +7,7 @@
 //
 // Indexable routes only:
 //   /                       (priority 1.0)
-//   /documents              (priority 0.8)
+//   /documents, /new        (priority 0.8)
 //   /documents/<id>         (priority 0.6, lastmod from updated_at)
 //
 // Auth-gated routes (/chat, /account, /auth) are intentionally excluded.
@@ -80,6 +80,7 @@ try {
   const entries = [
     urlTag('/', '1.0', null),
     urlTag('/documents', '0.8', null),
+    urlTag('/new', '0.8', null),
   ];
 
   for (const doc of docs) {

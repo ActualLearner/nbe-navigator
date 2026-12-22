@@ -31,6 +31,7 @@ vi.mock('../hooks/useToast', () => ({ toast: { error: vi.fn(), success: vi.fn() 
 vi.mock('../data/documents', () => ({ allDocuments: documents }))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))
+vi.mock('../components/documents/LibraryFreshness', () => ({ default: () => null }))
 
 function response(overrides = {}) {
   return {

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, BookOpen } from 'lucide-react'
 import Guilloche from '../brand/Guilloche'
+import LibraryFreshness from '../documents/LibraryFreshness'
 import DocumentAtlas from './DocumentAtlas'
 import './landing-hero.css'
 
@@ -32,6 +33,7 @@ export default function LandingHero() {
             <Link to="/chat">Ask Birr AI <ArrowUpRight size={16} aria-hidden="true" /></Link>
             <Link to="/documents">Browse documents <ArrowUpRight size={16} aria-hidden="true" /></Link>
           </nav>
+          <LibraryFreshness className="mt-6" />
         </div>
 
         <DocumentAtlas />

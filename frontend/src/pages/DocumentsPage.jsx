@@ -23,6 +23,7 @@ import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@/components/ui/tooltip'
 
+import LibraryFreshness from '../components/documents/LibraryFreshness'
 import '../components/documents/document-index.css'
 
 const PAGE_SIZE = 24
@@ -534,6 +535,7 @@ function DocumentsPage() {
             <div>
               <h1>Document index</h1>
               <p>Explore publications from Ethiopia’s financial institutions.</p>
+              <LibraryFreshness className="mt-1" />
             </div>
 
           </header>

@@ -15,6 +15,17 @@ export function formatPublicationLabel(value, { fallbackYear = null, style = 'sh
   })
 }
 
+const AGO = new Intl.RelativeTimeFormat('en')
+
+/** ISO time → "just now", "12 minutes ago", "3 hours ago", "2 days ago". */
+export function formatTimeAgo(value) {
+  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return AGO.format(-minutes, 'minute')
+  if (minutes < 48 * 60) return AGO.format(-Math.floor(minutes / 60), 'hour')
+  return AGO.format(-Math.floor(minutes / (24 * 60)), 'day')
+}
+
 /** Hostname without www., with a safe fallback for malformed URLs. */
 export function urlHost(url, fallback = 'nbe.gov.et') {
   try {

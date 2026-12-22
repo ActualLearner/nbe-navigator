@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     DocumentDetailView,
     DocumentIndexView,
+    LibraryStatusView,
     SavedDocumentListView,
     SavedDocumentToggleView,
     SourceCategoryGroupsView,
@@ -10,6 +11,7 @@ from .views import (
 
 urlpatterns = [
     path("", DocumentIndexView.as_view(), name="document-index"),
+    path("status/", LibraryStatusView.as_view(), name="library-status"),
     path("saved/", SavedDocumentListView.as_view(), name="saved-documents"),
     path(
         "categories/",

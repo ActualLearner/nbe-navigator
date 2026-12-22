@@ -10,6 +10,10 @@
   "trailingSlash": false,
   "rewrites": [
     {
+      "source": "/feed.xml",
+      "destination": "https://birr-ai-api-eu-98896651617d.herokuapp.com/feed.xml"
+    },
+    {
       "source": "/chat/:sessionId",
       "destination": "/chat"
     },

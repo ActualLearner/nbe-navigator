@@ -90,6 +90,11 @@ export const routes = [
         entry: 'src/pages/DocumentsPage.jsx',
       },
       {
+        path: '/new',
+        lazy: () => import('./pages/NewPage.jsx'),
+        entry: 'src/pages/NewPage.jsx',
+      },
+      {
         path: '/documents/:documentId',
         lazy: () => import('./pages/DocumentDetailPage.jsx'),
         entry: 'src/pages/DocumentDetailPage.jsx',
