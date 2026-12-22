@@ -796,6 +796,36 @@ class PgVectorStoreKeywordFallbackTests(PgVectorStoreTestCase):
         self.assertEqual(results[0].metadata["source_url"], "https://x/two-terms.pdf")
         self.assertEqual(results[1].metadata["source_url"], "https://x/one-term.pdf")
 
+    def test_keyword_fallback_counts_rare_words_and_words_of_the_title(self):
+        async_to_sync(self.store.ensure_table)()
+        common = "A bank may lend. Banks lend to a bank, and a bank lends."
+        directors = "Exposure of a bank to its directors shall not exceed 15%."
+        titled = _doc("The limit is 15% per person.", "nbe", "https://x/t.pdf", "file")
+        titled.metadata["source_title"] = "SBB/88/2024-Related-Party_Exposures"
+        self._seed(
+            [
+                *(
+                    _doc(f"{common} {n}", "nbe", f"https://x/{n}.pdf", "file")
+                    for n in range(6)
+                ),
+                _doc(directors, "nbe", "https://x/directors.pdf", "file"),
+                _doc("The limit is per person.", "nbe", "https://x/a.pdf", "file"),
+                titled,
+            ]
+        )
+        search = async_to_sync(self._failing_store().asimilarity_search)
+        for question, expected in (
+            ("How much can one bank lend to its own directors?", "directors"),
+            ("What is the exposures limit per person?", "t"),
+            ("What's the bank's 'limit' & (per) person | or: <-> !?", "a"),
+        ):
+            with self.subTest(question):
+                found = search(question, k=3)
+                self.assertEqual(
+                    found[0].metadata["source_url"], f"https://x/{expected}.pdf"
+                )
+        self.assertEqual(search("what is the", k=3), [])
+
     def test_keyword_fallback_respects_source_url_filter(self):
         async_to_sync(self.store.ensure_table)()
         allowed_url = "https://x/allowed.pdf"
