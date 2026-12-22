@@ -19,15 +19,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.9.18"
           python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked --only-group dev --project backend
       - uses: actions/cache@v4
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      - run: pip install pre-commit==4.7.0
-      - run: pre-commit run --all-files --show-diff-on-failure
+      - run: uv run --no-sync --project backend pre-commit run --all-files --show-diff-on-failure
 
   backend:
     name: Backend
@@ -61,22 +64,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.9.18"
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements.lock
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.lock
+      - run: uv sync --locked
 
       - name: Migrations are complete
-        run: python src/manage.py makemigrations --check --dry-run
+        run: uv run --no-sync src/manage.py makemigrations --check --dry-run
 
       - name: Tests
-        run: python manage.py test --verbosity=2
+        run: uv run --no-sync python manage.py test --parallel auto --verbosity=2
         working-directory: backend/src
 
   frontend:

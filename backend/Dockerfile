@@ -1,3 +1,5 @@
+FROM ghcr.io/astral-sh/uv:0.9.18 AS uv
+
 FROM python:3.12-slim AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -7,9 +9,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY requirements.lock .
+COPY --from=uv /uv /usr/local/bin/uv
 
-RUN pip install --no-cache-dir -r requirements.lock
+# The venv lives outside /app so the dev bind mount and `COPY . .` never hide it.
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+  UV_LINK_MODE=copy \
+  UV_PYTHON_DOWNLOADS=never
+
+COPY pyproject.toml uv.lock ./
+
+# --locked fails the build when uv.lock is out of date with pyproject.toml.
+RUN uv sync --locked --no-dev --no-cache
+
+ENV PATH=/opt/venv/bin:$PATH
 
 COPY ./scripts/entrypoint.sh .
 
