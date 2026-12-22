@@ -110,6 +110,8 @@ def _read_page(page: fitz.Page) -> str:
     longest_side = max(page.rect.width, page.rect.height) or 1
     dpi = min(DPI, int(MAX_SIDE_PIXELS * 72 / longest_side))
     image = page.get_pixmap(dpi=dpi, colorspace=fitz.csGRAY).tobytes("png")
+    # MuPDF keeps up to 256 MB of decoded page images, half of a small dyno.
+    fitz.TOOLS.store_shrink(100)
     try:
         words = _recognize(image, dpi, "eng")
         if words and confidence(words) < SURE_PAGE_CONFIDENCE:
