@@ -157,6 +157,10 @@ class SyncModeTests(TestCase):
         HarvestRun.objects.update(finished_at=timezone.now() - timedelta(hours=25))
         self.assertEqual(self._sync("--trigger", "scheduler").mode, "full")
 
+    def test_running_another_stage_does_not_postpone_the_full_sync(self):
+        call_command("sync_docs", "--source", "nbe", "--stage", "ocr")
+        self.assertEqual(self._sync("--trigger", "scheduler").mode, "full")
+
     def test_cli_defaults_to_full_and_mode_can_be_forced(self):
         self.assertEqual(self._sync().mode, "full")
         self.assertEqual(self._sync("--mode", "quick").mode, "quick")

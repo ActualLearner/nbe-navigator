@@ -122,7 +122,13 @@ class Command(BaseCommand):
                 runs[connector.slug] = HarvestRun.objects.create(
                     source=source,
                     trigger=trigger,
-                    mode=_resolve_mode(requested_mode, source),
+                    # Only a harvest is a full sync: recording another stage as one
+                    # would postpone the scheduler's daily full harvest.
+                    mode=(
+                        _resolve_mode(requested_mode, source)
+                        if stage in ("harvest", "all")
+                        else HarvestRun.Mode.QUICK
+                    ),
                 )
 
         self._started = time.monotonic()
