@@ -59,7 +59,7 @@ function initials(name) {
 }
 
 function AccountMenu({ account }) {
-  const name = account?.user_metadata?.full_name || account?.email || ''
+  const name = account?.full_name || account?.email || ''
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>

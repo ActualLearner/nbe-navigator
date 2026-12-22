@@ -71,6 +71,8 @@ class CodeSignInTests(AuthApi):
         self.assertEqual(first.status_code, 200)
         self.assertEqual(first.data["user"]["email"], "new.person@example.com")
         self.assertFalse(first.data["user"]["has_password"])
+        # The page someone starts on after signing in.
+        self.assertEqual(first.data["user"]["preferred_home"], "chat")
         second = self.sign_in_with_code("new.person@example.com")
         self.assertEqual(first.data["user"]["id"], second.data["user"]["id"])
         self.assertEqual(User.objects.filter(is_guest=False).count(), 1)

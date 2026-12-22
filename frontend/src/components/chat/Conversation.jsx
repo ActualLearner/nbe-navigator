@@ -37,18 +37,18 @@ function useHandoff() {
   return { draft, setDraft, scope, clearScope }
 }
 
-/** The reader's name and today's answers; `answers` is null when unknown or unlimited. */
-function useAccount(userId) {
-  const [account, setAccount] = useState({ name: '', answers: null })
+/** How many answers are left today; null when unknown or unlimited. */
+function useAnswersLeft(userId) {
+  const [answers, setAnswers] = useState(null)
   useEffect(() => {
     if (!userId) return undefined
     let alive = true
     api.account.get()
-      .then(data => { if (alive) setAccount({ name: data.full_name || '', answers: data.answers || null }) })
+      .then(data => { if (alive) setAnswers(data.answers || null) })
       .catch(console.error)
     return () => { alive = false }
   }, [userId])
-  return { ...account, setAnswers: answers => setAccount(prev => ({ ...prev, answers })) }
+  return [answers, setAnswers]
 }
 
 /** One chat: its messages and the field to ask in. */
@@ -56,7 +56,7 @@ export default function Conversation({ sessionId, onStarted, onNamed, onMissing 
   const { user, isGuest } = useAuth()
   const signInLink = useSignInLink()
   const { draft, setDraft, scope, clearScope } = useHandoff()
-  const { name, answers, setAnswers } = useAccount(user?.id)
+  const [answers, setAnswers] = useAnswersLeft(user?.id)
   const [guestLimit, setGuestLimit] = useState({ open: false, message: '' })
 
   const chat = useConversation(sessionId, {
@@ -95,7 +95,7 @@ export default function Conversation({ sessionId, onStarted, onNamed, onMissing 
       <div ref={scrollerRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
           {!sessionId && chat.messages.length === 0
-            ? <WelcomeScreen onSend={send} user={user} profileName={name} />
+            ? <WelcomeScreen onSend={send} name={user?.full_name} />
             : <MessageList messages={chat.messages} loading={chat.loading} onDelete={chat.remove} onRate={chat.rate} onRetry={retry} />}
         </div>
       </div>

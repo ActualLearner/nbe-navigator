@@ -24,7 +24,7 @@ function open(address = '/documents?q=exchange', menu = 'Account menu') {
   return within(screen.getByRole('menu')).getAllByRole('menuitem').map(item => item.textContent)
 }
 
-const account = { id: 1, email: 'reader@example.com', user_metadata: { full_name: 'Abeba Kebede' } }
+const account = { id: 1, email: 'reader@example.com', full_name: 'Abeba Kebede' }
 
 describe('Top bar', () => {
   beforeEach(() => { auth.value = { user: null, isGuest: false, loading: false, signOut: vi.fn() } })
@@ -44,6 +44,13 @@ describe('Top bar', () => {
     auth.value = { ...auth.value, user: account }
     expect(open('/documents', menu)).toEqual(expect.arrayContaining(['Dark mode', 'Account settings', 'Sign out']))
     expect(screen.getAllByText('Notifications')).toHaveLength(1)
+  })
+
+  it('shows whose account it is', () => {
+    auth.value = { ...auth.value, user: account }
+    open()
+    expect(screen.getByText('Abeba Kebede')).toBeInTheDocument()
+    expect(screen.getByText('reader@example.com')).toBeInTheDocument()
   })
 
   it.each([['/documents?q=exchange', '/documents?q=exchange'], ['/', 'the chat']])('signing in from %s returns to %s', (address, next) => {
