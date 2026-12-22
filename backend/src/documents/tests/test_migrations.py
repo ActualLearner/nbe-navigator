@@ -1,16 +1,9 @@
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from documents.tests.migration_case import MigrationTestCase
 
 
-class SourceBackfillMigrationTests(TransactionTestCase):
+class SourceBackfillMigrationTests(MigrationTestCase):
     migrate_from = [("documents", "0004_document_publication_date")]
     migrate_to = [("documents", "0005_source_document_source_doc_kind")]
-
-    def _migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
 
     def test_existing_documents_are_backfilled_to_nbe_source(self):
         old_apps = self._migrate(self.migrate_from)
@@ -38,19 +31,12 @@ class SourceBackfillMigrationTests(TransactionTestCase):
         )
 
 
-class HarvestRunMigrationTests(TransactionTestCase):
+class HarvestRunMigrationTests(MigrationTestCase):
     migrate_from = [("documents", "0005_source_document_source_doc_kind")]
     migrate_to = [("documents", "0006_harvestrun")]
 
-    def _migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
     def test_harvestrun_table_is_created(self):
-        # Ensure the Source row exists regardless of test ordering: 0005's data
-        # migration may not have re-run if a prior migration test left the
-        # documents app at 0005 with a flushed Source table.
+        # A flush after an earlier test may have deleted the source rows.
         old_apps = self._migrate(self.migrate_from)
         OldSource = old_apps.get_model("documents", "Source")
         OldSource.objects.get_or_create(
@@ -77,3 +63,43 @@ class HarvestRunMigrationTests(TransactionTestCase):
         self.assertEqual(run.new_documents, 2)
         self.assertIsNotNone(run.started_at)
         self.assertIsNone(run.finished_at)
+
+
+class MovedHostMigrationTests(MigrationTestCase):
+    migrate_from = [("documents", "0016_document_ocr_at")]
+    migrate_to = [("documents", "0017_nbe_moved_host")]
+
+    def test_copies_are_marked_and_the_only_copy_moves(self):
+        apps = self._migrate(self.migrate_from)
+        nbe, _ = apps.get_model("documents", "Source").objects.get_or_create(
+            slug="nbe", defaults={"name": "NBE", "institution": "NBE"}
+        )
+        Document = apps.get_model("documents", "Document")
+        live, dead = "https://nbe.gov.et/up", "https://ebn.unravelplc.com/up"
+        www = "https://www.nbe.gov.et/up"
+        for url in (
+            f"{live}/a.pdf",
+            f"{dead}/a.pdf",
+            f"{www}/b.pdf",
+            f"{dead}/b.pdf",
+            f"{dead}/only.pdf",
+        ):
+            Document.objects.create(source=nbe, source_url=url, fetch_failures=3)
+
+        Document = self._migrate(self.migrate_to).get_model("documents", "Document")
+        self.assertEqual(
+            {
+                d.source_url: (d.doc_kind, d.fetch_failures)
+                for d in Document.objects.all()
+            },
+            {
+                f"{live}/a.pdf": ("file", 3),
+                f"{dead}/a.pdf": ("duplicate", 3),
+                f"{www}/b.pdf": ("file", 3),
+                f"{dead}/b.pdf": ("duplicate", 3),
+                f"{live}/only.pdf": ("file", 0),
+            },
+        )
+        # Undone, the copies are listed again.
+        Document = self._migrate(self.migrate_from).get_model("documents", "Document")
+        self.assertFalse(Document.objects.exclude(doc_kind="file").exists())

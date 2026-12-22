@@ -9,6 +9,13 @@ TEXT_FIELD = "extracted_markdown"
 
 
 class DocumentQuerySet(models.QuerySet):
+    def publications(self):
+        """What people see and count: files, without web pages or duplicates.
+
+        Web pages are read only to answer questions (D3, #70).
+        """
+        return self.filter(doc_kind=Document.DocKind.FILE)
+
     def without_text(self):
         """Defer the extracted text; annotate ``has_text`` computed in SQL."""
         # Any non-whitespace character, matching Python's str.strip() check
@@ -117,6 +124,9 @@ class Document(models.Model):
     class DocKind(models.TextChoices):
         FILE = "file", "File"
         HTML_PAGE = "html_page", "HTML page"
+        # The same file under a second address. Kept so its id stays taken, but
+        # never listed, counted or read.
+        DUPLICATE = "duplicate", "Duplicate"
 
     filename = models.CharField(max_length=255)
     title = models.CharField(max_length=500, blank=True)

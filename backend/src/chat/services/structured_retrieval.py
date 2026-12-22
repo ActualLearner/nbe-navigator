@@ -243,7 +243,7 @@ def _about_subject(
 
 def build_structured_context(plan: QueryPlan) -> StructuredContext:
     """Run the metadata queries implied by the plan. Synchronous ORM."""
-    queryset = Document.objects.without_text()
+    queryset = Document.objects.publications().without_text()
 
     if plan.explicit_document_ids:
         # The user explicitly selected these documents (issue #41). Explicit
@@ -279,7 +279,7 @@ def build_structured_context(plan: QueryPlan) -> StructuredContext:
                 total_without_subject = queryset.count()
             queryset = about
     elif plan.topic_text:
-        exact_match = Document.objects.filter(
+        exact_match = Document.objects.publications().filter(
             Q(title__iexact=plan.topic_text) | Q(filename__iexact=plan.topic_text)
         )
         if exact_match.exists():

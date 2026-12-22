@@ -338,6 +338,8 @@ class SubjectTests(TestCase):
     def test_newest_documents_are_several_and_the_newest_document_is_one(self):
         for month in range(1, 8):
             self._make(f"Directive {month}", month=month)
+        copy = self._make("Directive 7", month=7)
+        Document.objects.filter(pk=copy.pk).update(doc_kind=Document.DocKind.DUPLICATE)
         undated = self._make("Undated")
         Document.objects.filter(pk=undated.pk).update(
             upload_year=None, upload_month=None

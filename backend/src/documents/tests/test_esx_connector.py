@@ -4,9 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 
 from documents.connectors import get_connector
 from documents.connectors.base import PdfSeed
@@ -14,6 +12,7 @@ from documents.connectors.esx import ESX_CATEGORY_VOCAB, ESX_PDF_SEEDS, ESXConne
 from documents.models import Document, Source
 from documents.services.pdf_harvester import register_document
 from documents.tests import factories
+from documents.tests.migration_case import MigrationTestCase
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "esx"
 
@@ -188,14 +187,9 @@ class EsxRegistryTests(TestCase):
         self.assertEqual(ESXConnector.slug, "esx")
 
 
-class EsxCategoryVocabMigrationTests(TransactionTestCase):
+class EsxCategoryVocabMigrationTests(MigrationTestCase):
     migrate_from = [("documents", "0008_document_content_hash")]
     migrate_to = [("documents", "0009_esx_category_vocab")]
-
-    def _migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
 
     def test_esx_row_is_seeded_with_full_vocabulary(self):
         # Seed at the old state: TransactionTestCase flushes tables between
