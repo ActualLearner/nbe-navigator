@@ -72,8 +72,12 @@ def search_documents(
     queryset: QuerySet[DatedDocument], query: str
 ) -> QuerySet[DatedDocument]:
     """Filter to matches and annotate ``in_title``: found in the title or the text."""
-    in_title = Q(title__icontains=query) | Q(filename__icontains=query)
-    matches = in_title | Q(source_url__icontains=query)
+    # Part of a word counts too ("finance" in "Microfinance"), except for short
+    # searches: "VAT" is also in "Derivatives".
+    in_title = matches = Q(pk__in=[])
+    if len(query) > 3:
+        in_title = Q(title__icontains=query) | Q(filename__icontains=query)
+        matches = in_title | Q(source_url__icontains=query)
     words, title_words = _tsquery(query), _tsquery(query, titles_only=True)
     if words is not None:
         in_title |= Q(search_vector=title_words)
