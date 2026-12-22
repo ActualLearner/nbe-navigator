@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto'
 import { defineConfig } from '@playwright/test'
 
 // Smoke test of the production build; run it with `scripts/check smoke`.
-const PORT = Number(process.env.SMOKE_PORT || 4179)
+// The port follows the directory, so several worktrees can run at once.
+const hash = createHash('sha256').update(import.meta.dirname).digest()
+const PORT = 20_000 + (hash.readUInt16BE() % 10_000)
 
 export default defineConfig({
   testDir: 'smoke',

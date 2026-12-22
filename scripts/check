@@ -47,9 +47,7 @@ frontend() (
   cd frontend || exit 1
   if [ $# -gt 0 ]; then npx vitest run "$@"; exit; fi
   { npm run lint && npx vitest run; } &
-  # Any free port, so checks in several worktrees can run at once.
-  npm run build && SMOKE_PORT=$(node -e 's=require("net").listen(0,()=>{console.log(s.address().port);s.close()})') \
-    npm run smoke
+  npm run build && npm run smoke
   smoke=$?
   wait $! && exit $smoke
 )

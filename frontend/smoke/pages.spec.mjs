@@ -40,12 +40,17 @@ const PAGES = [
 ]
 
 for (const [path, text, { returning = false } = {}] of PAGES) {
-  test(`${path} renders with a clean console`, async ({ page }) => {
+  test(`${path} renders with a clean console`, async ({ page, baseURL }) => {
     const problems = []
     page.on('pageerror', error => problems.push(error.message))
     page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
-    await page.route(/localhost:8000/, route =>
-      route.fulfill({ json: respond(new URL(route.request().url()).pathname) }))
+    // Nothing leaves the machine: the API is faked, and web fonts come back empty.
+    await page.route(url => url.origin !== baseURL, route => {
+      const url = new URL(route.request().url())
+      return url.port === '8000'
+        ? route.fulfill({ json: respond(url.pathname) })
+        : route.fulfill({ body: '', contentType: 'text/css' })
+    })
     if (returning) {
       await page.addInitScript(user => localStorage.setItem('birr.session', JSON.stringify({
         access_token: 'x', refresh_token: 'x', expires_at: Date.now() + 3_600_000, user,
