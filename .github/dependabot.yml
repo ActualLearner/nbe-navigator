@@ -28,6 +28,10 @@ updates:
     ignore:
       # 4.x replaces the config file and class names: a design migration.
       - { dependency-name: tailwindcss, update-types: ["version-update:semver-major"] }
+      # vite-react-ssg, which prerenders the public pages, needs react-router 6.
+      - { dependency-name: react-router-dom, update-types: ["version-update:semver-major"] }
+      # The types follow the Node version we build with (22).
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
 
   - package-ecosystem: docker
     directory: /backend

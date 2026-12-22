@@ -127,6 +127,8 @@ backend always goes first, so a frontend never ships ahead of the API it calls.
   deploy: nbe-navigator" in `heroku authorizations`), `VERCEL_TOKEN` (scoped to
   this project), `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
 - **Manual run:** Actions → Deploy → Run workflow (deploys the tip of `main`).
+- Dependabot branches get no Vercel preview (`git.deploymentEnabled` in
+  `frontend/vercel.json`): CI builds them, and each failed one sent an email.
 - Vercel's Git integration still builds previews for pull requests, but pushes
   to `main` don't deploy production by themselves (`frontend/vercel.json`
   `git.deploymentEnabled.main = false`).
