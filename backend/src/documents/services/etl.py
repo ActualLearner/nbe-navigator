@@ -453,6 +453,14 @@ def _read_scanned_documents(
                 markdown_text = ocr.ocr_pdf(pdf_path, title=label)
             finally:
                 _delete_temp_pdf(pdf_path)
+        except requests.RequestException:
+            # The institution's site didn't answer; the document is tried again later.
+            logger.warning(
+                "Failed to download scan %s", document.source_url, exc_info=True
+            )
+            _record_fetch_failure(document)
+            failed += 1
+            continue
         except Exception:
             logger.exception("Could not read scan %s", document.source_url)
             _record_fetch_failure(document)

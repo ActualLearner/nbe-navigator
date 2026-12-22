@@ -205,7 +205,9 @@ class ReadScannedDocumentsTests(TestCase):
     def test_a_failed_download_waits_before_the_next_try(self):
         document = self._scan()
         self.download.side_effect = requests.ConnectionError("down")
-        self.assertEqual(read_scanned_documents(), (0, 1))
+        # An institution's site that is down is no fault of ours: no error report.
+        with self.assertNoLogs("documents.services.etl", "ERROR"):
+            self.assertEqual(read_scanned_documents(), (0, 1))
         document.refresh_from_db()
         self.assertIsNone(document.ocr_at)
         self.assertGreater(document.next_fetch_at, timezone.now())
