@@ -5,7 +5,8 @@ import uuid
 from django.test import TestCase
 
 from chat.models import ChatMessage, ChatSession
-from chat.serializers import MessageSerializer
+from chat.serializers import MessageSerializer, SessionDetailSerializer
+from documents.tests.factories import create_document
 from users.models import User
 
 
@@ -23,6 +24,26 @@ class ChatMessageSourceTests(TestCase):
         data = MessageSerializer(message).data
 
         self.assertEqual(data["source_urls"], ["https://nbe.gov.et/files/source.pdf"])
+
+    def test_a_reopened_chat_shows_the_documents_under_its_answers(self):
+        user = User.objects.create(public_id=uuid.uuid4(), email="chat@example.com")
+        session = ChatSession.objects.create(user=user, name="Lists")
+        first, second = (
+            create_document(title=title, source_url=f"https://nbe.gov.et/{title}.pdf")
+            for title in ("First", "Second")
+        )
+        session.messages.create(role=ChatMessage.Role.HUMAN, content="Newest?")
+        session.messages.create(
+            role=ChatMessage.Role.AI,
+            content="The newest:",
+            answer_document_ids=[second.id, first.id, 987654321],
+        )
+
+        with self.assertNumQueries(2):
+            question, answer = SessionDetailSerializer().get_messages(session)
+
+        self.assertEqual(question["documents"], [])
+        self.assertEqual([d["title"] for d in answer["documents"]], ["Second", "First"])
 
 
 class ChatInputSerializerTests(TestCase):

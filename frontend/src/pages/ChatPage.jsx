@@ -1,13 +1,12 @@
-import { History, Menu } from 'lucide-react'
+import { History, MessageSquarePlus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Composer from '../components/Composer'
 import MessageList from '../components/MessageList'
 import Sidebar from '../components/Sidebar'
 import WelcomeScreen from '../components/WelcomeScreen'
 import AppTopbar from '../components/AppTopbar'
 import GuestQuotaModal from '../components/GuestQuotaModal'
-import SignInNudgeModal from '../components/SignInNudgeModal'
 import Seo from '../components/Seo'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
@@ -79,7 +78,6 @@ function ChatPage() {
   const [sessionsLoading, setSessionsLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [quotaModalOpen, setQuotaModalOpen] = useState(false)
-  const [nudgeOpen, setNudgeOpen] = useState(false)
   // Today's answers ({ limit, remaining, resets_at }) from the account and
   // after each reply; null when unknown or unlimited. Enforcement is
   // server-side.
@@ -97,7 +95,9 @@ function ChatPage() {
     if (!doc) return null
     return { id: Number(doc), title: searchParams.get('docTitle') || location.state?.documentTitle || `Document #${doc}` }
   })
-  const bottomRef = useRef(null)
+  const scrollerRef = useRef(null)
+  // Follow the answer as it grows, unless the reader scrolled up.
+  const followRef = useRef(true)
   const skipNextLoadRef = useRef(null)
   const sendingRef = useRef(false)
   const dragStateRef = useRef(null)
@@ -180,8 +180,18 @@ function ChatPage() {
   }, [activeId, navigate])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages, sending])
+    followRef.current = true
+  }, [activeId])
+
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (scroller && followRef.current && messages.length > 0) scroller.scrollTop = scroller.scrollHeight
+  }, [messages])
+
+  function onScroll() {
+    const { scrollHeight, scrollTop, clientHeight } = scrollerRef.current
+    followRef.current = scrollHeight - scrollTop - clientHeight < 80
+  }
 
   // Drag-to-resize with animated collapse hand-off: while dragging, width
   // follows the pointer between MIN and the viewport-aware max with NO
@@ -293,6 +303,15 @@ function ChatPage() {
     }
   }
 
+  // The server keeps a question whose answer failed, and reuses it here.
+  function retry(failed) {
+    const index = messages.findIndex(message => message.id === failed.id)
+    const question = messages.slice(0, index).reverse().find(message => message.role === 'human')
+    if (!question) return
+    setMessages(prev => prev.filter(message => message.id !== failed.id && message.id !== question.id))
+    sendMessage(question.content)
+  }
+
   async function sendMessage(content) {
     const trimmed = String(content || '').trim()
     if (!trimmed || sendingRef.current) return
@@ -300,6 +319,7 @@ function ChatPage() {
     sendingRef.current = true
     setSending(true)
     setPrefill('')
+    followRef.current = true
 
     // Funnel analytics: fired on every send; first_for_session marks the
     // first message of the session (empty transcript before this turn).
@@ -334,12 +354,6 @@ function ChatPage() {
         setSessions(prev => prev.map(session => session.id === currentSessionId ? { ...session, name: aiMessage.session_name } : session))
       }
       if (aiMessage.answers) setAnswers(aiMessage.answers)
-      // Proactive upgrade nudge: once per browser session, after a guest's
-      // first successful reply — the sign-in path, not a block (see 429).
-      if (isGuest && !sessionStorage.getItem('signin-nudge-shown')) {
-        sessionStorage.setItem('signin-nudge-shown', '1')
-        setNudgeOpen(true)
-      }
     } catch (error) {
       // Over an allowance: the backend blocked the turn before any work and
       // saved nothing, so drop the optimistic turn and give the text back.
@@ -357,8 +371,8 @@ function ChatPage() {
         return
       }
       const fallback = streamingId
-        ? 'The assistant had trouble answering. Please try again.'
-        : 'Could not start the chat. Please try again.'
+        ? 'The answer didn’t come through.'
+        : 'The chat could not start.'
       setMessages(prev => prev.filter(message => message.id !== streamingId).concat({
         id: `err-${Date.now()}`,
         role: 'ai',
@@ -427,43 +441,42 @@ function ChatPage() {
           </Sheet>
         )}
 
-        <main className={cn('relative flex min-h-0 flex-1 flex-col', dragging && 'select-none')}>
-          {/* Floating reopen control — no header bar, no separator. */}
-          <div
-            className={cn(
-              'absolute left-3 top-3 z-20 transition-opacity duration-300',
-              !narrow && !sidebar.collapsed && 'pointer-events-none opacity-0'
-            )}
-          >
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8 bg-background/85 backdrop-blur"
-              onClick={openNavigation}
-              aria-label="Show chat history"
-              tabIndex={!narrow && !sidebar.collapsed ? -1 : 0}
-            >
-              {narrow ? <Menu className="h-4 w-4" /> : <History className="h-4 w-4" />}
+        {/* min-w-0: a long title inside must wrap, not widen the page. */}
+        <main className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col', dragging && 'select-none')}>
+          {/* Phones: a row of its own, so it never covers the conversation. */}
+          <div className="flex shrink-0 items-center justify-between px-2 pt-2 md:hidden">
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={openNavigation}>
+              <History /> Your chats
             </Button>
+            {messages.length > 0 && (
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={newSession}>
+                <MessageSquarePlus /> New chat
+              </Button>
+            )}
           </div>
+          {sidebar.collapsed && (
+            <Button
+              variant="secondary"
+              size="icon"
+              className="absolute left-3 top-3 z-20 hidden md:inline-flex"
+              onClick={openNavigation}
+              aria-label="Show your chats"
+            >
+              <History />
+            </Button>
+          )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
+          <div ref={scrollerRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
               {!activeId && messages.length === 0 ? (
                 <WelcomeScreen onSend={sendMessage} user={user} profileName={profileName} sending={sending} />
               ) : (
-                <MessageList messages={messages} loading={loading} sending={sending} onDeleteMessage={deleteMessage} onFeedback={rateMessage} />
+                <MessageList messages={messages} loading={loading} onDeleteMessage={deleteMessage} onFeedback={rateMessage} onRetry={retry} />
               )}
-              <div ref={bottomRef} />
             </div>
           </div>
 
-          <div className="shrink-0 border-t bg-background/85 px-4 py-3 backdrop-blur">
-            {answers && (isGuest || answers.remaining <= 5) && (
-              <p className="mb-1.5 text-center text-xs text-muted-foreground">
-                {answers.remaining} of {answers.limit} {isGuest ? 'free answers' : 'answers'} left today
-              </p>
-            )}
+          <div className="shrink-0 px-4 pb-3 pt-1">
             <Composer
               onSend={sendMessage}
               sending={sending}
@@ -471,12 +484,20 @@ function ChatPage() {
               scope={scope}
               onClearScope={() => setScope(null)}
             />
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-0.5 text-center text-xs leading-relaxed text-muted-foreground">
+              {answers && (isGuest || answers.remaining <= 5) && (
+                <p>
+                  {answers.remaining} of {answers.limit} {isGuest ? 'free answers' : 'answers'} left today
+                  {isGuest && <span>. <Link to="/auth" className="text-primary underline-offset-4 hover:underline">Sign in for more</Link></span>}
+                </p>
+              )}
+              <p>Not legal advice. Check the source before you act.</p>
+            </div>
           </div>
         </main>
       </div>
 
       <GuestQuotaModal open={quotaModalOpen} onOpenChange={setQuotaModalOpen} message={quotaMessage} />
-      <SignInNudgeModal open={nudgeOpen} onOpenChange={setNudgeOpen} />
     </div>
   )
 }

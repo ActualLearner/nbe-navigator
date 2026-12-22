@@ -41,6 +41,13 @@ _COMPARISON_RE = re.compile(
 )
 _LATEST_RE = re.compile(r"\blatest\b|\bmost recent\b|\brecently\b|\bnewest\b", re.I)
 _EARLIEST_RE = re.compile(r"\bearliest\b|\boldest\b", re.I)
+# "The newest directives" asks for several, "the newest directive" for one.
+_NEWEST_FEW_RE = re.compile(
+    r"\b(?:latest|newest|most recent)\b[^.?!]{0,40}?\b(?:documents|directives|"
+    r"regulations|proclamations|guidelines|circulars|notices|forms|reports|bulletins|"
+    r"publications|releases|laws|rules|files|announcements)\b",
+    re.I,
+)
 
 _CONTENT_MARKER_RE = re.compile(
     r"\bexplain\b|\bdescribe\b|\btell me about\b|\bdetails?\b|"
@@ -317,7 +324,7 @@ def build_plan(
 
         try:
             plan = llm_build_plan(question, explicit_document_ids=explicit_document_ids)
-            return _without_dates_in_the_subject(plan, question)
+            return _refine(plan, question)
         except RouterError as exc:
             logger.warning("router fallback: %s", exc)
         except Exception as exc:  # provider SDKs raise assorted types
@@ -325,6 +332,17 @@ def build_plan(
     plan = build_regex_plan(
         question, today=today, explicit_document_ids=explicit_document_ids
     )
+    return _refine(plan, question)
+
+
+def _refine(plan: QueryPlan, question: str) -> QueryPlan:
+    """What both planners get wrong without it."""
+    if (
+        plan.temporal_selection == "latest"
+        and plan.intent != "comparison"
+        and _NEWEST_FEW_RE.search(question)
+    ):
+        plan = replace(plan, temporal_selection="top_n")
     return _without_dates_in_the_subject(plan, question)
 
 

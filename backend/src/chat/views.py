@@ -36,6 +36,7 @@ from .services.rate_limits import (
     refund_answer,
     spend_answer,
 )
+from .services.structured_retrieval import document_cards
 
 logger = logging.getLogger("chat.views")
 
@@ -49,7 +50,9 @@ def _sse_data(payload: dict) -> str:
     return f"data: {json.dumps(payload, cls=DjangoJSONEncoder)}\n\n"
 
 
+@sync_to_async
 def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
+    cards = document_cards(id for msg in messages for id in msg.answer_document_ids)
     result: list[BaseMessage] = []
     for msg in messages:
         if msg.role == ChatMessage.Role.HUMAN:
@@ -58,7 +61,10 @@ def _build_history(messages: list[ChatMessage]) -> list[BaseMessage]:
             # A stored answer's [n] markers number an earlier turn's
             # excerpts; replayed as-is they would invite the model to cite
             # this turn's excerpts with stale numbers.
-            result.append(AIMessage(content=strip_citation_markers(msg.content)))
+            content = strip_citation_markers(msg.content)
+            # The documents listed under an answer: "summarize the second one".
+            titles = [cards[i]["title"] for i in msg.answer_document_ids if i in cards]
+            result.append(AIMessage(content="\n- ".join([content, *titles])))
     return result
 
 
@@ -299,20 +305,36 @@ class ChatEndpoint(AsyncAPIView):
         # Most recent messages only, restored to chronological order.
         history_rows = [
             msg
-            async for msg in session.messages.order_by("-created_at")[
+            async for msg in session.messages.order_by("-created_at", "-id")[
                 :HISTORY_MESSAGE_LIMIT
             ]
         ]
-        history = _build_history(list(reversed(history_rows)))
+        # Asked again after a failure: answer the saved question, don't add another.
+        unanswered = history_rows[0] if history_rows else None
+        if unanswered and not (
+            unanswered.role == ChatMessage.Role.HUMAN and unanswered.content == content
+        ):
+            unanswered = None
+        history = await _build_history(
+            list(reversed(history_rows[1:] if unanswered else history_rows))
+        )
 
         # ── 5. Persist human message ──────────────────────────────────────────
         # Written before the LLM call so it's in history if the user retries.
         # Intentionally retained if the streaming call fails after this point:
         # deleting it would make the user's turn vanish. It's only removed if
         # bot setup fails below, since in that case no turn actually happened.
-        human_msg = await session.messages.acreate(
-            role=ChatMessage.Role.HUMAN, content=content, documents_context=document_ids
-        )
+        if unanswered:
+            human_msg = unanswered
+            if document_ids and human_msg.documents_context != document_ids:
+                human_msg.documents_context = document_ids
+                await human_msg.asave(update_fields=["documents_context"])
+        else:
+            human_msg = await session.messages.acreate(
+                role=ChatMessage.Role.HUMAN,
+                content=content,
+                documents_context=document_ids,
+            )
 
         # Conversational referent (#53): with no explicit ids this turn, hand
         # the orchestrator the most recent document set the conversation
@@ -407,6 +429,8 @@ class ChatEndpoint(AsyncAPIView):
                     # The corrected answer (citation markers renumbered, title
                     # and document tags stripped) replaces the streamed text.
                     response_data["content"] = answer
+                    if event.get("small_talk"):
+                        await refund()
                     allowance = await sync_to_async(daily_allowance)(request.user)
                     response_data["answers"] = allowance and allowance.as_dict()
 
@@ -424,7 +448,8 @@ class ChatEndpoint(AsyncAPIView):
                 payload = {
                     "error": "RAG chain failed.",
                     "user_message": (
-                        "The assistant had trouble answering. Please try again."
+                        "The answer didn't come through. It wasn't counted "
+                        "against your answers for today."
                     ),
                 }
                 yield _sse_data(payload)

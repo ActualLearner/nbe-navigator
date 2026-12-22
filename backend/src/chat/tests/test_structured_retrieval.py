@@ -2,11 +2,13 @@
 
 import uuid
 from dataclasses import replace
+from datetime import date
 
 from django.test import TestCase
 
 from chat.services.question_signals import DateWindow, QueryPlan, build_plan
 from chat.services.structured_retrieval import build_structured_context
+from documents.models import Document
 from documents.tests.factories import create_document
 
 from .helpers import TODAY as _TODAY
@@ -274,11 +276,10 @@ class SubjectTests(TestCase):
         self.assertEqual(
             {doc.id for doc in ctx.matched_documents}, {named.id, summarized.id}
         )
-        self.assertTrue(
-            ctx.as_answer_block().startswith(
-                "The collection has 2 documents in Directives or Domestic Directives that"
-                " mention “microfinance” in their title or summary:"
-            )
+        self.assertEqual(
+            ctx.as_answer(),
+            "The collection has 2 documents in Directives or Domestic Directives that"
+            " mention “microfinance” in their title or summary:",
         )
 
     def test_a_subject_nothing_mentions_still_gives_the_total(self):
@@ -287,7 +288,7 @@ class SubjectTests(TestCase):
         ctx = self._context("How many directives are there about space lasers?")
         self.assertEqual(ctx.matched_documents, ())
         self.assertEqual(
-            ctx.as_answer_block(),
+            ctx.as_answer(),
             "No documents in Directives or Domestic Directives mention “space lasers” in"
             " their title or summary. The collection has 2 in Directives or Domestic"
             " Directives in all.",
@@ -334,12 +335,37 @@ class SubjectTests(TestCase):
             with self.subTest(question=question):
                 self.assertIsNone(build_plan(question, today=_TODAY).subject)
 
-    def test_answer_links_titles_without_internal_ids(self):
-        document = self._make("Rules [Amended]")
+    def test_newest_documents_are_several_and_the_newest_document_is_one(self):
+        for month in range(1, 8):
+            self._make(f"Directive {month}", month=month)
+        undated = self._make("Undated")
+        Document.objects.filter(pk=undated.pk).update(
+            upload_year=None, upload_month=None
+        )
+        dated = self._make("Directive with its own date", month=1)
+        Document.objects.filter(pk=dated.pk).update(publication_date=date(2024, 6, 20))
+
+        several = self._context("What are the newest directives?")
         self.assertEqual(
-            self._context("List all directives").as_answer_block(),
-            "The collection has 1 document in Directives or Domestic Directives:\n\n"
-            f"- [Rules \\[Amended\\]]({document.source_url}), January 2024",
+            [(doc.title, doc.publication_label) for doc in several.matched_documents],
+            [
+                ("Directive 7", "July 2024"),
+                ("Directive with its own date", "June 2024"),
+                ("Directive 6", "June 2024"),
+                ("Directive 5", "May 2024"),
+                ("Directive 4", "April 2024"),
+            ],
+        )
+        self.assertEqual(
+            several.as_answer(),
+            "The collection has 9 documents in Directives or Domestic Directives."
+            " The 5 most recent:",
+        )
+        one = self._context("What is the newest directive?")
+        self.assertEqual([d.title for d in one.matched_documents], ["Directive 7"])
+        self.assertEqual(
+            one.as_answer(),
+            "The most recent document in Directives or Domestic Directives:",
         )
 
 

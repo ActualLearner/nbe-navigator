@@ -10,8 +10,10 @@ const unseen = { ...known, id: 999999, title: 'Directive registered after the bu
 const guest = { id: 1, email: '', is_guest: true }
 const session = { id: 7, name: 'Reserve requirement', messages: [
   { id: 1, role: 'human', content: 'What is the reserve requirement?', created_at: '2026-12-01T08:00:00Z' },
-  { id: 2, role: 'ai', content: 'Banks hold a share of deposits [1].', created_at: '2026-12-01T08:00:01Z',
+  { id: 2, role: 'ai', content: 'Banks hold a share of deposits [1].\n\n| Deposit | Share | Held at | Counted |\n|---|---|---|---|\n| Birr | 7% | National Bank of Ethiopia | Monthly |', created_at: '2026-12-01T08:00:01Z',
     citations: [{ n: 1, document_id: known.id, title: 'Reserve Requirement Directive', source_url: 'https://nbe.gov.et/reserve.pdf', page: 4, page_end: null }] },
+  { id: 3, role: 'ai', content: 'The newest: https://nbe.gov.et/wp-content/uploads/2026/12/a-file-name-that-is-much-longer-than-a-phone-is-wide-and-has-no-spaces.pdf', created_at: '2026-12-01T08:00:02Z',
+    documents: [{ ...known, title: `${known.title} `.repeat(6) }] },
 ] }
 
 function respond(path) {
@@ -62,5 +64,8 @@ for (const [path, text, { returning = false } = {}] of PAGES) {
     await page.goto(path, { waitUntil: 'networkidle' })
     await expect(page.locator('#root').getByText(text).filter({ visible: true }).first()).toBeVisible()
     expect(problems).toEqual([])
+    // Long titles, links and tables wrap or scroll inside the page.
+    const right = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('main')].map(main => main.getBoundingClientRect().right)))
+    expect(right).toBeLessThanOrEqual(page.viewportSize().width)
   })
 }

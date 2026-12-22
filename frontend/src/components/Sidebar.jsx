@@ -57,7 +57,7 @@ export default function Sidebar({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return sessions
-    return sessions.filter((session) => (session.name || 'untitled session').toLowerCase().includes(q))
+    return sessions.filter((session) => (session.name || 'new chat').toLowerCase().includes(q))
   }, [sessions, query])
 
   const groups = useMemo(() => groupSessions(filtered), [filtered])
@@ -80,7 +80,7 @@ export default function Sidebar({
           <Button className="flex-1 justify-start" onClick={onNew}>
             <MessageSquarePlus className="h-4 w-4" /> New chat
           </Button>
-          <Button variant="outline" size="icon" onClick={onClose} aria-label="Hide sessions">
+          <Button variant="outline" size="icon" onClick={onClose} aria-label="Hide your chats">
             <ChevronsLeft className="h-4 w-4" />
           </Button>
         </div>
@@ -102,7 +102,7 @@ export default function Sidebar({
           ))}
 
         {!loading && sessions.length === 0 && (
-          <p className="px-2 py-4 text-sm text-muted-foreground">No conversations yet.</p>
+          <p className="px-2 py-4 text-sm text-muted-foreground">Your chats will show here.</p>
         )}
 
         {!loading && sessions.length > 0 && filtered.length === 0 && (
@@ -149,13 +149,13 @@ export default function Sidebar({
                             isActive ? 'font-normal text-accent-foreground' : 'text-muted-foreground'
                           )}
                         >
-                          <span className="truncate">{session.name || 'Untitled session'}</span>
+                          <span className="truncate">{session.name || 'New chat'}</span>
                         </button>
                         <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <button
-                              className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-background hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
-                              aria-label="Session actions"
+                              className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded text-muted-foreground opacity-0 transition-opacity [@media(hover:none)]:opacity-100 hover:bg-background hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                              aria-label="Chat actions"
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </button>

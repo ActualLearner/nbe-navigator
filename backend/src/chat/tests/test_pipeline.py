@@ -8,8 +8,10 @@ internals.
 from django.test import TransactionTestCase
 
 from chat.services.rag_chain import RagChatBot
+from chat.services.small_talk import small_talk_reply
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
+from core.prompts import AIMessage, HumanMessage
 from documents.tests import factories
 from documents.tests.factories import create_document
 
@@ -36,7 +38,7 @@ class AnswerPipelineTests(TransactionTestCase):
             self._chunk("https://nbe.gov.et/files/b.pdf", "more lending"),
         ]
         bot = self._bot(
-            "Capital requirements apply.<n>Capital Requirements Chat</n>", docs
+            "Capital requirements apply [1].<n>Capital Requirements Chat</n>", docs
         )
 
         events = list(
@@ -54,15 +56,34 @@ class AnswerPipelineTests(TransactionTestCase):
         result = done["result"]
         self.assertFalse(result.came_from_structured_facts)
         # Title split out of the streamed answer.
-        self.assertEqual(result.answer, "Capital requirements apply.")
+        self.assertEqual(result.answer, "Capital requirements apply [1].")
         self.assertEqual(done["session_name"], "Capital Requirements Chat")
-        # Citations de-duplicated in retrieval order.
-        self.assertEqual(
-            result.source_urls,
-            ["https://nbe.gov.et/files/a.pdf", "https://nbe.gov.et/files/b.pdf"],
-        )
+        # What was searched but not cited (b.pdf) is not a source.
+        self.assertEqual(result.source_urls, ["https://nbe.gov.et/files/a.pdf"])
         # Tokens streamed before the terminal event.
         self.assertTrue(tokens)
+
+    def test_a_greeting_searches_nothing_and_does_not_name_the_chat(self):
+        adapter = FakeVectorAdapter([self._chunk("https://nbe.gov.et/a.pdf", "text")])
+        llm = FakeLLMClient(["Capital is 10% [1].<n>Capital rules</n>"])
+        bot = RagChatBot(adapter, llm)
+
+        for greeting in ("hi", "Hello Birr AI!", "ሰላም", "Thank you so much."):
+            with self.subTest(greeting=greeting):
+                (event,) = _drain(bot.stream_answer(greeting, history=[]))
+                self.assertTrue(event["small_talk"])
+                self.assertEqual(event["result"].source_urls, [])
+                self.assertIsNone(event["session_name"])
+        self.assertEqual((adapter.calls, llm._call_count), ([], 0))
+
+        history = [HumanMessage("hi"), AIMessage("Hello!")]
+        done = list(_drain(bot.stream_answer("What is the capital rule?", history)))[-1]
+        self.assertEqual(done["session_name"], "Capital rules")
+
+    def test_a_question_that_starts_with_a_greeting_is_still_a_question(self):
+        for question in ("Hi, what is the reserve requirement?", "help me open a bank"):
+            with self.subTest(question=question):
+                self.assertIsNone(small_talk_reply(question))
 
     def test_structured_path_answers_from_database_facts_without_llm(self):
         doc = create_document(
@@ -84,9 +105,9 @@ class AnswerPipelineTests(TransactionTestCase):
         result = done["result"]
         self.assertTrue(result.came_from_structured_facts)
         self.assertEqual(
-            result.answer.splitlines()[0],
+            result.answer,
             "The collection has 1 document in Directives or Domestic Directives (2024):",
         )
-        self.assertIn("Directive C", result.answer)
+        self.assertEqual(done["session_name"], "How many directives from 2024?")
         self.assertEqual(result.source_urls, [doc.source_url])
         self.assertEqual([d["id"] for d in done["documents"]], [doc.id])

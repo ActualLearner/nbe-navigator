@@ -1,7 +1,6 @@
 """Citations: source-URL collection (#70) and numbered [n] citations (#270)."""
 
 import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -44,53 +43,6 @@ from .test_orchestrator import FakeVectorAdapter
 URL_A = "https://nbe.gov.et/files/capital.pdf"
 URL_B = "https://nbe.gov.et/files/lending.pdf"
 URL_C = "https://nbe.gov.et/files/forex.pdf"
-
-
-class CollectSourceUrlsTests(SimpleTestCase):
-    def test_collects_unique_urls_in_order(self):
-        docs = [
-            SimpleNamespace(
-                page_content="text",
-                metadata={
-                    "source_url": "https://nbe.gov.et/about-us/our-history/",
-                    "doc_kind": "html_page",
-                },
-            ),
-            SimpleNamespace(
-                page_content="more",
-                metadata={
-                    "source_url": "https://nbe.gov.et/files/directive.pdf",
-                    "doc_kind": "file",
-                },
-            ),
-            # Duplicate URL is deduped.
-            SimpleNamespace(
-                page_content="again",
-                metadata={"source_url": "https://nbe.gov.et/files/directive.pdf"},
-            ),
-        ]
-
-        urls = RagChatBot._collect_source_urls(docs)
-
-        self.assertEqual(
-            urls,
-            [
-                "https://nbe.gov.et/about-us/our-history/",
-                "https://nbe.gov.et/files/directive.pdf",
-            ],
-        )
-
-    def test_non_pdf_url_passes_through_unmodified(self):
-        docs = [
-            SimpleNamespace(
-                page_content="text",
-                metadata={"source_url": "https://nbe.gov.et/contact/"},
-            )
-        ]
-
-        urls = RagChatBot._collect_source_urls(docs)
-
-        self.assertEqual(urls, ["https://nbe.gov.et/contact/"])
 
 
 def _chunk(url, text="text", **metadata):
@@ -321,16 +273,25 @@ class ResolveCitationsTests(SimpleTestCase):
         )
 
 
-class HistoryReplayTests(SimpleTestCase):
-    def test_stored_answer_markers_are_not_replayed_to_the_model(self):
-        history = _build_history(
+class HistoryReplayTests(TransactionTestCase):
+    def test_model_reads_stored_answers_without_markers_and_with_their_documents(self):
+        listed = create_document(title="Lending Directive", source_url=URL_B)
+        history = async_to_sync(_build_history)(
             [
                 ChatMessage(role=ChatMessage.Role.HUMAN, content="What is [1]?"),
                 ChatMessage(role=ChatMessage.Role.AI, content="Rates rose [1][2]."),
+                ChatMessage(
+                    role=ChatMessage.Role.AI,
+                    content="The newest:",
+                    answer_document_ids=[listed.id, 987654321],
+                ),
             ]
         )
 
-        self.assertEqual([m.content for m in history], ["What is [1]?", "Rates rose."])
+        self.assertEqual(
+            [m.content for m in history],
+            ["What is [1]?", "Rates rose.", "The newest:\n- Lending Directive"],
+        )
 
 
 class RecordingLLM(FakeLLMClient):
@@ -403,8 +364,7 @@ class PipelineCitationTests(TransactionTestCase):
             ],
         )
         self.assertEqual([c.as_dict() for c in result.citations], done["citations"])
-        # Backward compatible: every retrieved source is still listed.
-        self.assertEqual(result.source_urls, [URL_A, URL_B])
+        self.assertEqual(result.source_urls, [URL_B, URL_A])
 
     def test_scoped_question_cites_only_the_excerpts_given_to_the_model(self):
         docs = [_chunk(URL_B, "Loans are limited."), _chunk(URL_A, "Capital rules.")]

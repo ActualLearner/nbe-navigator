@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
+from textwrap import shorten
 from typing import Any
 
 import sentry_sdk
@@ -41,6 +42,7 @@ from .citations import (
     resolve_citations,
 )
 from .question_signals import QueryPlan, build_plan
+from .small_talk import small_talk_reply
 from .structured_retrieval import StructuredContext, build_structured_context
 
 # How many chunks semantic retrieval fetches per question. Check a change with
@@ -109,8 +111,10 @@ _REPHRASE_SYSTEM = (
 )
 
 _BASE_SYSTEM = (
-    "You are 'Birr AI', a legal copilot for Ethiopian FinTechs navigating "
-    "National Bank of Ethiopia (NBE) documents.\n"
+    "You are Birr AI. You answer questions about Ethiopia's financial and tax "
+    "rules for business owners, bankers, accountants and lawyers, from the public "
+    "documents of the National Bank of Ethiopia, the Ministry of Revenue, the "
+    "Ethiopian Capital Market Authority and the Ethiopian Securities Exchange.\n"
     "Two kinds of grounding may appear below:\n"
     "1. STRUCTURED DOCUMENT FACTS — exact counts, dates, and document lists "
     "pulled directly from the document database. Trust these for any question "
@@ -119,9 +123,20 @@ _BASE_SYSTEM = (
     "2. Context — numbered excerpts retrieved from document text, each headed "
     "by its number in square brackets, its document title and, when known, its "
     "page. Use these to explain content.\n"
-    "Answer using ONLY the information below. If neither source answers the "
-    "question, say so plainly. When you reference specific documents, name them "
-    "and let the caller surface their links.\n"
+    "Answer using ONLY the information below.\n"
+    "How to write:\n"
+    "- Give the answer in the first sentence, with its figure, limit or date. Add "
+    "only the conditions and exceptions that change it.\n"
+    "- Use plain words and short sentences. Use a list for steps or requirements "
+    "and a Markdown table to compare several values. No headings in a short "
+    "answer, no HTML.\n"
+    "- Name the directive or proclamation a rule comes from. If the excerpts hold "
+    "an older and a newer version, use the newer one and say so.\n"
+    "- The reader can't see the excerpts, so never mention excerpts, context or "
+    "structured facts. If the answer isn't there, say in one sentence that you "
+    "couldn't find it in the documents you can search, then give the closest thing "
+    "you did find, if there is one.\n"
+    "- Reply in the language of the question.\n"
     "Cite the Context excerpts you use: put the excerpt's number in square "
     "brackets right after the claim it supports, e.g. [1], or [1][3] for "
     "several. Use only numbers that head an excerpt below; never cite "
@@ -132,16 +147,10 @@ _BASE_SYSTEM = (
 )
 
 _TITLE_INSTRUCTION = (
-    "\n\nAt the very end of your response, on a new line, add a 4-7 word title "
-    "for this conversation inside <n></n> tags.\n\n"
-    "The title must include specific keywords or phrases from the user's message. "
-    "Preserve important wording instead of generalizing.\n\n"
-    "Avoid generic summaries. Do not rewrite into broad topics—keep it tied to the "
-    "exact phrasing and details of this request.\n\n"
-    "Reflect the user's intent (e.g. debugging, setup, comparison).\n\n"
-    "Include at least one concrete technical term, number, or constraint "
-    "from the user's message.\n\n"
-    "Example: <n>Foreign Exchange Directive March 2024</n>"
+    "\n\nAt the very end of your response, on a new line, add a title for this "
+    "conversation inside <n></n> tags: 3 to 6 words that name its subject in the "
+    "user's own terms, in sentence case.\n"
+    "Example: <n>Daily cash withdrawal limit</n>"
 )
 
 _NO_STRUCTURED_FACTS = "(none — this question does not target document metadata)"
@@ -279,31 +288,6 @@ class RagChatBot:
         )
         return number_excerpts(docs, documents)
 
-    @staticmethod
-    def _collect_source_urls(context: object) -> list[str]:
-        """Extract unique source URLs from retrieved documents in order."""
-        if not context:
-            return []
-
-        urls: list[str] = []
-        seen: set[str] = set()
-
-        for item in context if isinstance(context, list) else []:
-            metadata = getattr(item, "metadata", None)
-            if metadata is None and isinstance(item, dict):
-                metadata = item.get("metadata")
-            if not isinstance(metadata, dict):
-                continue
-
-            source_url = metadata.get("source_url")
-            if not source_url or source_url in seen:
-                continue
-
-            seen.add(source_url)
-            urls.append(source_url)
-
-        return urls
-
     # ── Context assembly ──────────────────────────────────────────────────────
 
     async def _gather_context(  # noqa: C901  # baseline 2026-12; split when next changed
@@ -378,8 +362,9 @@ class RagChatBot:
             unique_urls = list(set(doc_urls))
             if len(unique_urls) < 2:
                 comparison_warning = (
-                    "Insufficient evidence for comparison — "
-                    "fewer than 2 distinct documents resolved."
+                    "Only one document was found for this comparison. Compare what "
+                    "it says about both sides. If one side needs another document, "
+                    "say that you couldn't find it."
                 )
             elif unique_urls:
                 max_per_source = ceil(len(docs) / len(unique_urls))
@@ -432,33 +417,19 @@ class RagChatBot:
             ]
         )
 
+    @staticmethod
     def _merge_sources(
-        self, structured: StructuredContext | None, docs: list
+        structured: StructuredContext | None, citations: tuple[Citation, ...]
     ) -> list[str]:
-        urls: list[str] = []
-        seen: set[str] = set()
-        for url in (structured.source_urls() if structured else []) + (
-            self._collect_source_urls(docs)
-        ):
-            if url and url not in seen:
-                seen.add(url)
-                urls.append(url)
-        return urls
+        urls = structured.source_urls() if structured else []
+        cited = [citation.source_url for citation in citations if citation.source_url]
+        return list(dict.fromkeys([*urls, *cited]))
 
     @staticmethod
     def _documents_payload(structured: StructuredContext | None) -> list[dict]:
         if not structured:
             return []
-        return [
-            {
-                "id": doc.id,
-                "title": doc.title,
-                "category": doc.category,
-                "publication_date": doc.publication_label,
-                "source_url": doc.source_url,
-            }
-            for doc in structured.matched_documents
-        ]
+        return [doc.as_card() for doc in structured.matched_documents]
 
     @staticmethod
     def _split_title(answer: str, is_new_session: bool) -> tuple[str, str | None]:
@@ -525,7 +496,26 @@ class RagChatBot:
         explicit_document_ids: tuple[int, ...] = (),
         fallback_document_ids: tuple[int, ...] = (),
     ) -> AsyncIterator[dict[str, Any]]:
-        is_new_session = len(history) == 0
+        if not explicit_document_ids and (reply := small_talk_reply(question)):
+            yield {
+                "done": True,
+                "result": AnswerResult(
+                    answer=reply, source_urls=[], came_from_structured_facts=False
+                ),
+                "session_name": None,
+                "documents": [],
+                "document_tag_ids": [],
+                "citations": [],
+                "small_talk": True,
+            }
+            return
+
+        # A conversation is named after its first real question.
+        is_new_session = all(
+            small_talk_reply(message.content)
+            for message in history
+            if message.role == "user"
+        )
         # Entered, not just started: spans attach to the current transaction,
         # so a transaction that is never made current records no stages.
         with sentry_sdk.start_transaction(name="chat.answer", op="chat.answer"):
@@ -537,8 +527,8 @@ class RagChatBot:
             if plan.explicit_document_ids and structured and structured.is_empty:
                 result = AnswerResult(
                     answer=(
-                        "The referenced document is no longer available, so I "
-                        "can't verify an answer within its scope."
+                        "That document is no longer available, so I can't "
+                        "answer from it."
                     ),
                     source_urls=[],
                     came_from_structured_facts=True,
@@ -558,15 +548,13 @@ class RagChatBot:
                 or (plan.wants_availability and plan.subject and structured.is_empty)
             ):
                 result = AnswerResult(
-                    answer=structured.as_answer_block(),
-                    source_urls=self._merge_sources(structured, docs),
+                    answer=structured.as_answer(),
+                    source_urls=structured.source_urls(),
                     came_from_structured_facts=True,
                 )
-                session_name = None
-                if is_new_session:
-                    session_name = (
-                        "Document Search" if plan.intent == "list" else "Document Count"
-                    )
+                session_name = (
+                    shorten(question, 60, placeholder="…") if is_new_session else None
+                )
                 done_event = {
                     "done": True,
                     "result": result,
@@ -615,7 +603,8 @@ class RagChatBot:
             answer, citations = resolve_citations(answer, excerpts)
             result = AnswerResult(
                 answer=answer,
-                source_urls=self._merge_sources(structured, docs),
+                # What was searched but not used is not a source.
+                source_urls=self._merge_sources(structured, citations),
                 came_from_structured_facts=False,
                 document_tag_ids=document_tag_ids,
                 citations=citations,

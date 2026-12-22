@@ -76,11 +76,10 @@ describe('numbered citations in answers', () => {
     const list = screen.getByRole('region', { name: 'Sources' })
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(3)
-    expect(items[0]).toHaveTextContent('1Capital Directivep. 4 · nbe.gov.et')
+    expect(items[0]).toHaveTextContent('1Capital Directivepage 4 · nbe.gov.et')
     expect(within(items[0]).getByRole('link')).toHaveAttribute('href', `${PDF}#page=4`)
     expect(items[2]).toHaveTextContent('Forex DirectiveBirr AI library')
     expect(screen.queryByText('uncited.pdf')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Sources ·/ })).not.toBeInTheDocument()
   })
 
   it('leaves brackets in code and unknown numbers as plain text', () => {
@@ -91,13 +90,12 @@ describe('numbered citations in answers', () => {
     expect(screen.getByText(/and \[9\]\./)).toBeInTheDocument()
   })
 
-  it('renders an answer stored before citations with its old source footer', () => {
+  it('lists the addresses of an answer stored before citations', () => {
     renderMessages([{ id: 5, role: 'ai', content: 'An old answer [1].', source_urls: [PDF] }])
 
     expect(screen.getByText('An old answer [1].')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^Source 1:/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Sources' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Sources · 1/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Sources' })).getByRole('link')).toHaveAttribute('href', PDF)
   })
 
   it('shows streamed markers as inert chips, then swaps in the corrected links', () => {
