@@ -189,6 +189,22 @@ idempotent. Returns the document metadata with `saved_by_current_user: false`.
 
 Auth: bearer token.
 
+## Alerts
+
+Auth: bearer token, except the unsubscribe link.
+
+| Route | What it does |
+|---|---|
+| `GET`, `POST /api/alerts/subscriptions/` | Email alerts for new documents. `{"source": "nbe"}`, or `null` for every source. |
+| `DELETE /api/alerts/subscriptions/<id>/` | Ends one. |
+| `GET`, `POST /api/alerts/watchlist/` | Followed laws. `{"document_id": 12}`. Followers get an email when a later law replaces or amends it. |
+| `DELETE /api/alerts/watchlist/<id>/` | Stops following. The document detail gives this id as `follow_id`, and `can_follow` for laws still in force. |
+| `GET /api/alerts/inbox/` | What was sent, newest first. `unread=true`, `before=<id>` for the next page. `changed_law_title` names the followed law. |
+| `PATCH /api/alerts/inbox/<id>/read/` | Marks one read, or unread with `{"unread": true}`. |
+| `POST /api/alerts/inbox/mark-all-read/` | Marks everything read. |
+| `GET /api/alerts/unsubscribe/<token>/` | The page behind the link in every email. Changes nothing. |
+| `POST /api/alerts/unsubscribe/<token>/` | With `List-Unsubscribe=One-Click`: ends every subscription and followed law of that person. |
+
 ## Chat
 
 Chat routes are also mounted under `/api/`.

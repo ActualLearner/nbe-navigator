@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, Bookmark, Loader2, LogOut, Plus, X } from 'lucide-react'
+import { Bookmark, Loader2, LogOut } from 'lucide-react'
 import { toast } from '@/hooks/useToast'
 
 import AppTopbar from '../components/AppTopbar'
@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import CodeInput from '@/components/CodeInput'
+import EmailAlertsCard from '@/components/alerts/EmailAlertsCard'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
@@ -38,115 +39,6 @@ function memberSince(value) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
   return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
-}
-
-function subscriptionLabel(sub) {
-  return sub.source ? sub.source_name || sub.source : 'All sources'
-}
-
-function NotificationsCard() {
-  const [subs, setSubs] = useState(null)
-  const [sources, setSources] = useState([])
-  const [picked, setPicked] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-    api.alerts.subscriptions()
-      .then(data => { if (alive) setSubs(Array.isArray(data) ? data : []) })
-      .catch(() => { if (alive) setSubs([]) })
-    api.sources.list()
-      .then(data => { if (alive) setSources(Array.isArray(data) ? data : []) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [])
-
-  async function addSubscription(event) {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    try {
-      // Empty choice means all sources.
-      const created = await api.alerts.subscribe(picked === '' ? null : picked)
-      setSubs(prev => [...(prev || []), created])
-      setPicked('')
-      toast.success('Email alerts on.')
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Could not subscribe.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function removeSubscription(id) {
-    try {
-      await api.alerts.unsubscribe(id)
-      setSubs(prev => (prev || []).filter(s => s.id !== id))
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Could not unsubscribe.'))
-    }
-  }
-
-  const availableSources = sources.filter(
-    s => !(subs || []).some(sub => sub.source === s.slug),
-  )
-
-  return (
-    <Card>
-      <CardContent className="pt-6">
-        <Overline>Notifications</Overline>
-        <p className="mt-3 text-[13px] text-muted-foreground">
-          Get an email when new documents land.
-        </p>
-
-        {(subs || []).length > 0 && (
-          <div className="mt-4 divide-y">
-            {subs.map(sub => (
-              <div key={sub.id} className="flex items-center justify-between py-2.5 text-[13.5px]">
-                <span className="flex min-w-0 items-center gap-2">
-                  <Bell className="h-3.5 w-3.5 shrink-0 text-verdigris" />
-                  {subscriptionLabel(sub)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => removeSubscription(sub.id)}
-                  aria-label={`Unsubscribe from ${subscriptionLabel(sub)}`}
-                  className="rounded p-1 text-muted-foreground transition-colors hover:text-destructive"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        {subs?.length === 0 && (
-          <p className="mt-4 text-[13px] text-muted-foreground">
-            No alerts yet — pick a source below to start.
-          </p>
-        )}
-
-        {sources.length > 0 && (
-          <form onSubmit={addSubscription} className="mt-4 flex gap-2.5">
-            <select
-              value={picked}
-              onChange={e => setPicked(e.target.value)}
-              aria-label="Choose a source for email alerts"
-              className="h-9 w-full rounded-lg border border-input bg-background px-3 text-[13.5px] outline-none transition-colors focus:border-primary/50"
-            >
-              <option value="">All sources</option>
-              {availableSources.map(s => (
-                <option key={s.slug} value={s.slug}>{s.name}</option>
-              ))}
-            </select>
-            <Button type="submit" variant="outline" disabled={busy}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              Add
-            </Button>
-          </form>
-        )}
-      </CardContent>
-    </Card>
-  )
 }
 
 function AccountPage() {
@@ -307,7 +199,7 @@ function AccountPage() {
           ) : (
             <div className="mt-7 grid gap-5 min-[780px]:grid-cols-[1fr_280px] min-[780px]:items-start">
               <div className="min-w-0 space-y-5">
-                <NotificationsCard />
+                <EmailAlertsCard />
 
                 <Card>
                   <form onSubmit={saveProfile}>
@@ -475,7 +367,7 @@ function AccountPage() {
                     )}
                     {savedDocs?.length === 0 && (
                       <p className="mt-3 text-[13px] text-muted-foreground">
-                        Nothing saved yet — tap the heart on any document to keep it here.
+                        Nothing saved yet. Save a document to keep it here.
                       </p>
                     )}
                     {savedDocs?.length > 0 && (

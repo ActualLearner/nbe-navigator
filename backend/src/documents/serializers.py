@@ -2,6 +2,8 @@ from urllib.parse import urlparse
 
 from rest_framework import serializers
 
+from alerts.models import WatchlistEntry
+
 from .models import TEXT_FIELD, Document, Source
 
 
@@ -175,6 +177,21 @@ class DocumentSerializer(serializers.ModelSerializer):
 
 class DocumentDetailSerializer(DocumentSerializer):
     law = serializers.SerializerMethodField()
+    # Following means an email when a later law changes this one.
+    can_follow = serializers.SerializerMethodField()
+    follow_id = serializers.SerializerMethodField()
+
+    def get_can_follow(self, obj) -> bool:
+        """Only a law that later laws can name, and that none has replaced yet."""
+        replaced = self.context["law_book"].status(obj.pk).replaced_by
+        return bool(obj.reference) and not replaced
+
+    def get_follow_id(self, obj) -> int | None:
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return None
+        entries = WatchlistEntry.objects.filter(user=user, document=obj)
+        return entries.values_list("pk", flat=True).first()
 
     def get_law(self, obj) -> dict[str, list[dict]]:
         """The laws in the library that this one replaces, changes, or gave way to."""
@@ -187,7 +204,7 @@ class DocumentDetailSerializer(DocumentSerializer):
         }
 
     class Meta(DocumentSerializer.Meta):
-        fields = DocumentSerializer.Meta.fields + ["law"]
+        fields = DocumentSerializer.Meta.fields + ["law", "can_follow", "follow_id"]
 
 
 class DocumentTextSerializer(DocumentDetailSerializer):

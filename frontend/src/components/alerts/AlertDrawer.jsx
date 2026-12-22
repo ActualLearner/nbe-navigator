@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { api, getErrorMessage } from '../../lib/api'
 import { toast } from '../../hooks/useToast'
+import { formatPublicationLabel } from '../../lib/format'
 import { cn } from '../../lib/utils'
 
 export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange }) {
@@ -120,11 +121,12 @@ export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange })
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col p-0 sm:max-w-md">
         <SheetHeader className="border-b px-6 py-4">
-          <div className="flex items-center justify-between">
+          {/* The sheet's close button sits in the right corner. */}
+          <div className="flex items-center justify-between pr-6">
             <div className="flex items-center gap-2">
-              <SheetTitle className="text-base font-semibold">Notifications</SheetTitle>
+              <SheetTitle className="text-base">Notifications</SheetTitle>
               {unreadCount > 0 && (
-                <Badge variant="secondary" className="px-1.5 py-0.5 text-xs font-mono">
+                <Badge variant="secondary" className="px-1.5 py-0.5 text-xs tabular-nums">
                   {unreadCount}
                 </Badge>
               )}
@@ -171,13 +173,13 @@ export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange })
               <div className="rounded-full bg-muted p-3 mb-3">
                 <Bell className="size-6 text-muted-foreground" />
               </div>
-              <p className="text-sm font-medium text-foreground">
+              <p className="text-sm text-foreground">
                 {unreadOnly ? 'No unread notifications' : 'No notifications yet'}
               </p>
               <p className="mt-1 text-xs text-muted-foreground max-w-xs">
                 {unreadOnly
                   ? 'You are all caught up! Switch to "All" to view previous alerts.'
-                  : 'Follow directives on your watchlist or subscribe to institutions to receive updates.'}
+                  : 'Follow a law from its page, or turn on email alerts in your account. News shows up here too.'}
               </p>
             </div>
           ) : (
@@ -187,7 +189,7 @@ export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange })
                   key={item.id}
                   className={cn(
                     'group relative flex items-start gap-3 rounded-lg p-3 text-left transition-colors hover:bg-muted/60',
-                    !item.is_read ? 'bg-accent/40 font-medium' : 'text-muted-foreground'
+                    !item.is_read ? 'bg-accent/40' : 'text-muted-foreground'
                   )}
                 >
                   <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-background border text-primary">
@@ -195,14 +197,9 @@ export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange })
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-xs font-semibold text-foreground">
+                      <span className="truncate text-xs text-muted-foreground">
                         {item.source_name || item.source_slug?.toUpperCase()}
                       </span>
-                      {item.event_type === 'amends_watched' && (
-                        <Badge variant="outline" className="text-[10px] px-1 py-0 border-amber-500/30 text-amber-600 dark:text-amber-400">
-                          Amends Watched
-                        </Badge>
-                      )}
                       {!item.is_read && (
                         <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="Unread" />
                       )}
@@ -215,12 +212,15 @@ export default function AlertDrawer({ open, onOpenChange, onUnreadCountChange })
                     >
                       {item.document_title || item.document_filename}
                     </button>
+                    {item.changed_law_title && (
+                      <p className="mt-1 text-xs text-muted-foreground">Changes {item.changed_law_title}, which you follow</p>
+                    )}
                     <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                       <span>{item.category || 'Directives'}</span>
                       {item.publication_date && (
                         <>
                           <span>•</span>
-                          <span>{item.publication_date}</span>
+                          <span>{formatPublicationLabel(item.publication_date.replace(/-01$/, ''))}</span>
                         </>
                       )}
                     </div>

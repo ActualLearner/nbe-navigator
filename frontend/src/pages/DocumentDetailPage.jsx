@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import FollowButton from '../components/documents/FollowButton'
 import { LawLinks, LawStatus } from '../components/documents/LawStatus'
 import '../components/documents/document-detail.css'
 
@@ -268,6 +269,14 @@ function DocumentDetail({ documentId }) {
                   <Bookmark aria-hidden="true" className={cn(doc.saved_by_current_user && 'fill-current')} />
                   {doc.saved_by_current_user ? 'Saved' : 'Save'}
                 </Button>
+                {doc.can_follow && (
+                  <FollowButton
+                    documentId={doc.id}
+                    followId={doc.follow_id}
+                    user={user}
+                    onChange={followId => setDoc(prev => ({ ...prev, follow_id: followId }))}
+                  />
+                )}
                 <Button variant="ghost" onClick={copyLink}>
                   {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
                   {copied ? 'Copied' : 'Copy link'}
