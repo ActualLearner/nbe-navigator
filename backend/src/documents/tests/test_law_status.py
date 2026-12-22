@@ -1,14 +1,17 @@
 """A law's status follows from what later laws in the library say about it."""
 
+import uuid
 from io import StringIO
 
 from django.core.management import call_command
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from alerts.models import WatchlistEntry
 from documents.models import Document
 from documents.services.etl import persist_extracted_markdown
 from documents.tests.factories import create_document
+from users.models import User
 
 REPEALS = "Repeal Directive No. {} is hereby repealed and replaced by this Directive."
 
@@ -108,6 +111,23 @@ class LawStatusTests(TestCase):
         ):
             with self.subTest(title=document.title):
                 self.assertEqual(self._detail(document)["status"], status)
+
+    def test_only_a_law_in_force_can_be_followed(self):
+        old = self._law("SBB/84/2022 Reserve Requirement")
+        new = self._law(
+            "SBB/97/2025 Reserve Requirement", REPEALS.format("SBB/84/2022")
+        )
+        report = self._law("Annual report", category="Reports")
+        self.assertEqual(
+            [self._detail(d)["can_follow"] for d in (old, new, report)],
+            [False, True, False],
+        )
+        self.assertIsNone(self._detail(new)["follow_id"])
+
+        user = User.objects.create(public_id=uuid.uuid4(), email="r@example.com")
+        self.client.force_authenticate(user)
+        entry = WatchlistEntry.objects.create(user=user, document=new)
+        self.assertEqual(self._detail(new)["follow_id"], entry.pk)
 
     def test_reports_that_quote_a_repeal_change_nothing(self):
         law = self._law("SBB/84/2022 Reserve Requirement")

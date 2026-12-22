@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Rss } from 'lucide-react'
+import { Mail, Rss } from 'lucide-react'
 import AppTopbar from '../components/AppTopbar'
 import Footer from '../components/Footer'
 import Seo from '../components/Seo'
@@ -53,9 +53,14 @@ function NewPage() {
               <p>The newest publications from Ethiopia&apos;s financial and tax regulators.</p>
               <LibraryFreshness className="mt-1" />
             </div>
-            <Button variant="secondary" size="sm" asChild>
-              <a href="/feed.xml"><Rss size={15} aria-hidden="true" />RSS feed</a>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" asChild>
+                <Link to="/account"><Mail size={15} aria-hidden="true" />Get these by email</Link>
+              </Button>
+              <Button variant="secondary" size="sm" asChild>
+                <a href="/feed.xml"><Rss size={15} aria-hidden="true" />RSS feed</a>
+              </Button>
+            </div>
           </header>
 
           {groupByMonth(documents).map(([month, published]) => (
