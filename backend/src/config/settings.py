@@ -84,6 +84,8 @@ EMBED_CHUNKS_PER_MINUTE = int(os.environ.get("EMBED_CHUNKS_PER_MINUTE", "60"))
 EMBED_DAILY_CHUNK_BUDGET = int(os.environ.get("EMBED_DAILY_CHUNK_BUDGET", "800"))
 # Bound the embed stage so the hourly scheduler job finishes within its hour.
 EMBED_PASS_SECONDS = int(os.environ.get("EMBED_PASS_SECONDS", "1200"))
+# How long one sync run may keep starting to read scanned documents.
+OCR_PASS_SECONDS = int(os.environ.get("OCR_PASS_SECONDS", "600"))
 # Provider fallback chains (core.llm.build_llm): each call tries these
 # "provider:model" entries in order. A rejected key, rate limit, outage or
 # timeout moves the call to the next entry and cools the failed one down.

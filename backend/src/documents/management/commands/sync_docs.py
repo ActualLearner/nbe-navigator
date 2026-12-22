@@ -1,7 +1,7 @@
 """sync_docs management command — the canonical ETL entry point (D7).
 
 Replaces ``sync_nbe_docs``: selects sources with ``--source <slug>[,slug]``
-or ``--all`` and pipeline stages with ``--stage harvest|embed|summarize|all``.
+or ``--all`` and pipeline stages with ``--stage harvest|ocr|embed|summarize|all``.
 ``--all`` harvests active sources concurrently (different domains, no shared
 rate limit, D1); one source failing never blocks the others.
 
@@ -45,9 +45,10 @@ def _truncate_errors(text: str, limit: int = ERRORS_LIMIT) -> str:
 
 class Command(BaseCommand):
     help = (
-        "Run the document ETL pipeline: harvest, embed, summarize, send alerts. "
+        "Run the document ETL pipeline: harvest, read scans, embed, summarize, "
+        "send alerts. "
         "Select sources with --source <slug>[,slug] or --all; select stages "
-        "with --stage harvest|embed|summarize|alerts|all (default all)."
+        "with --stage harvest|ocr|embed|summarize|alerts|all (default all)."
     )
 
     def add_arguments(self, parser):
@@ -62,7 +63,15 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--stage",
-            choices=["harvest", "embed", "summarize", "alerts", "housekeeping", "all"],
+            choices=[
+                "harvest",
+                "ocr",
+                "embed",
+                "summarize",
+                "alerts",
+                "housekeeping",
+                "all",
+            ],
             default="all",
             help="Pipeline stages to run (default: all).",
         )
@@ -120,6 +129,8 @@ class Command(BaseCommand):
         try:
             if stage in ("harvest", "all"):
                 self._run_harvest(connectors, runs, concurrent=bool(options["all"]))
+            if stage in ("ocr", "all"):
+                self._run_ocr(runs)
             if stage in ("embed", "all"):
                 self._run_embed(runs)
             if stage in ("summarize", "all"):
@@ -215,10 +226,22 @@ class Command(BaseCommand):
         for err in summary.errors:
             logger.warning(err)
 
+    def _run_ocr(self, runs):
+        from documents.services.etl import read_scanned_documents
+
+        self.stdout.write("=== Stage 2: Read scans ===")
+        deadline = time.monotonic() + settings.OCR_PASS_SECONDS
+        for slug, run in runs.items():
+            read, failed = read_scanned_documents(source=run.source, deadline=deadline)
+            run.extracted += read
+            run.failed += failed
+            run.save(update_fields=["extracted", "failed"])
+            self.stdout.write(f"  {slug}: read={read} errors={failed}")
+
     def _run_embed(self, runs):
         from documents.services.etl import embed_pending_documents
 
-        self.stdout.write("=== Stage 2: Embed ===")
+        self.stdout.write("=== Stage 3: Embed ===")
         deadline = min(
             time.monotonic() + settings.EMBED_PASS_SECONDS,
             self._started + EMBED_STAGE_LATEST_START_OFFSET,
@@ -235,7 +258,7 @@ class Command(BaseCommand):
     def _run_summarize(self, runs):
         from documents.services.etl import summarize_pending_documents
 
-        self.stdout.write("=== Stage 3: Summarize ===")
+        self.stdout.write("=== Stage 4: Summarize ===")
         for slug, run in runs.items():
             summary_ok, summary_err = summarize_pending_documents(source=run.source)
             run.summarized = summary_ok
@@ -246,7 +269,7 @@ class Command(BaseCommand):
     def _run_alerts(self):
         from alerts.services.delivery import process_alert_deliveries
 
-        self.stdout.write("=== Stage 4: Alerts ===")
+        self.stdout.write("=== Stage 5: Alerts ===")
         try:
             counts = process_alert_deliveries()
         except Exception:
@@ -259,7 +282,7 @@ class Command(BaseCommand):
     def _run_housekeeping(self):
         from users.housekeeping import prune_expired
 
-        self.stdout.write("=== Stage 5: Housekeeping ===")
+        self.stdout.write("=== Stage 6: Housekeeping ===")
         try:
             counts = prune_expired()
         except Exception:

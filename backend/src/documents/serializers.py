@@ -36,6 +36,8 @@ class DocumentSerializer(serializers.ModelSerializer):
     source_name = serializers.CharField(source="source.name", read_only=True)
     has_summary = serializers.SerializerMethodField()
     has_extracted_text = serializers.SerializerMethodField()
+    # The text was read from page images, so it may contain mistakes (#301).
+    text_from_scan = serializers.SerializerMethodField()
     saved_by_current_user = serializers.SerializerMethodField()
     saved_at = serializers.SerializerMethodField()
     metadata = serializers.SerializerMethodField()
@@ -90,6 +92,9 @@ class DocumentSerializer(serializers.ModelSerializer):
             return bool(obj.has_text)
         return bool((obj.extracted_markdown or "").strip())
 
+    def get_text_from_scan(self, obj) -> bool:
+        return obj.ocr_at is not None and self.get_has_extracted_text(obj)
+
     def _saved_lookup(self):
         return self.context.get("saved_document_lookup") or {}
 
@@ -139,6 +144,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             "summary",
             "has_summary",
             "has_extracted_text",
+            "text_from_scan",
             "embedded",
             "saved_by_current_user",
             "saved_at",
