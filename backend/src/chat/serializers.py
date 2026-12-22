@@ -85,6 +85,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "role",
             "content",
             "source_urls",
+            "citations",
             "feedback",
             "created_at",
         ]
@@ -93,6 +94,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "session",
             "role",
             "source_urls",
+            "citations",
             "feedback",
             "created_at",
         ]

@@ -16,9 +16,9 @@ from django.db.models import F
 from django.utils import timezone
 
 from core.document import Chunk
-from core.splitter import RecursiveCharacterTextSplitter
 from core.vector_store import VectorAdapter, get_vector_store
 from documents.models import Document, EmbeddingUsage
+from documents.services.chunking import split_markdown
 from documents.services.errors import (
     DailyQuotaError,
     EmbeddingDeferred,
@@ -30,12 +30,6 @@ _PACIFIC = ZoneInfo("America/Los_Angeles")
 _RETRY_TEXT_DELAY = re.compile(r"please retry in\s+([0-9]+(?:\.[0-9]+)?)s", re.I)
 _RETRY_DELAY_FIELD = re.compile(
     r"retrydelay['\"]?\s*[:=]\s*['\"]?([0-9]+(?:\.[0-9]+)?)s", re.I
-)
-
-_splitter = RecursiveCharacterTextSplitter(
-    chunk_size=1000,
-    chunk_overlap=100,
-    separators=["\n\n", "\n", " ", ""],
 )
 
 logger = logging.getLogger(__name__)
@@ -188,21 +182,20 @@ async def embed_document(
     # FK access is a sync ORM query — not allowed directly in async context.
     source_slug: str = await sync_to_async(lambda: document.source.slug)()
 
-    chunks: list[Chunk] = _splitter.create_documents(
-        texts=[markdown_text],
-        metadatas=[
-            {
-                # D6: `source` is the institution slug and `doc_kind` the
-                # document type — retrieval filters on these. The CMS filename
-                # moves to `source_file` so the keys stay unambiguous.
-                "source": source_slug,
-                "doc_kind": str(document.doc_kind),
-                "source_file": document.filename,
-                "source_title": document.title or document.filename,
-                "source_url": document.source_url,
-            }
-        ],
-    )
+    metadata = {
+        # D6: `source` is the institution slug and `doc_kind` the document
+        # type — retrieval filters on these. The CMS filename moves to
+        # `source_file` so the keys stay unambiguous.
+        "source": source_slug,
+        "doc_kind": str(document.doc_kind),
+        "source_file": document.filename,
+        "source_title": document.title or document.filename,
+        "source_url": document.source_url,
+    }
+    chunks = [
+        Chunk(page_content=chunk.text, metadata=metadata | chunk.page_metadata())
+        for chunk in split_markdown(markdown_text)
+    ]
 
     if not chunks:
         logger.warning("[%s] No chunks generated from markdown text", document.filename)

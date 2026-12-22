@@ -128,7 +128,10 @@ document at a time:
 1. Download the PDF to a unique temp file (`/tmp/nbe_pdf_<random>.pdf`) so concurrent harvests never clobber each other.
 2. Extract Markdown with `pymupdf4llm`.
 3. Delete the temp file in a `finally` block.
-4. Save Markdown to `Document.extracted_markdown`.
+4. Save Markdown to `Document.extracted_markdown`. Each PDF page starts with a
+   `## Page N` heading, numbered as a PDF viewer numbers it. Chunks take their
+   `page` and `page_end` metadata from these headings, and citations open the
+   file there. A scan without a text layer is saved as `""`.
 5. Move to the next PDF only after deletion has completed.
 
 Documents that already have `extracted_markdown` are skipped by harvest even if

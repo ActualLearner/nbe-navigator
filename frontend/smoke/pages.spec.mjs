@@ -10,7 +10,8 @@ const unseen = { ...known, id: 999999, title: 'Directive registered after the bu
 const guest = { id: 1, email: '', is_guest: true }
 const session = { id: 7, name: 'Reserve requirement', messages: [
   { id: 1, role: 'human', content: 'What is the reserve requirement?', created_at: '2026-12-01T08:00:00Z' },
-  { id: 2, role: 'ai', content: 'Banks hold a share of deposits.', created_at: '2026-12-01T08:00:01Z' },
+  { id: 2, role: 'ai', content: 'Banks hold a share of deposits [1].', created_at: '2026-12-01T08:00:01Z',
+    citations: [{ n: 1, document_id: known.id, title: 'Reserve Requirement Directive', source_url: 'https://nbe.gov.et/reserve.pdf', page: 4, page_end: null }] },
 ] }
 
 function respond(path) {
@@ -32,7 +33,7 @@ const PAGES = [
   [`/documents/${unseen.id}`, unseen.title],
   ['/chat', 'What would you like to know?'],
   ['/chat?doc=1&docTitle=Banking%20Directive&q=Summarise%20this', 'Banking Directive'],
-  ['/chat/7', 'What is the reserve requirement?', { returning: true }],
+  ['/chat/7', 'Reserve Requirement Directive', { returning: true }],
   ['/auth', /sign in|email/i],
   ['/account', /sign in|email/i],
   ['/privacy', /privacy/i],

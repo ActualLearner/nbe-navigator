@@ -46,10 +46,14 @@ backend() (
 frontend() (
   cd frontend || exit 1
   if [ $# -gt 0 ]; then npx vitest run "$@"; exit; fi
-  { npm run lint && npx vitest run; } &
-  npm run build && npm run smoke
-  smoke=$?
-  wait $! && exit $smoke
+  { npm run lint && npx vitest run; } >"$logs/unit" 2>&1 &
+  { npm run build && npm run smoke; } >"$logs/browser" 2>&1
+  browser=$?
+  if wait $!; then
+    cat "$logs/unit" "$logs/browser" && exit $browser
+  fi
+  cat "$logs/browser" "$logs/unit" # the half that failed goes last
+  exit 1
 )
 
 run() { # run <check> [args...]: one verdict line, plus the log when it fails
