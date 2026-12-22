@@ -1,0 +1,153 @@
+"""Whether a law still applies: which later laws replaced or amended it.
+
+Worked out on read from the references stored with each document, so a law
+harvested today changes the status of the ones it replaces at once.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from django.db.models import Q
+
+from documents.models import Document
+from documents.services.library import with_publication_parts
+
+
+@dataclass(frozen=True, slots=True)
+class Law:
+    id: int
+    title: str
+    reference: str
+    repeals: tuple[str, ...]
+    amends: tuple[str, ...]
+    issued: tuple[int, int, int]
+
+    def as_link(self) -> dict:
+        return {"id": self.id, "title": self.title, "reference": self.reference}
+
+
+@dataclass(frozen=True, slots=True)
+class LawStatus:
+    replaced_by: tuple[Law, ...] = ()
+    amended_by: tuple[Law, ...] = ()
+    replaces: tuple[Law, ...] = ()
+    amends: tuple[Law, ...] = ()
+
+    @property
+    def label(self) -> str:
+        if self.replaced_by:
+            return "replaced"
+        return "amended" if self.amended_by else ""
+
+
+def _order(reference: str) -> tuple[str, int]:
+    """What can be compared: proclamations by number, directives by year."""
+    kind = "number" if reference.startswith("PROCLAMATION/") else "year"
+    return kind, int(reference.rsplit("/", 1)[1])
+
+
+def _names(law: Law, listed: tuple[str, ...], target: Law) -> bool:
+    """Whether ``law`` names ``target`` in ``listed`` and can be the later one."""
+    if not target.reference or law.reference == target.reference:
+        return False
+    for reference in listed:
+        series, _, year = reference.partition("/*/")
+        if year:
+            # Every law of the series issued before this one.
+            if target.reference.startswith(f"{series}/"):
+                kind, target_year = _order(target.reference)
+                if kind == "year" and target_year < int(year):
+                    return True
+                if target_year == int(year) and target.issued < law.issued:
+                    return True
+        elif reference == target.reference:
+            if not law.reference:
+                return True
+            (kind, own), (target_kind, other) = (
+                _order(law.reference),
+                _order(target.reference),
+            )
+            # A misread number must not let an older law replace a newer one.
+            return kind != target_kind or own >= other
+    return False
+
+
+def _once(laws: list[Law]) -> tuple[Law, ...]:
+    """One law per reference: some are published as several files. Newest first."""
+    kept: dict[str, Law] = {}
+    for law in sorted(laws, key=lambda law: (law.issued, law.id), reverse=True):
+        kept.setdefault(law.reference or str(law.id), law)
+    return tuple(kept.values())
+
+
+class LawBook:
+    """Every law in the library that names itself or another law."""
+
+    def __init__(self, laws: list[Law]):
+        self._laws = laws
+        self._by_id = {law.id: law for law in laws}
+
+    @classmethod
+    def load(cls) -> LawBook:
+        rows = (
+            with_publication_parts(Document.objects.publications())
+            .exclude(Q(reference="") & Q(repeals=[]) & Q(amends=[]))
+            .values_list(
+                "id",
+                "title",
+                "filename",
+                "reference",
+                "repeals",
+                "amends",
+                "pub_year",
+                "pub_month",
+                "pub_day",
+            )
+        )
+        return cls(
+            [
+                Law(
+                    id=pk,
+                    title=title or filename,
+                    reference=reference,
+                    repeals=tuple(repeals),
+                    amends=tuple(amends),
+                    issued=(year or 0, month or 0, day or 0),
+                )
+                for (
+                    pk,
+                    title,
+                    filename,
+                    reference,
+                    repeals,
+                    amends,
+                    year,
+                    month,
+                    day,
+                ) in rows
+            ]
+        )
+
+    def _replacing(self, target: Law) -> list[Law]:
+        return [law for law in self._laws if _names(law, law.repeals, target)]
+
+    def status(self, document_id: int) -> LawStatus:
+        law = self._by_id.get(document_id)
+        if law is None:
+            return LawStatus()
+        replaced_by = _once(self._replacing(law))
+        # An amendment that was itself replaced no longer changes anything.
+        amended_by = _once(
+            [
+                other
+                for other in self._laws
+                if _names(other, other.amends, law) and not self._replacing(other)
+            ]
+        )
+        return LawStatus(
+            replaced_by=replaced_by,
+            amended_by=() if replaced_by else amended_by,
+            replaces=_once([o for o in self._laws if _names(law, law.repeals, o)]),
+            amends=_once([o for o in self._laws if _names(law, law.amends, o)]),
+        )

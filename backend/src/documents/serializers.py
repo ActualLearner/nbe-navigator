@@ -47,6 +47,13 @@ class DocumentSerializer(serializers.ModelSerializer):
     def get_found_in_text(self, obj) -> bool:
         return getattr(obj, "in_title", None) is False
 
+    # "replaced" or "amended" by a later law; "" when nothing says so.
+    status = serializers.SerializerMethodField()
+
+    def get_status(self, obj) -> str:
+        book = self.context.get("law_book")
+        return book.status(obj.pk).label if book else ""
+
     def get_display_title(self, obj) -> str:
         return (
             obj.title
@@ -159,6 +166,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             "saved_at",
             "metadata",
             "found_in_text",
+            "status",
             "created_at",
             "updated_at",
         ]
@@ -166,8 +174,25 @@ class DocumentSerializer(serializers.ModelSerializer):
 
 
 class DocumentDetailSerializer(DocumentSerializer):
+    law = serializers.SerializerMethodField()
+
+    def get_law(self, obj) -> dict[str, list[dict]]:
+        """The laws in the library that this one replaces, changes, or gave way to."""
+        status = self.context["law_book"].status(obj.pk)
+        return {
+            "replaced_by": [law.as_link() for law in status.replaced_by],
+            "amended_by": [law.as_link() for law in status.amended_by],
+            "replaces": [law.as_link() for law in status.replaces],
+            "amends": [law.as_link() for law in status.amends],
+        }
+
     class Meta(DocumentSerializer.Meta):
-        fields = DocumentSerializer.Meta.fields + ["extracted_markdown"]
+        fields = DocumentSerializer.Meta.fields + ["law"]
+
+
+class DocumentTextSerializer(DocumentDetailSerializer):
+    class Meta(DocumentDetailSerializer.Meta):
+        fields = DocumentDetailSerializer.Meta.fields + ["extracted_markdown"]
 
 
 class SourceSerializer(serializers.ModelSerializer):

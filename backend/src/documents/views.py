@@ -14,7 +14,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Document, SavedDocument, Source
-from .serializers import DocumentDetailSerializer, DocumentSerializer, SourceSerializer
+from .serializers import (
+    DocumentDetailSerializer,
+    DocumentSerializer,
+    DocumentTextSerializer,
+    SourceSerializer,
+)
+from .services.law_status import LawBook
 from .services.library import (
     library_documents,
     newest_published_first,
@@ -200,6 +206,7 @@ def _serializer_context(request, documents) -> dict:
     return {
         "request": request,
         "saved_document_lookup": _saved_lookup_for(request.user, documents),
+        "law_book": LawBook.load(),
     }
 
 
@@ -480,7 +487,7 @@ class DocumentDetailView(APIView):
         }
         document = self.get_object(pk, include_markdown=include_markdown)
         serializer_class = (
-            DocumentDetailSerializer if include_markdown else DocumentSerializer
+            DocumentTextSerializer if include_markdown else DocumentDetailSerializer
         )
         return Response(
             serializer_class(

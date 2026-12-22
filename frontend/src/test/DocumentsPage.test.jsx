@@ -114,6 +114,14 @@ describe('document index clarity and filters', () => {
     expect(api.documents.list).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'title' }))
   })
 
+  it('marks laws that were replaced', async () => {
+    api.documents.list.mockResolvedValue(response({
+      results: [{ ...documents[0], status: 'replaced' }, { ...documents[1], status: '' }],
+    }))
+    await renderIndex()
+    expect(screen.getAllByText('Replaced')).toHaveLength(1)
+  })
+
   it('says when a result matched in its text and not its title', async () => {
     api.documents.list.mockResolvedValue(response({
       results: [documents[0], { ...documents[1], found_in_text: true }],

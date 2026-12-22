@@ -166,6 +166,12 @@ class Document(models.Model):
     # When a scan was read by OCR (#301). NULL = has a text layer, or not read yet.
     ocr_at = models.DateTimeField(null=True, blank=True)
     summary = models.TextField(blank=True, null=True)  # noqa: DJ001  # NULL = not summarized
+    # Read from the title and text by documents.services.law_references: this
+    # law's own reference ("SBB/97/2025") and those it repeals or amends.
+    # The database defaults let code from before the columns keep inserting.
+    reference = models.CharField(max_length=60, blank=True, default="", db_default="")
+    repeals = models.JSONField(default=list, db_default=[], blank=True)
+    amends = models.JSONField(default=list, db_default=[], blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

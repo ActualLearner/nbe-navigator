@@ -48,6 +48,7 @@ from documents.services.language_filter import (
     EnglishFilterResult,
     filter_english_blocks,
 )
+from documents.services.law_references import LAW_CATEGORY, law_fields
 from documents.services.pdf_harvester import (
     HarvestSummary,
     PendingItem,
@@ -99,6 +100,7 @@ def persist_extracted_markdown(
     updates: dict[str, object] = {
         "extracted_markdown": result.markdown,
         "english_extracted": result.is_english,
+        **law_fields(document, result.markdown),
     }
     publication_date = parse_publication_date(
         result.markdown,
@@ -303,7 +305,7 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
 
 
 _IS_LAW = ExpressionWrapper(
-    Q(category__iregex=r"directive|regulat|proclamation|guideline"),
+    Q(category__iregex=LAW_CATEGORY.pattern),
     output_field=BooleanField(),
 )
 

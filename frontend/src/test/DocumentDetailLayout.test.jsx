@@ -191,4 +191,40 @@ describe('Publication layout actions', () => {
     expect(await screen.findByRole('button', { name: 'Copied', exact: true })).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/documents/42`)
   })
+
+  describe('law status', () => {
+    const law = (id, title) => ({ id, title, reference: title })
+    const none = { replaced_by: [], amended_by: [], replaces: [], amends: [] }
+
+    it('says which law replaced this one and links to it', async () => {
+      api.documents.get.mockResolvedValue({
+        ...document, law: { ...none, replaced_by: [law(87, 'SBB/97/2025 Reserve Requirements')] },
+      })
+      renderDetail()
+      expect(await screen.findByText(/No longer in force/)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'SBB/97/2025 Reserve Requirements' })).toHaveAttribute('href', '/documents/87')
+    })
+
+    it('lists amendments, and what this law itself replaced', async () => {
+      api.documents.get.mockResolvedValue({
+        ...document,
+        law: {
+          ...none,
+          amended_by: [law(23, 'FXD/04/2026'), law(95, 'FXD/3/2025')],
+          replaces: [1, 2, 3, 4, 5, 6].map(n => law(n, `FXD/0${n}/2020`)),
+        },
+      })
+      renderDetail()
+      expect(await screen.findByText(/^Amended by/)).toHaveTextContent('Amended by FXD/04/2026 and FXD/3/2025.')
+      expect(screen.queryByText(/No longer in force/)).not.toBeInTheDocument()
+      expect(screen.getByText('Replaces').nextSibling).toHaveTextContent('FXD/01/2020, FXD/02/2020, FXD/03/2020, FXD/04/2020 and 2 more')
+    })
+
+    it('says nothing when no later law mentions this one', async () => {
+      api.documents.get.mockResolvedValue({ ...document, law: none })
+      renderDetail()
+      await screen.findByRole('heading', { level: 1 })
+      expect(screen.queryByText(/in force|Amended by|Replaces/)).not.toBeInTheDocument()
+    })
+  })
 })

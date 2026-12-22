@@ -61,6 +61,8 @@
 .publication-row :is(h2, h3) { margin: 0; font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif; font-size: 16px; font-weight: 400; line-height: 1.6; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .publication-row :is(h2, h3) a { text-decoration: none; }
 .publication-row-meta { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 8px; font-size: 12px; line-height: 1.65; color: hsl(var(--muted-foreground)); }
+.publication-row-status { padding-inline: 7px; border-radius: 6px; background: hsl(var(--secondary)); }
+.publication-row-status[data-status=replaced] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
 .publication-row-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .publication-save { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: hsl(var(--muted-foreground)); }
 .publication-save.is-saved { color: hsl(var(--verdigris)); background: hsl(var(--verdigris) / .1); }

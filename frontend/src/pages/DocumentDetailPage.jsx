@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { LawLinks, LawStatus } from '../components/documents/LawStatus'
 import '../components/documents/document-detail.css'
 
 function formatTimestamp(value) {
@@ -248,6 +249,7 @@ function DocumentDetail({ documentId }) {
 
             <header className="publication-header">
               <h1>{title}</h1>
+              <LawStatus law={doc.law} />
               <div className="publication-actions">
                 {doc.source_url && (
                   <Button asChild>
@@ -365,6 +367,8 @@ function DocumentDetail({ documentId }) {
                     <PublicationFact label="Institution">{doc.source_name || sourceHost}</PublicationFact>
                     <PublicationFact label="Date">{publicationDateLabel(doc)}</PublicationFact>
                     <PublicationFact label="Category">{doc.category || 'Uncategorized'}</PublicationFact>
+                    {doc.law?.replaces?.length > 0 && <PublicationFact label="Replaces"><LawLinks laws={doc.law.replaces} /></PublicationFact>}
+                    {doc.law?.amends?.length > 0 && <PublicationFact label="Amends"><LawLinks laws={doc.law.amends} /></PublicationFact>}
                     <PublicationFact label="First indexed">{formatTimestamp(doc.created_at)}</PublicationFact>
                     <PublicationFact label="File type">{doc.file_type || 'Not available'}</PublicationFact>
                     {originalFileName && <PublicationFact label="File name">{originalFileName}</PublicationFact>}
