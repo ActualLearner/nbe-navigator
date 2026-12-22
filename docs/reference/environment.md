@@ -102,7 +102,7 @@ Every LLM call (chat answers, follow-up rephrasing, the question router and
 document summaries) goes through `core.llm.build_llm`. It tries a chain of
 `provider:model` entries in order. A rejected key, rate limit, 5xx or timeout
 moves the call to the next entry and cools the failed entry down, so later
-calls skip it. A stream falls back only before its first token. A bare model
+calls skip it. A stream that breaks off starts over on the next entry. A bare model
 id means Groq. A provider whose key is empty is skipped.
 
 | Variable | Default | Purpose |

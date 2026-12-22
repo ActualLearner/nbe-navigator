@@ -62,7 +62,7 @@
 .publication-row :is(h2, h3) a { text-decoration: none; }
 .publication-row-meta { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 8px; font-size: 12px; line-height: 1.65; color: hsl(var(--muted-foreground)); }
 .publication-row-status { padding-inline: 7px; border-radius: 6px; background: hsl(var(--secondary)); }
-.publication-row-status[data-status=replaced] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.publication-row-status[data-status=replaced], .publication-row-status[data-status=draft] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
 .topic-page { max-width: 860px; }
 .topic-page > section { margin-bottom: 48px; }
 .topic-what { margin-top: 6px; font-size: 14px; line-height: 1.7; }

@@ -26,7 +26,7 @@ from chat.services.citations import (
 from chat.services.rag_chain import RagChatBot
 from chat.views import _build_history
 from core.document import Chunk
-from core.llm import FakeLLMClient
+from core.llm import RESTART, FakeLLMClient
 from core.pgvector_store import PgVectorStore
 from core.test_pgvector_store import (
     FailingQueryEmbeddingService,
@@ -490,6 +490,21 @@ class PipelineCitationTests(TransactionTestCase):
         self.assertEqual(
             [(c["n"], c["source_url"]) for c in done["citations"]], [(1, URL_A)]
         )
+
+    def test_an_answer_that_starts_over_forgets_its_first_words(self):
+        class BreaksOffOnce(RecordingLLM):
+            async def astream(self, messages):
+                yield "Capital is 9"
+                yield RESTART
+                async for token in super().astream(messages):
+                    yield token
+
+        docs = [_chunk(URL_A, "Banks hold 10% capital.", page=4)]
+        bot = RagChatBot(FakeVectorAdapter(docs), BreaksOffOnce(["It is 10% [1]."]))
+        events = list(drain(bot.stream_answer(QUESTION, history=[])))
+
+        self.assertEqual(events[:2], [{"token": "Capital is 9"}, {"restart": True}])
+        self.assertEqual(events[-1]["result"].answer, "It is 10% [1].")
 
     def test_structured_answer_has_no_citations(self):
         llm = RecordingLLM(["never used"])

@@ -326,6 +326,10 @@ class FakeLLMClient(LLMClient):
 # ── Provider fallback chain ───────────────────────────────────────────────────
 
 PROVIDERS: dict[str, type[LLMClient]] = {"groq": GroqClient, "gemini": GeminiClient}
+# A stream yields this when a model broke off after its first words and the next one
+# answers from the start.
+RESTART = "\0"
+
 _API_KEY_SETTINGS = {"groq": "GROQ_API_KEY", "gemini": "GOOGLE_API_KEY"}
 
 # Per-process circuit state: entry ("provider:model") or whole provider -> the
@@ -419,9 +423,7 @@ class FallbackLLMClient(LLMClient):
                     str(exc)[:200],
                 )
 
-    def _record_failure(
-        self, key: str, exc: BaseException, *, falling_back: bool = True
-    ) -> None:
+    def _record_failure(self, key: str, exc: BaseException) -> None:
         provider = key.split(":", 1)[0]
         if is_auth_error(exc):
             seconds = float(settings.LLM_AUTH_COOLDOWN_SECONDS)
@@ -435,15 +437,12 @@ class FallbackLLMClient(LLMClient):
             seconds = 0.0
             kind = "failed"
         logger.warning(
-            "LLM %s %s (%s: %s); cooling down %.0fs%s",
+            "LLM %s %s (%s: %s); cooling down %.0fs; trying the next provider",
             key,
             kind,
             type(exc).__name__,
             str(exc)[:200],
             seconds,
-            "; trying the next provider"
-            if falling_back
-            else "; stream already started",
         )
 
     @staticmethod
@@ -494,7 +493,9 @@ class FallbackLLMClient(LLMClient):
         self._raise_exhausted(failures)
 
     async def astream(self, messages: list[dict[str, str]] | str) -> AsyncIterator[str]:
+        """Stream the answer; ``RESTART`` means that what came before it is void."""
         failures: list[BaseException] = []
+        broken = False
         for key, client in self._available():
             started = False
             try:
@@ -502,12 +503,13 @@ class FallbackLLMClient(LLMClient):
                     if not started:
                         started = True
                         self.last_provider = key
+                        if broken:
+                            yield RESTART
                     yield token
             except Exception as exc:
-                self._record_failure(key, exc, falling_back=not started)
-                if started:
-                    raise
+                self._record_failure(key, exc)
                 failures.append(exc)
+                broken = broken or started
                 continue
             if started:
                 return

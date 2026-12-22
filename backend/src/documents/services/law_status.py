@@ -1,4 +1,4 @@
-"""Whether a law still applies: which later laws replaced or amended it.
+"""Whether a law still applies: which later laws replaced or amended it, or a draft.
 
 Worked out on read from the references stored with each document, so a law
 harvested today changes the status of the ones it replaces at once.
@@ -9,10 +9,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from django.db.models import Q
+from django.db.models import Case, Q, When
 
 from documents.models import Document
 from documents.services.library import with_publication_parts
+
+# How the institutions mark what they publish for comment, in the title, the file name
+# or the category. The text is no help: bank drafts are in many directives.
+_DRAFT = r"(^|[^a-z])draft([^a-z]|$)|public.consultation|ረቂቅ"
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +27,7 @@ class Law:
     repeals: tuple[str, ...]
     amends: tuple[str, ...]
     issued: tuple[int, int, int]
+    draft: bool = False
 
     def as_link(self) -> dict:
         return {"id": self.id, "title": self.title, "reference": self.reference}
@@ -34,9 +39,12 @@ class LawStatus:
     amended_by: tuple[Law, ...] = ()
     replaces: tuple[Law, ...] = ()
     amends: tuple[Law, ...] = ()
+    draft: bool = False
 
     @property
     def label(self) -> str:
+        if self.draft:
+            return "draft"
         if self.replaced_by:
             return "replaced"
         return "amended" if self.amended_by else ""
@@ -44,6 +52,8 @@ class LawStatus:
     @property
     def note(self) -> str:
         """The status in words, for the model that answers questions."""
+        if self.draft:
+            return "Draft: published for comment and not in force."
         if self.replaced_by:
             names = "; ".join(law.title for law in self.replaced_by)
             return f"No longer in force: replaced by {names}."
@@ -93,7 +103,7 @@ def _once(laws: list[Law]) -> tuple[Law, ...]:
 
 
 class LawBook:
-    """Every law in the library that names itself or another law."""
+    """Every law in the library that names itself or another law, and every draft."""
 
     def __init__(self, laws: list[Law]):
         self._laws = laws
@@ -101,9 +111,15 @@ class LawBook:
 
     @classmethod
     def load(cls) -> LawBook:
+        draft = (
+            Q(title__iregex=_DRAFT)
+            | Q(filename__iregex=_DRAFT)
+            | Q(category__iregex=_DRAFT)
+        )
         rows = (
             with_publication_parts(Document.objects.publications())
-            .exclude(Q(reference="") & Q(repeals=[]) & Q(amends=[]))
+            .annotate(draft=Case(When(draft, then=True), default=False))
+            .exclude(Q(reference="") & Q(repeals=[]) & Q(amends=[]) & Q(draft=False))
             .values_list(
                 "id",
                 "title",
@@ -114,6 +130,7 @@ class LawBook:
                 "pub_year",
                 "pub_month",
                 "pub_day",
+                "draft",
             )
         )
         return cls(
@@ -122,9 +139,11 @@ class LawBook:
                     id=pk,
                     title=title or filename,
                     reference=reference,
-                    repeals=tuple(repeals),
-                    amends=tuple(amends),
+                    # What a draft would replace still applies.
+                    repeals=() if is_draft else tuple(repeals),
+                    amends=() if is_draft else tuple(amends),
                     issued=(year or 0, month or 0, day or 0),
+                    draft=is_draft,
                 )
                 for (
                     pk,
@@ -136,6 +155,7 @@ class LawBook:
                     year,
                     month,
                     day,
+                    is_draft,
                 ) in rows
             ]
         )
@@ -167,6 +187,8 @@ class LawBook:
         law = self._by_id.get(document_id)
         if law is None:
             return LawStatus()
+        if law.draft:
+            return LawStatus(draft=True)
         replaced_by = _once(self._replacing(law))
         # An amendment that was itself replaced no longer changes anything.
         amended_by = _once(

@@ -32,7 +32,7 @@ import sentry_sdk
 from asgiref.sync import sync_to_async
 from django.utils import timezone
 
-from core.llm import build_llm
+from core.llm import RESTART, build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
 from documents.services.law_status import later_law_urls
@@ -144,6 +144,10 @@ _BASE_SYSTEM = (
     'rule was replaced and by which law. Where an excerpt is headed "Amended by" '
     "and the amendment is here too, the amendment wins, for the cases it names; "
     "the older rule still holds for the others.\n"
+    '- An excerpt headed "Draft" is a proposal and not the law. Never give its rule as '
+    "the answer to what applies today: give the rule in force and add what the draft "
+    "would change. If the rule in force isn't among the excerpts, say so first, and "
+    "call the draft a draft.\n"
     "- The reader can't see the excerpts, so never mention excerpts, context or "
     "structured facts. If the answer isn't there, say in one sentence that you "
     "couldn't find it in the documents you can search, then give the closest thing "
@@ -610,6 +614,11 @@ class RagChatBot:
             with sentry_sdk.start_span(name="llm.generation", op="llm.generation"):
                 async for token in self._stream_llm(formatted_messages):
                     if not token:
+                        continue
+                    if token == RESTART:
+                        # The model broke off, and the next one answers from the start.
+                        answer_parts.clear()
+                        yield {"restart": True}
                         continue
                     answer_parts.append(token)
                     yield {"token": token}

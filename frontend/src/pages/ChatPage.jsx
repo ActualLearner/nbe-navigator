@@ -358,7 +358,10 @@ function ChatPage() {
 
       const aiMessage = await api.messages.ask(currentSessionId, trimmed, token => {
         setMessages(prev => prev.map(message => message.id === streamingId ? { ...message, content: `${message.content}${token}` } : message))
-      }, { documentIds: scope ? [scope.id] : undefined })
+      }, {
+        documentIds: scope ? [scope.id] : undefined,
+        onRestart: () => setMessages(prev => prev.map(message => message.id === streamingId ? { ...message, content: '' } : message)),
+      })
       setMessages(prev => prev.map(message => message.id === streamingId ? { ...aiMessage, streaming: false } : message))
       if (aiMessage.session_name) {
         setSessions(prev => prev.map(session => session.id === currentSessionId ? { ...session, name: aiMessage.session_name } : session))

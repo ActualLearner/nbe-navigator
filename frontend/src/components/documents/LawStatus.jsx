@@ -21,10 +21,18 @@ export function LawLinks({ laws }) {
 }
 
 /**
- * Whether a later law replaced or amended this one. Says nothing when no later
+ * Whether this is a draft, or a later law replaced or amended it. Says nothing when no later
  * law in the library does, because that is not proof that it still applies.
  */
 export function LawStatus({ law }) {
+  if (law?.draft) {
+    return (
+      <div className="law-status" data-status="draft">
+        <p>Draft, not in force.</p>
+        <p className="law-status-source">It was published for comment, and the final text may differ.</p>
+      </div>
+    )
+  }
   const replaced = law?.replaced_by?.length > 0
   if (!replaced && !law?.amended_by?.length) return null
   return (

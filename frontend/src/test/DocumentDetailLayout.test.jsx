@@ -239,6 +239,12 @@ describe('Publication layout actions', () => {
       expect(screen.getByText('Replaces').nextSibling).toHaveTextContent('FXD/01/2020, FXD/02/2020, FXD/03/2020, FXD/04/2020 and 2 more')
     })
 
+    it('says that a draft is not in force', async () => {
+      api.documents.get.mockResolvedValue({ ...document, law: { ...none, draft: true } })
+      renderDetail()
+      expect(await screen.findByText('Draft, not in force.')).toBeInTheDocument()
+    })
+
     it('says nothing when no later law mentions this one', async () => {
       api.documents.get.mockResolvedValue({ ...document, law: none })
       renderDetail()
