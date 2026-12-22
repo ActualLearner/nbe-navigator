@@ -13,7 +13,9 @@ free-form agent. For each question it runs a fixed pipeline:
    decides which documents exist.
 
 The structured facts and the retrieved chunks are both placed in the prompt;
-sources are collected from whichever retrievers actually contributed.
+sources are collected from whichever retrievers actually contributed. The
+chunks go in as numbered excerpts the model cites with ``[n]``; code maps the
+markers back to documents and pages afterwards (``citations``, #270).
 """
 
 from __future__ import annotations
@@ -30,6 +32,14 @@ from core.llm import build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
 
+from .citations import (
+    Citation,
+    Excerpt,
+    format_context,
+    lookup_documents,
+    number_excerpts,
+    resolve_citations,
+)
 from .question_signals import QueryPlan, build_plan
 from .structured_retrieval import StructuredContext, build_structured_context
 
@@ -81,12 +91,15 @@ class AnswerResult:
     ``document_tag_ids`` carries the ids the LLM tagged inline with
     ``<<documents:...>>`` markers (empty when it emitted none — the caller
     then keeps the default structured-documents UI below the message).
+    ``citations`` lists the excerpts the answer cites with ``[n]`` markers,
+    numbered as they appear in ``answer`` (#270).
     """
 
     answer: str
     source_urls: list[str]
     came_from_structured_facts: bool
     document_tag_ids: tuple[int, ...] = ()
+    citations: tuple[Citation, ...] = ()
 
 
 _REPHRASE_SYSTEM = (
@@ -102,11 +115,17 @@ _BASE_SYSTEM = (
     "pulled directly from the document database. Trust these for any question "
     "about how many documents exist, whether a document is available, or which "
     "documents match a category or date. Never invent or recompute counts.\n"
-    "2. Context — excerpts retrieved from document text. Use these to explain "
-    "content.\n"
+    "2. Context — numbered excerpts retrieved from document text, each headed "
+    "by its number in square brackets, its document title and, when known, its "
+    "page. Use these to explain content.\n"
     "Answer using ONLY the information below. If neither source answers the "
     "question, say so plainly. When you reference specific documents, name them "
-    "and let the caller surface their links.\n\n"
+    "and let the caller surface their links.\n"
+    "Cite the Context excerpts you use: put the excerpt's number in square "
+    "brackets right after the claim it supports, e.g. [1], or [1][3] for "
+    "several. Use only numbers that head an excerpt below; never cite "
+    "STRUCTURED DOCUMENT FACTS with brackets. Do not add a list of sources or "
+    "references at the end; the caller shows it.\n\n"
     "STRUCTURED DOCUMENT FACTS:\n{structured_facts}\n\n"
     "Context:\n{context}"
 )
@@ -251,32 +270,13 @@ class RagChatBot:
             out.append(d)
         return out
 
-    @staticmethod
-    def _doc_text(doc: object) -> str:
-        if hasattr(doc, "page_content"):
-            return doc.page_content or ""
-        if isinstance(doc, dict):
-            return doc.get("text") or doc.get("page_content") or ""
-        return str(doc)
-
     @classmethod
-    def _format_docs(cls, docs: list, prefix_source: bool = False) -> str:
-        parts = []
-        for d in docs:
-            text = cls._doc_text(d)
-            if not text.strip():
-                continue
-            if prefix_source:
-                m = (
-                    getattr(d, "metadata", {})
-                    if not isinstance(d, dict)
-                    else d.get("metadata", {})
-                )
-                url = m.get("source_url")
-                if url:
-                    text = f"Source: {url}\n{text}"
-            parts.append(text)
-        return "\n\n".join(parts) if parts else _NO_CONTEXT
+    async def _excerpts(cls, docs: list) -> list[Excerpt]:
+        """Number the chunks for the prompt, titled from their Document rows."""
+        documents = await sync_to_async(lookup_documents)(
+            [cls._doc_source_url(d) for d in docs]
+        )
+        return number_excerpts(docs, documents)
 
     @staticmethod
     def _collect_source_urls(context: object) -> list[str]:
@@ -459,7 +459,7 @@ class RagChatBot:
         question: str,
         history: list[BaseMessage],
         structured: StructuredContext | None,
-        docs: list,
+        excerpts: list[Excerpt],
         plan=None,
         comparison_warning: str | None = None,
     ) -> dict:
@@ -473,9 +473,11 @@ class RagChatBot:
             "input": question,
             "chat_history": history,
             "structured_facts": facts,
-            "context": self._format_docs(
-                docs, prefix_source=(plan is not None and plan.intent == "comparison")
-            ),
+            "context": format_context(
+                excerpts,
+                include_source_url=(plan is not None and plan.intent == "comparison"),
+            )
+            or _NO_CONTEXT,
         }
 
     async def _stream_llm(
@@ -530,6 +532,7 @@ class RagChatBot:
                     "session_name": None,
                     "documents": [],
                     "document_tag_ids": [],
+                    "citations": [],
                 }
                 return
 
@@ -552,6 +555,7 @@ class RagChatBot:
                     "session_name": session_name,
                     "documents": self._documents_payload(structured),
                     "document_tag_ids": [],
+                    "citations": [],
                 }
                 yield done_event
                 return
@@ -560,11 +564,12 @@ class RagChatBot:
                 is_new_session,
                 is_document_scoped=bool(plan.explicit_document_ids),
             )
+            excerpts = await self._excerpts(docs)
             inputs = self._chain_inputs(
                 question,
                 history,
                 structured,
-                docs,
+                excerpts,
                 plan=plan,
                 comparison_warning=comparison_warning,
             )
@@ -587,11 +592,15 @@ class RagChatBot:
                 else frozenset()
             )
             answer, document_tag_ids = extract_document_tags(answer, valid_ids)
+            # Tokens streamed raw; this corrected text (markers renumbered,
+            # unknown ones dropped) replaces them on the client.
+            answer, citations = resolve_citations(answer, excerpts)
             result = AnswerResult(
                 answer=answer,
                 source_urls=self._merge_sources(structured, docs),
                 came_from_structured_facts=False,
                 document_tag_ids=document_tag_ids,
+                citations=citations,
             )
             done_event = {
                 "done": True,
@@ -599,5 +608,6 @@ class RagChatBot:
                 "session_name": session_name,
                 "documents": self._documents_payload(structured) if structured else [],
                 "document_tag_ids": list(document_tag_ids),
+                "citations": [c.as_dict() for c in citations],
             }
             yield done_event
