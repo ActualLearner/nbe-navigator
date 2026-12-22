@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ChatPage from '../pages/ChatPage'
 import { api } from '../lib/api'
 import { apiError } from '../lib/errors'
-import { toast } from '../hooks/useToast'
+import { toast } from '../lib/toast'
 
 const authState = { user: { id: 'guest' }, isGuest: true }
 
@@ -19,7 +19,7 @@ vi.mock('../lib/api', () => ({
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ ...authState, loading: false, ensureSession: vi.fn() }),
 }))
-vi.mock('../hooks/useToast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('../lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../lib/posthog', () => ({ trackQuestionSent: vi.fn() }))
 vi.mock('../components/AppTopbar', () => ({ default: () => null }))
 vi.mock('../components/Seo', () => ({ default: () => null }))

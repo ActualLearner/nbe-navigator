@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { toast } from '@/hooks/useToast'
+import { toast } from '@/lib/toast'
 import { useAuth } from '../../hooks/useAuth'
 import { useConversation } from '../../hooks/useConversation'
 import { useFollowAnswer } from '../../hooks/useFollowAnswer'
