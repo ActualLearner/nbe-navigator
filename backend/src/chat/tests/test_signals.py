@@ -79,6 +79,26 @@ class PlanStructuredFieldsTests(TestCase):
         # Multi-source: mor's Reports vocabulary matches the same phrase.
         self.assertIn("Reports", plan.categories)
 
+    def test_a_year_limits_the_search_only_when_it_dates_documents(self):
+        about_a_year = (
+            "What was the inflation rate in 2024?",
+            "How much foreign currency can a traveler carry in 2025?",
+        )
+        for question in about_a_year:
+            with self.subTest(question):
+                plan = build_plan(question, today=_TODAY)
+                self.assertEqual(plan.date_windows, ())
+                self.assertFalse(plan.has_structured_intent)
+        about_documents = (
+            "What did the 2024 directives say about capital?",
+            "What do the documents published in 2024 say about capital?",
+            "What changed in 2025?",
+            "What was announced last month?",
+        )
+        for question in about_documents:
+            with self.subTest(question):
+                self.assertTrue(build_plan(question, today=_TODAY).date_windows)
+
     def test_temporal_selection_latest(self):
         plan = build_plan("What is the latest directive?", today=_TODAY)
         self.assertEqual(plan.temporal_selection, "latest")

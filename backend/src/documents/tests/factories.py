@@ -1,3 +1,6 @@
+from documents.connectors.ecma import ECMA_CATEGORY_VOCAB
+from documents.connectors.esx import ESX_CATEGORY_VOCAB
+from documents.connectors.mor import MOR_CATEGORY_VOCAB
 from documents.connectors.nbe import NBE_CATEGORY_VOCAB
 from documents.models import Document, Source
 
@@ -14,18 +17,21 @@ SOURCE_DEFAULTS = {
         "institution": "Ethiopian Securities Exchange",
         "homepage_url": "https://esx.et/",
         "active": True,
+        "category_vocab": list(ESX_CATEGORY_VOCAB),
     },
     "ecma": {
         "name": "Ethiopian Capital Market Authority",
         "institution": "Ethiopian Capital Market Authority",
         "homepage_url": "https://ecma.gov.et/",
         "active": True,
+        "category_vocab": list(ECMA_CATEGORY_VOCAB),
     },
     "mor": {
         "name": "Ministry of Revenue",
         "institution": "Ministry of Revenue",
         "homepage_url": "https://www.mor.gov.et/",
         "active": True,
+        "category_vocab": list(MOR_CATEGORY_VOCAB),
     },
 }
 
@@ -35,6 +41,7 @@ def source(slug: str = Source.NBE_SLUG) -> Source:
 
 
 def seed_sources() -> None:
+    """The sources as migrations create them; a flush deletes those rows."""
     for slug in SOURCE_DEFAULTS:
         source(slug)
 

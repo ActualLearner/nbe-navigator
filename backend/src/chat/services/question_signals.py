@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
@@ -13,7 +13,9 @@ from documents.services.vocabulary import active_category_vocab
 logger = logging.getLogger("chat.router")
 
 _COUNT_RE = re.compile(
-    r"\bhow many\b|\bnumber of\b|\bcount of\b|\bhow much\b|\bhow large\b", re.I
+    r"\bhow many\b|\bnumber of\b|\bcount of\b"
+    r"|\bhow large is (the|your) (\w+ )?(collection|library)\b",
+    re.I,
 )
 _AVAILABILITY_RE = re.compile(
     r"\bdo (you|we) have\b|\bis there\b|\bare there\b|\bdo you carry\b|"
@@ -195,6 +197,14 @@ def _quarter_bounds(year: int, quarter: int) -> tuple[int, int, int, int]:
     return year, start_month, year, end_month
 
 
+# Words that make a date in the question a publication date.
+_PUBLICATION_RE = re.compile(
+    r"\b(documents?|files?|pdfs?|publications?|publish\w*|issued?|issuing|releas\w+"
+    r"|upload\w*|posted|new|news|chang\w+|updat\w+|amend\w+)\b",
+    re.IGNORECASE,
+)
+
+
 def _detect_date_window(text: str, today: date) -> DateWindow | None:
     lowered = text.lower()
     if (
@@ -306,14 +316,33 @@ def build_plan(
         from .llm_router import RouterError, llm_build_plan
 
         try:
-            return llm_build_plan(question, explicit_document_ids=explicit_document_ids)
+            plan = llm_build_plan(question, explicit_document_ids=explicit_document_ids)
+            return _without_dates_in_the_subject(plan, question)
         except RouterError as exc:
             logger.warning("router fallback: %s", exc)
         except Exception as exc:  # provider SDKs raise assorted types
             logger.warning("router fallback: unexpected error: %s", exc)
-    return build_regex_plan(
+    plan = build_regex_plan(
         question, today=today, explicit_document_ids=explicit_document_ids
     )
+    return _without_dates_in_the_subject(plan, question)
+
+
+def _without_dates_in_the_subject(plan: QueryPlan, question: str) -> QueryPlan:
+    """Limit the search by publication date only if the question is about documents.
+
+    "What was inflation in 2023/24?" is answered by a report from 2025: the year is
+    part of the subject, and text search looks for it like any other word. The year
+    in "2024 directives" or "published in 2024" does say when.
+    """
+    if (
+        plan.wants_documents
+        or plan.categories
+        or not re.search(r"\b(19|20)\d{2}\b", question)
+        or _PUBLICATION_RE.search(question)
+    ):
+        return plan
+    return replace(plan, date_windows=())
 
 
 def build_regex_plan(
@@ -373,6 +402,11 @@ def build_regex_plan(
         temporal_selection = "latest"
     elif _EARLIEST_RE.search(text):
         temporal_selection = "earliest"
+
+    # "Where do I find capital rules?" asks what documents say, even without a marker.
+    is_content = is_content or not (
+        wants_count or wants_availability or wants_list or temporal_selection
+    )
 
     return QueryPlan(
         intent=intent,
