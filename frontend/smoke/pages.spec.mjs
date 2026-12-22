@@ -63,6 +63,7 @@ for (const [path, text, { returning = false } = {}] of PAGES) {
     }
     await page.goto(path, { waitUntil: 'networkidle' })
     await expect(page.locator('#root').getByText(text).filter({ visible: true }).first()).toBeVisible()
+    if (returning) await expect(page.locator('[data-question]').last()).toBeInViewport() // not scrolled past its answer
     expect(problems).toEqual([])
     // Long titles, links and tables wrap or scroll inside the page.
     const right = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('main')].map(main => main.getBoundingClientRect().right)))
