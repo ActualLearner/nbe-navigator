@@ -16,6 +16,7 @@ from core import llm
 from core.embeddings import GoogleGenAIEmbeddings
 from core.gemini import open_client
 from core.llm import (
+    RESTART,
     FallbackLLMClient,
     LLMClient,
     LLMUnavailableError,
@@ -180,11 +181,19 @@ class FallbackChainTests(SimpleTestCase):
         self.assertEqual(self.stream(client), ["Gem", "ini"])
         self.assertEqual(client.last_provider, "gemini:flash")
 
-    def test_stream_never_splices_after_the_first_token(self):
-        ScriptedClient.SCRIPT["big"] = ["Partial ", SdkError(500, "connection reset")]
-        with self.assertRaises(SdkError):
+    def test_a_broken_stream_starts_over_on_the_next_provider(self):
+        ScriptedClient.SCRIPT["big"] = ["Partial ", SdkError(503, "high demand")]
+        ScriptedClient.SCRIPT["flash"] = SdkError(429)
+        ScriptedClient.SCRIPT["small"] = ["Whole ", "answer"]
+        client = self.chain_client()
+        self.assertEqual(self.stream(client), ["Partial ", RESTART, "Whole ", "answer"])
+        self.assertEqual(client.last_provider, "groq:small")
+
+    def test_a_broken_stream_without_another_provider_is_unavailable(self):
+        ScriptedClient.SCRIPT["big"] = ["Partial ", SdkError(503, "high demand")]
+        ScriptedClient.SCRIPT["flash"] = ScriptedClient.SCRIPT["small"] = SdkError(429)
+        with self.assertRaises(LLMUnavailableError):
             self.stream(self.chain_client())
-        self.assertEqual(ScriptedClient.calls, ["big"])
 
     def test_empty_stream_tries_the_next_provider(self):
         ScriptedClient.SCRIPT["big"] = []

@@ -39,7 +39,7 @@ class LawStatusTests(TestCase):
     def _related(self, document):
         law = self._detail(document)["law"]
         return {
-            key: [link["reference"] for link in links]
+            key: [] if links is True else [link["reference"] for link in links]
             for key, links in law.items()
             if links
         }
@@ -55,6 +55,28 @@ class LawStatusTests(TestCase):
             self._detail(old)["law"]["replaced_by"][0],
             {"id": new.pk, "title": new.title, "reference": "SBB/97/2025"},
         )
+
+    def test_a_draft_is_labelled_and_replaces_nothing(self):
+        """In December 2026 the chat gave a draft's 15 billion birr as today's rule."""
+        old = self._law("SBB/78/2021 Minimum Capital")
+        drafts = [
+            self._law(
+                "SBB/99/2026 Minimum Capital DRAFT", REPEALS.format("SBB/78/2021")
+            ),
+            self._law("Crowdfunding_Draft_Directive"),
+            self._law("Investment Regulation", category="Draft Directives"),
+            self._law("የክራውድ ፈንዲንግ ረቂቅ መመሪያ"),
+        ]
+        self.assertEqual(self._related(old), {})
+        for draft in drafts:
+            with self.subTest(title=draft.title):
+                detail = self._detail(draft)
+                self.assertEqual(detail["status"], "draft")
+                self.assertEqual(self._related(draft), {"draft": []})
+                self.assertFalse(detail["can_follow"])
+        # Bank drafts are a means of payment.
+        rule = self._law("FXD/43/2013 Overdraft and Bankdrafts", "Pay by bank draft.")
+        self.assertEqual(self._detail(rule)["status"], "")
 
     def test_the_list_says_replaced_or_amended(self):
         self._law("SBB/84/2022 Reserve Requirement")

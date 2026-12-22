@@ -36,7 +36,7 @@ const SORT_OPTIONS = [
 ]
 const BEST_MATCH = { value: 'relevance', label: 'Best match' }
 const DEFAULT_SORT = '-upload_year'
-const LAW_STATUS_LABELS = { replaced: 'Replaced', amended: 'Amended' }
+const LAW_STATUS_LABELS = { draft: 'Draft', replaced: 'Replaced', amended: 'Amended' }
 const RECENT_OPTIONS = [
   { value: 'week', label: 'Last 7 days' },
   { value: 'month', label: 'Last 30 days' },
