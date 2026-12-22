@@ -1,5 +1,8 @@
 """HTTP contract of the SSE chat endpoint (auth, ownership, streaming)."""
 
+import zlib
+from unittest.mock import AsyncMock, patch
+
 from asgiref.sync import async_to_sync
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient
@@ -42,9 +45,6 @@ class ChatEndpointTests(TransactionTestCase):
 
     def test_ask_sse_streaming(self):
         self.client.force_authenticate(user=self.user)
-        # Mock RagChatBot.create or mock bot
-        from unittest.mock import AsyncMock, patch
-
         with patch("chat.views.RagChatBot.create") as mock_create:
             mock_bot = AsyncMock()
 
@@ -74,12 +74,46 @@ class ChatEndpointTests(TransactionTestCase):
 
             self.assertTrue(response.streaming)
 
+    def test_a_compressed_answer_still_arrives_word_by_word(self):
+        self.client.force_authenticate(user=self.user)
+        sent = []
+
+        async def answer(*args, **kwargs):
+            for word in ("Banks", " may", " lend"):
+                sent.append(word)
+                yield {"token": word}
+            result = AnswerResult(answer="Banks may lend", source_urls=[])
+            yield {"done": True, "result": result, "session_name": None}
+
+        bot = AsyncMock(stream_answer=answer)
+        with patch("chat.views.RagChatBot.create", return_value=bot):
+            response = self.client.post(
+                f"/api/sessions/{self.session.id}/messages/ask/",
+                {"content": "May banks lend?"},
+                format="json",
+                HTTP_ACCEPT_ENCODING="gzip",
+            )
+
+            async def received_when_sent():
+                gzip = zlib.decompressobj(zlib.MAX_WBITS | 16)
+                seen = []
+                async for piece in response.streaming_content:
+                    if text := gzip.decompress(piece).decode():
+                        seen.append((text, len(sent)))
+                return seen
+
+            seen = async_to_sync(received_when_sent)()
+
+        self.assertEqual(response["Content-Encoding"], "gzip")
+        for count, word in enumerate(("Banks", " may", " lend"), start=1):
+            text, sent_so_far = seen[count - 1]
+            self.assertIn(word, text)
+            self.assertEqual(sent_so_far, count)
+
     def test_ask_with_document_ids_threads_them_to_the_bot(self):
         """POSTing document_ids must reach stream_answer as
         explicit_document_ids and persist on the human message (issue #46)."""
         self.client.force_authenticate(user=self.user)
-        from unittest.mock import AsyncMock, patch
-
         doc = create_document(
             filename="pinned.pdf",
             title="Pinned Doc",
@@ -141,8 +175,6 @@ class ChatEndpointTests(TransactionTestCase):
         # When the RAG stream raises mid-answer, the user's turn must persist
         # so a retry has context (issue #43, item 6b) — it must NOT be deleted.
         self.client.force_authenticate(user=self.user)
-        from unittest.mock import AsyncMock, patch
-
         with patch("chat.views.RagChatBot.create") as mock_create:
             mock_bot = AsyncMock()
 
@@ -196,7 +228,6 @@ class ConversationalReferentEndpointTests(TransactionTestCase):
 
     def _mock_bot(self, captured: dict):
         from contextlib import contextmanager
-        from unittest.mock import AsyncMock, patch
 
         @contextmanager
         def _patched():
