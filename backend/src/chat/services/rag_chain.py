@@ -207,9 +207,10 @@ _SCOPED_DOCUMENT_NOTE = (
 class RagChatBot:
     """Async chat orchestrator. Always instantiate via ``await RagChatBot.create()``."""
 
-    def __init__(self, vector_store: VectorAdapter, llm: Any):
+    def __init__(self, vector_store: VectorAdapter, llm: Any, rephraser: Any = None):
         self.vector_store = vector_store
         self.llm = llm
+        self.rephraser = rephraser or llm
 
     @classmethod
     async def create(
@@ -236,7 +237,14 @@ class RagChatBot:
             reasoning_effort="medium",
             timeout=settings.LLM_TIMEOUT_SECONDS,
         )
-        return cls(vector_store, llm)
+        # The answering model has tokens for one or two answers a minute: rewriting the
+        # question with it can leave the answer to a weaker one.
+        rephraser = build_llm(
+            f"{settings.LLM_ROUTER_CHAIN},{settings.LLM_CHAIN}",
+            max_tokens=512,
+            timeout=settings.LLM_TIMEOUT_SECONDS,
+        )
+        return cls(vector_store, llm, rephraser)
 
     # ── Retrieval helpers ─────────────────────────────────────────────────────
 
@@ -254,21 +262,7 @@ class RagChatBot:
             ]
         )
         messages = prompt.format_messages(input=question, chat_history=history)
-        if hasattr(self.llm, "ainvoke"):
-            res = await self.llm.ainvoke(messages)
-        elif hasattr(self.llm, "invoke"):
-            res = await sync_to_async(self.llm.invoke)(messages)
-        elif hasattr(self.llm, "astream"):
-            parts = []
-            async for token in self.llm.astream(messages):
-                parts.append(token)
-            res = "".join(parts)
-        else:
-            res = str(self.llm)
-
-        if hasattr(res, "content"):
-            return res.content.strip()
-        return str(res).strip()
+        return (await self.rephraser.ainvoke(messages)).content.strip()
 
     async def _retrieve(
         self,

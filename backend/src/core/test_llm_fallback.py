@@ -334,6 +334,19 @@ class CallSiteTests(SimpleTestCase):
         self.assertEqual(bot.llm.chain[0], ("groq", "tier-model"))
         self.assertIn(("gemini", settings.GEMINI_MODEL), bot.llm.chain)
 
+    def test_the_answering_model_does_nothing_else(self):
+        """Groq's free plan gives each model 100 requests a day."""
+        from chat.services import rag_chain
+
+        with patch.object(rag_chain, "get_vector_store", AsyncMock(return_value=None)):
+            bot = async_to_sync(rag_chain.RagChatBot.create)()
+        answering = ("groq", settings.GROQ_MODEL)
+        self.assertEqual(bot.llm.chain[0], answering)
+        self.assertNotIn(answering, parse_chain(settings.LLM_ROUTER_CHAIN))
+        # A question that can't be rewritten can't be answered: every model may try.
+        self.assertNotEqual(bot.rephraser.chain[0], answering)
+        self.assertCountEqual(bot.rephraser.chain, bot.llm.chain)
+
     def test_router_uses_its_short_chain_in_json_mode(self):
         from chat.services import llm_router
 

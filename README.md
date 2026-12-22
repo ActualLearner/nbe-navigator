@@ -14,7 +14,7 @@ cited page. Live at [birrai.tech](https://birrai.tech). Independent; not legal a
 |---|---|
 | API | Python 3.12, Django 6, Django REST Framework (async views), on Heroku |
 | Data | PostgreSQL with pgvector (chunk embeddings) and full-text search |
-| Answers | Groq (`openai/gpt-oss-120b`), Gemini fallback |
+| Answers | Groq (`openai/gpt-oss-120b`), then Gemini and smaller Groq models |
 | Embeddings | Gemini `gemini-embedding-001` |
 | Auth | Backend-issued tokens: emailed codes, optional passwords, guest identities |
 | Frontend | React 18, Vite, Tailwind, shadcn/ui, prerendered public pages, on Vercel |
