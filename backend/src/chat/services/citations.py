@@ -33,6 +33,10 @@ _MAX_RANGE = 20
 _NUMBER = r"\d{1,3}(?:\s*[-–]\s*\d{1,3})?"
 _BRACKET = rf"\[\s*{_NUMBER}(?:\s*,\s*{_NUMBER})*\s*\](?!\()"
 _RUN_RE = re.compile(rf"(?P<lead>[ \t]*)(?P<run>{_BRACKET}(?:[ \t]*{_BRACKET})*)")
+# How gpt-oss models are trained to cite, whatever the prompt asks: 【2】, 【2†L5-L8】.
+_NATIVE_MARKER_RE = re.compile(
+    rf"【\s*({_NUMBER}(?:\s*,\s*{_NUMBER})*)\s*(?:†[^】]*)?】"
+)
 _RUN_NUMBER_RE = re.compile(r"(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?")
 
 _FENCE_OPEN_RE = re.compile(r" {0,3}(`{3,}|~{3,})")
@@ -334,7 +338,9 @@ def resolve_citations(
         return match.group("lead") + "".join(f"[{n}]" for n in sorted(dense))
 
     out = [
-        segment if is_code else _RUN_RE.sub(replace, segment)
+        segment
+        if is_code
+        else _RUN_RE.sub(replace, _NATIVE_MARKER_RE.sub(r"[\1]", segment))
         for segment, is_code in _segments(text)
     ]
     return "".join(out), tuple(citations)
