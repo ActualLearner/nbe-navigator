@@ -216,13 +216,65 @@ Behavior:
 4. Persist the human message.
 5. Run the RAG chain.
 6. Stream server-sent events as the answer is generated.
-7. Persist the AI message. The final `done` event carries source URLs and
-   `answers` (today's allowance after this answer, as on `/api/account/`).
+7. Persist the AI message. The final `done` event carries source URLs,
+   citations and `answers` (today's allowance after this answer, as on
+   `/api/account/`).
 
 If the answer fails (setup `503`, or an `error` event mid-stream), the answer
 is refunded.
 
-Response content type: `text/event-stream`.
+Response content type: `text/event-stream`. Each event is one `data:` line of
+JSON:
+
+- `{"token": "..."}`: raw answer text as the model writes it. It can still
+  contain citation numbers that are later renumbered or dropped, the
+  `<n>title</n>` tag and `<<documents:...>>` markers.
+- The final event has `"done": true` and the stored message's fields (`id`,
+  `session`, `role`, `content`, `source_urls`, `citations`, `feedback`,
+  `created_at`)
+  plus `documents`, `document_tag_ids`, `session_name` and `answers`. Its
+  `content` is the corrected answer, and clients replace the streamed text
+  with it.
+- `{"error": "...", "user_message": "..."}` if the answer fails mid-stream.
+
+#### Citations
+
+The model is given the retrieved excerpts numbered `[1]..[k]` and cites them
+inline. Code then maps every marker to the excerpt it names. Cited excerpts
+are renumbered `1..m` in order of first appearance, and markers that name no
+excerpt are removed. The final `content` therefore holds only canonical
+markers (`[1]`, `[1][2]`), and each one has exactly one entry in `citations`:
+
+```json
+"citations": [
+  {
+    "n": 1,
+    "document_id": 42,
+    "title": "Capital Adequacy Directive",
+    "source_url": "https://nbe.gov.et/files/capital.pdf",
+    "page": 4,
+    "page_end": null
+  }
+]
+```
+
+| Field | Notes |
+|-------|-------|
+| `n` | The marker number in `content`. |
+| `document_id` | The `Document` behind `source_url`, or `null` if no row matches. |
+| `title` | The document title, falling back to the chunk's stored title or filename. |
+| `source_url` | The official URL. |
+| `page`, `page_end` | 1-based pages from the chunk, or `null` when unknown. `page_end` is set only when the excerpt runs onto a later page. |
+
+Excerpts at the same place (same URL and pages) share one number. Brackets
+inside code or link text, and bracketed numbers of four or more digits, are
+not citations. `citations` is `[]` for answers built from structured document
+facts, for answers that cite nothing, and for messages stored before
+citations existed. Clients show those with `source_urls` instead.
+`source_urls` keeps listing every retrieved source.
+
+Message lists and session detail return the same `citations` field on each
+message.
 
 `429` bodies carry `detail`, `user_message`, `code` and `reset_at`:
 

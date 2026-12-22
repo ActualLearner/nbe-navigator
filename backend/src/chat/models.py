@@ -44,6 +44,12 @@ class ChatMessage(models.Model):
     source_urls = models.JSONField(default=list, blank=True)
     documents_context = models.JSONField(default=list, blank=True)
     answer_document_ids = models.JSONField(default=list, blank=True)
+    # Numbered citations of an AI answer, in marker order (#270): a list of
+    # {n, document_id, title, source_url, page, page_end}. Empty for human
+    # turns, answers that cite nothing, and answers stored before #270.
+    # db_default keeps the column insertable by the previous release while the
+    # release phase has migrated but old dynos still serve.
+    citations = models.JSONField(default=list, db_default=[], blank=True)
     # None = no feedback yet. "up"/"down" once the user has rated the message.
     feedback = models.CharField(  # noqa: DJ001  # NULL = not rated
         max_length=4,
