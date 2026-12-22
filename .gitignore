@@ -67,7 +67,7 @@ temp/
 # ------------------------------
 # Node.js / JavaScript / TypeScript
 # ------------------------------
-node_modules/
+node_modules
 .npm/
 .pnpm-store/
 .pnp.*
@@ -115,7 +115,7 @@ __pycache__/
 *.pyo
 *.pyd
 .python-version
-.venv/
+.venv
 venv/
 env/
 ENV/
@@ -163,3 +163,7 @@ docker-data/
 backend/data/extracted/
 backend/test.db
 .vercel
+
+# Claude Code: settings.json and hooks are shared, the rest is personal
+.claude/settings.local.json
+.claude/worktrees/

@@ -23,6 +23,12 @@ repos:
         language: system
         files: ^backend/(pyproject\.toml|uv\.lock)$
         pass_filenames: false
+      - id: claude-hooks
+        name: Claude Code hook tests
+        entry: python3 -m unittest discover -s .claude/hooks
+        language: system
+        files: ^\.claude/hooks/
+        pass_filenames: false
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

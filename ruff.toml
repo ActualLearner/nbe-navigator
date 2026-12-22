@@ -1,0 +1,2 @@
+# Python outside backend/ (scripts, hooks) follows the backend's rules.
+extend = "backend/pyproject.toml"

@@ -16,13 +16,20 @@ cited page. Live at [birrai.tech](https://birrai.tech). Independent; not legal a
 | Data | PostgreSQL with pgvector (chunk embeddings) and full-text search |
 | Answers | Groq (`openai/gpt-oss-120b`), Gemini fallback |
 | Embeddings | Gemini `gemini-embedding-001` |
-| Auth | Supabase (accounts); backend-issued guest tokens |
+| Auth | Backend-issued tokens: emailed codes, optional passwords, guest identities |
 | Frontend | React 18, Vite, Tailwind, shadcn/ui, prerendered public pages, on Vercel |
 | Ingestion | Per-source connectors, `pymupdf4llm`/`trafilatura` extraction, Heroku Scheduler |
 
 ## Local development
 
-Requirements: Docker, Python 3.12, Node 22.
+Requirements: Docker, Node 22 and [uv](https://docs.astral.sh/uv/) (which installs Python 3.12).
+
+```bash
+scripts/setup    # venv, node_modules, test database, git hooks; safe to re-run
+scripts/check    # everything CI runs, ending in RESULT: PASS or RESULT: FAIL
+```
+
+To run the app itself:
 
 ```bash
 cp backend/.env.example backend/.env      # fill in keys; see docs/reference/environment.md
@@ -30,13 +37,6 @@ cp frontend/.env.example frontend/.env
 docker compose up --build                 # Postgres+pgvector, API on :8000, web on :3000
 docker compose exec backend python src/manage.py sync_docs --all   # ingest documents
 ```
-
-Install the git hooks once: `pip install pre-commit && pre-commit install`.
-
-## Verify
-
-The commands that must pass before merging are listed in [`AGENTS.md`](AGENTS.md#verify-run-before-saying-done-paste-the-output-in-the-pr).
-CI runs the same commands on every pull request.
 
 ## Docs
 
