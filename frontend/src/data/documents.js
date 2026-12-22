@@ -4,6 +4,21 @@
 // saved state) is fetched on the client after hydration.
 import snapshot from './documents.generated.json'
 
+/**
+ * @typedef {object} SnapshotDocument What generate-doc-snapshot.mjs keeps. The
+ * committed fallback is older and lacks the optional fields.
+ * @property {number} id
+ * @property {string} title
+ * @property {string} category
+ * @property {string | null} publication_date
+ * @property {string} source_url
+ * @property {string} [source_name]
+ * @property {string} [source_slug]
+ * @property {string} [status]
+ * @property {boolean} [embedded]
+ */
+
+/** @type {SnapshotDocument[]} */
 export const allDocuments = snapshot
 
 export const documentPaths = snapshot.map((doc) => `/documents/${doc.id}`)
@@ -66,12 +81,12 @@ export const corpusStats = (() => {
   }
 })()
 
-const byNewest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''))
+const later = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''))
 
 /** Newest first, like the API: by publication date, then by when the library found them. */
-export const newestDocuments = [...snapshot]
-  .sort((a, b) => byNewest('publication_date')(a, b) || byNewest('created_at')(a, b))
-  .slice(0, 48)
+export const byNewest = (a, b) => later('publication_date')(a, b) || later('created_at')(a, b)
+
+export const newestDocuments = [...snapshot].sort(byNewest).slice(0, 48)
 
 /** The landing "recently indexed" strip. */
 export const recentDocuments = newestDocuments.slice(0, 4)

@@ -8,6 +8,7 @@
 // Indexable routes only:
 //   /                       (priority 1.0)
 //   /documents, /new        (priority 0.8)
+//   /topics/<slug>          (priority 0.8)
 //   /documents/<id>         (priority 0.6, lastmod from updated_at)
 //
 // Auth-gated routes (/chat, /account, /auth) are intentionally excluded.
@@ -21,6 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { topics } from '../src/data/topics.js';
 
 try {
   const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -81,6 +83,7 @@ try {
     urlTag('/', '1.0', null),
     urlTag('/documents', '0.8', null),
     urlTag('/new', '0.8', null),
+    ...topics.map(({ slug }) => urlTag(`/topics/${slug}`, '0.8', null)),
   ];
 
   for (const doc of docs) {
