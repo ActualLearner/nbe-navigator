@@ -24,6 +24,7 @@ from documents.connectors.base import (
     build_requests_session,
 )
 from documents.models import Document, Source
+from documents.services.titles import readable_title
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +190,7 @@ def register_document(
     # Filenames and titles are display metadata; percent-encoded URLs (MoR's
     # mojibake paths) can blow past the varchar limits — truncate defensively.
     filename = Path(urlparse(item.source_url).path).name[:255]
-    title = (item.title or "")[:255]
+    title = readable_title(item.title or "", filename)[:255]
     document, created = Document.objects.without_text().get_or_create(
         source_url=item.source_url,
         defaults={
