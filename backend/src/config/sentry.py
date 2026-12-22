@@ -21,6 +21,7 @@ import os
 import re
 
 import sentry_sdk
+from sentry_sdk.crons import monitor
 from sentry_sdk.integrations.google_genai import GoogleGenAIIntegration
 from sentry_sdk.utils import get_default_release
 
@@ -58,6 +59,24 @@ def scrub(event: dict, _hint: dict | None = None) -> dict:
         if isinstance(url, str):
             request["url"] = _UNSUBSCRIBE_TOKEN.sub(r"\1[Filtered]", url)
     return event
+
+
+def scheduled_sync() -> monitor:
+    """Tell Sentry that the hourly sync started and how it ended.
+
+    Sentry emails when two runs in a row fail or never start. Heroku Scheduler
+    says nothing about either. The first check-in creates the monitor.
+    """
+    return monitor(
+        monitor_slug="hourly-sync",
+        monitor_config={
+            "schedule": {"type": "interval", "value": 1, "unit": "hour"},
+            "checkin_margin": 30,
+            "max_runtime": 180,
+            "failure_issue_threshold": 2,
+            "recovery_threshold": 1,
+        },
+    )
 
 
 def options(dsn: str) -> dict:

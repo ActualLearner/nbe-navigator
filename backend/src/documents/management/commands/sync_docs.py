@@ -15,11 +15,14 @@ from __future__ import annotations
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
+
+from config.sentry import scheduled_sync
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +96,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        scheduled = options["trigger"] == "scheduler"
+        with scheduled_sync() if scheduled else nullcontext():
+            self._sync(options)
+
+    def _sync(self, options):
         from documents.connectors import active_connectors, get_connectors
         from documents.models import HarvestRun
 

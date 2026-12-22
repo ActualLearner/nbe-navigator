@@ -10,7 +10,15 @@ Validated in `frontend/vite.config.js` (production build aborts if missing).
 
 | Variable | Purpose |
 |----------|---------|
-| `VITE_API_URL` | Base URL of the Django API the SPA calls. |
+| `VITE_API_URL` | Base URL of the Django API the SPA calls. No trailing slash. |
+
+Optional:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `VITE_SITE_URL` | (unset) | Origin in canonical links, the sitemap and share cards. Set it in production: search engines need full addresses. |
+| `VITE_POSTHOG_KEY` | (unset) | PostHog public key. No analytics when unset. |
+| `SNAPSHOT_API_URL` | `VITE_API_URL` | API the build copies the document list from. |
 
 ## Backend (Django runtime)
 
@@ -24,6 +32,7 @@ startup.
 | `DATABASE_URL` | Postgres connection string. Heroku Postgres sets it in production. |
 | `GROQ_API_KEY` | Groq API key: first provider in every LLM chain. |
 | `GOOGLE_API_KEY` | Google API key: embeddings, plus the Gemini fallbacks in every LLM chain. |
+| `EMAIL_HOST_PASSWORD` | Resend API key, for sign-in codes and alerts (also read as `EMAIL_PASSWORD` or `RESEND_API_KEY`). |
 | `EMBEDDINGS_MODEL` | Embeddings model id, e.g. `gemini-embedding-001`. Resolved lazily in `core.embeddings`; validated here so it fails at startup. |
 
 ## ETL / cron
@@ -32,13 +41,32 @@ startup.
 |----------|---------|------------|
 | `SYNC_SECRET` | Shared secret for the protected `/api/etl/harvest/` and `/api/etl/embed/` triggers (`X-Sync-Secret` header). | `backend/src/config/urls.py`, `settings.py` |
 
+Optional limits of the sync ([etl](etl.md)):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `EMBED_DAILY_CHUNK_BUDGET` | `800` | Texts embedded a day. Gemini's free tier allows 1,000; the rest is for questions. |
+| `EMBED_CHUNKS_PER_MINUTE` | `60` | Free tier: 100. |
+| `EMBED_PASS_SECONDS` | `1200` | Longest embed stage of one run. |
+| `OCR_PASS_SECONDS` | `600` | How long one run keeps starting to read scans. |
+
 ## Optional / defaulted
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `DEBUG` | `False` | Django debug mode. |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated allowed hosts. |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Comma-separated CORS origins. |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Comma-separated origins of the site. |
+| `CSRF_TRUSTED_ORIGINS` | (empty) | The same list, for the admin's forms. |
+| `ADMIN_URL` | `admin/` | Path of the Django admin. |
+| `SKIP_MIGRATE` | `false` | `true` on Heroku: the release phase migrates, not every dyno at boot (`backend/scripts/entrypoint.sh`). |
+| `SECURE_HSTS_SECONDS` | `3600` | HSTS lifetime. |
+| `THROTTLE_ANON` / `THROTTLE_USER` | see `settings.py` | Requests per IP address or user, all endpoints. |
+| `ROUTER_MODE` | `llm` | `regex` plans questions without a model call. |
+| `SENTRY_DSN` | (unset) | Error reports, 10% of traces and the sync alarm. Nothing is sent when unset. |
+| `SENTRY_ENVIRONMENT` | `production` | |
+| `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_USE_SSL` | `smtp.resend.com` / `465` / `resend` / `True` | Mail server. |
+| `DEFAULT_FROM_EMAIL` | `Birr AI <noreply@birrai.tech>` | Sender. Its domain must be verified at Resend. |
 | `VECTOR_ADAPTER` | (unset) | Set to `dummy` to use the in-memory vector store in tests. |
 | `SITE_URL` | `https://birrai.tech` | Frontend origin for document and account links in alert emails. |
 | `BACKEND_URL` | `https://birr-ai-api-eu-98896651617d.herokuapp.com` (`http://localhost:8000` with `DEBUG=True`) | Public Django origin for human and one-click email unsubscribe links. Set when the backend host changes. |

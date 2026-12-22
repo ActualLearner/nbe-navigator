@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import httpx
 import sentry_sdk
+from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from google import genai
 from google.genai import types
@@ -25,7 +26,7 @@ def recording_sentry(*, trace_everything: bool = False):
     class Recorder(Transport):
         def capture_envelope(self, envelope):
             for item in envelope.items:
-                if item.type in ("event", "transaction"):
+                if item.type in ("event", "transaction", "check_in"):
                     sent.append(item.payload.json)
 
     opts = sentry.options("https://public@o0.ingest.sentry.io/0")
@@ -93,6 +94,43 @@ class ErrorReportTests(TestCase):
             for exception in event["exception"]["values"]:
                 for frame in exception.get("stacktrace", {}).get("frames", []):
                     self.assertNotIn("vars", frame)
+
+
+class ScheduledSyncTests(TestCase):
+    """Heroku Scheduler does not say when the hourly sync fails or stops."""
+
+    def _check_ins(self, trigger: str, **stage) -> list[tuple]:
+        with (
+            recording_sentry() as sent,
+            patch("users.housekeeping.prune_expired", return_value={}),
+            patch("documents.connectors.active_connectors", **stage),
+        ):
+            try:
+                call_command(
+                    "sync_docs", "--all", "--stage=housekeeping", f"--trigger={trigger}"
+                )
+            except RuntimeError:
+                pass
+        return [
+            (event["monitor_slug"], event["status"])
+            for event in sent
+            if event.get("type") == "check_in"
+        ]
+
+    def test_a_scheduled_run_reports_its_start_and_end(self):
+        self.assertEqual(
+            self._check_ins("scheduler", return_value=[]),
+            [("hourly-sync", "in_progress"), ("hourly-sync", "ok")],
+        )
+
+    def test_a_scheduled_run_that_crashes_reports_an_error(self):
+        self.assertEqual(
+            self._check_ins("scheduler", side_effect=RuntimeError("no database")),
+            [("hourly-sync", "in_progress"), ("hourly-sync", "error")],
+        )
+
+    def test_a_manual_run_does_not_stand_in_for_the_scheduled_one(self):
+        self.assertEqual(self._check_ins("manual", return_value=[]), [])
 
 
 class UrlTests(TestCase):
