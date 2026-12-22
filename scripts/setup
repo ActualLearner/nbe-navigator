@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Make this checkout or worktree ready for scripts/check. Safe to re-run; about
+# 5 seconds once the caches are warm. Nothing it needs lives in /tmp.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+for tool in uv npm docker; do
+  command -v "$tool" >/dev/null || { echo "RESULT: FAIL (install $tool first)"; exit 1; }
+done
+
+# Backend: uv hardlinks packages from its cache, so each worktree gets its own venv.
+uv sync --locked --quiet --project backend
+
+# Frontend: npm copies ~270 MB per install, so worktrees share one install per
+# lock file. A real node_modules directory (a manual `npm install`) is left alone.
+modules=frontend/node_modules
+if [ -d "$modules" ] && [ ! -L "$modules" ]; then
+  echo "note: $modules is a real directory; run 'npm ci' there after a lock change"
+else
+  key=$(sha256sum frontend/package-lock.json | cut -c1-12)
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/birr-ai"
+  install="$cache/frontend-$key"
+  mkdir -p "$cache"
+  (
+    flock 9
+    if [ ! -d "$install" ]; then
+      build=$(mktemp -d "$cache/build-XXXXXX")
+      trap 'rm -rf "$build"' EXIT
+      cp frontend/package.json frontend/package-lock.json "$build/"
+      npm ci --prefix "$build" --prefer-offline --no-audit --no-fund --silent
+      mv "$build" "$install"
+    fi
+    ln -sfn "$install/node_modules" "$modules"
+
+    # Drop installs that no worktree links to any more.
+    in_use=$(git worktree list --porcelain | sed -n 's/^worktree //p' \
+      | while read -r tree; do readlink "$tree/frontend/node_modules" || true; done)
+    for old in "$cache"/frontend-*; do
+      grep -qxF "$old/node_modules" <<<"$in_use" || rm -rf "$old"
+    done
+  ) 9>"$cache/lock"
+fi
+
+docker compose --profile test up --detach --wait --quiet-pull test-db 2>&1 | grep -iE "error|denied|failed" || true
+docker compose --profile test ps --status running --quiet test-db | grep -q . \
+  || { echo "RESULT: FAIL (test-db is not running: docker compose --profile test logs test-db)"; exit 1; }
+
+uv run --no-sync --project backend pre-commit install >/dev/null
+
+echo "RESULT: PASS (ready; verify with scripts/check)"

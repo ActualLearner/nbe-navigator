@@ -21,7 +21,7 @@ startup.
 | Variable | Purpose |
 |----------|---------|
 | `SECRET_KEY` | Django secret key (read unconditionally). |
-| `DATABASE_URL` | Postgres connection string (Supabase pooler URL in prod). |
+| `DATABASE_URL` | Postgres connection string. Heroku Postgres sets it in production. |
 | `GROQ_API_KEY` | Groq API key: first provider in every LLM chain. |
 | `GOOGLE_API_KEY` | Google API key: embeddings, plus the Gemini fallbacks in every LLM chain. |
 | `EMBEDDINGS_MODEL` | Embeddings model id, e.g. `gemini-embedding-001`. Resolved lazily in `core.embeddings`; validated here so it fails at startup. |

@@ -1,6 +1,9 @@
+name: nbe-navigator # the same project from every worktree
+
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    # Matches production and CI (Heroku Postgres 18, pgvector 0.8.2).
+    image: pgvector/pgvector:0.8.2-pg18
     container_name: nbe_postgres
     restart: unless-stopped
     environment:
@@ -10,12 +13,32 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18 images keep data in a versioned subdirectory of this path. The
+      # Postgres 16 volume (postgres_data) can't be reused and is left untouched.
+      - postgres18_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nbe_user -d nbe_db"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  test-db:
+    # For scripts/check. In memory and without fsync: fast, and disposable.
+    profiles: [test]
+    image: pgvector/pgvector:0.8.2-pg18
+    command: ["postgres", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "synchronous_commit=off"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   backend:
     build:
@@ -56,5 +79,5 @@ services:
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 3000"
 
 volumes:
-  postgres_data:
+  postgres18_data:
   frontend_node_modules:

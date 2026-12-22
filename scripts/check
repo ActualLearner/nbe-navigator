@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Run what CI runs. Quiet on success; a failure prints its log.
+#
+#   scripts/check                              everything (lint, backend, frontend)
+#   scripts/check lint
+#   scripts/check backend [test labels...]     e.g. documents.tests.test_etl
+#   scripts/check frontend [vitest filters...] filters skip the production build
+#
+# The last line is always "RESULT: PASS" or "RESULT: FAIL (...)".
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [ -z "${CI:-}" ]; then
+  # Fixed values, never the caller's: a shell or .env that points at production
+  # must not reach the test runner. Each worktree gets its own test database.
+  tree=$(basename "$PWD" | tr -c 'a-z0-9\n' _ | cut -c1-30)
+  export DATABASE_URL="postgres://postgres:postgres@localhost:55432/$tree"
+  export SECRET_KEY=test SYNC_SECRET=test GROQ_API_KEY=dummy GOOGLE_API_KEY=dummy
+  export EMBEDDINGS_MODEL=gemini-embedding-001 SENTRY_DSN='' DEBUG=False
+  export EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+  export VITE_API_URL=http://localhost:8000
+  jobs=4 # leaves memory for the other checks on a small laptop
+else
+  jobs=auto
+fi
+
+py() { uv run --no-sync --project backend "$@"; }
+
+lint() { py pre-commit run --all-files --show-diff-on-failure; }
+
+backend() (
+  cd backend/src || exit 1
+  if [ $# -eq 0 ]; then
+    uv run --no-sync python manage.py makemigrations --check --dry-run || exit 1
+  fi
+  uv run --no-sync python manage.py test --noinput --parallel "$jobs" "$@"
+)
+
+frontend() (
+  cd frontend || exit 1
+  npx vitest run "$@" && { [ $# -gt 0 ] || npm run build; }
+)
+
+run() { # run <check> [args...]: one verdict line, plus the log when it fails
+  local name=$1 start=$SECONDS log="$logs/$1"
+  if "$@" >"$log" 2>&1; then
+    echo "ok    $name ($((SECONDS - start))s) $(grep -E '^Ran [0-9]+ tests|^ +Tests ' "$log" | tr -s ' ' | tail -1)"
+  else
+    echo "FAIL  $name ($((SECONDS - start))s)"
+    if [ -n "${CI:-}" ]; then cat "$log"; else tail -n 60 "$log"; fi
+    touch "$log.failed"
+  fi
+}
+
+if [ -z "${CI:-}" ] && ! { [ -x backend/.venv/bin/python ] && [ -d frontend/node_modules ]; }; then
+  echo "RESULT: FAIL (run scripts/setup first)"
+  exit 1
+fi
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+
+case "${1:-all}" in
+  all) run lint & run backend & run frontend & wait ;;
+  lint | backend | frontend) run "$@" ;;
+  *) sed -n '2,9s/^# \{0,1\}//p' "$0"; echo "RESULT: FAIL (unknown check: $1)"; exit 2 ;;
+esac
+
+failed=$(cd "$logs" && ls -- *.failed 2>/dev/null | sed 's/\.failed$//' | paste -sd' ')
+[ -z "$failed" ] && echo "RESULT: PASS" && exit 0
+echo "RESULT: FAIL ($failed)"
+exit 1
