@@ -63,6 +63,14 @@
 .publication-row-meta { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 8px; font-size: 12px; line-height: 1.65; color: hsl(var(--muted-foreground)); }
 .publication-row-status { padding-inline: 7px; border-radius: 6px; background: hsl(var(--secondary)); }
 .publication-row-status[data-status=replaced] { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.topic-page { max-width: 860px; }
+.topic-page > section { margin-bottom: 48px; }
+.topic-what { margin-top: 6px; font-size: 14px; line-height: 1.7; }
+.topic-questions { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 16px; }
+.topic-questions a { height: auto; min-height: 44px; padding-block: 10px; text-align: left; white-space: normal; }
+.topic-more { display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 13px; }
+.topic-more a { display: inline-flex; align-items: center; min-height: 44px; color: hsl(var(--muted-foreground)); }
+.topic-more a:first-child { color: hsl(var(--primary)); }
 .publication-row-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .publication-save { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: hsl(var(--muted-foreground)); }
 .publication-save.is-saved { color: hsl(var(--verdigris)); background: hsl(var(--verdigris) / .1); }

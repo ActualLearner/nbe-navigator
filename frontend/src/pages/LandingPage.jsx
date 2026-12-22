@@ -16,6 +16,7 @@ import Footer from '../components/Footer'
 import { useAuth } from '../hooks/useAuth'
 import { useCountUp, useScramble } from '../hooks/useAnimatedNumber'
 import { corpusStats, formatPublicationDate, recentDocuments } from '../data/documents'
+import { topics } from '../data/topics'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -271,6 +272,33 @@ function LandingPage() {
 
         {/* Document ticker */}
         <Ticker />
+
+        {/* Topics: the quickest way in for someone with a subject, not a document */}
+        <section className="relative z-10 px-6 pt-24 md:pt-32">
+          <div className="mx-auto max-w-6xl">
+            <Reveal>
+              <SectionHead
+                overline="Topics"
+                title="Start with your subject"
+                text="The documents to read first, in plain words."
+              />
+            </Reveal>
+            <ul className="border-border/40 border-b">
+              {topics.map(({ slug, name, intro }) => (
+                <li key={slug} className="border-border/40 border-t">
+                  <Link
+                    to={`/topics/${slug}`}
+                    className="grid items-center gap-x-8 gap-y-1 px-1 py-5 transition-colors hover:text-primary md:grid-cols-[260px_1fr_auto]"
+                  >
+                    <span>{name}</span>
+                    <span className="text-sm leading-relaxed text-muted-foreground">{intro}</span>
+                    <ArrowRight className="hidden size-4 text-muted-foreground md:block" aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
         {/* Core features — GoRouter-style numbered grid */}
         <section className="relative z-10 px-6 py-24 md:py-32">

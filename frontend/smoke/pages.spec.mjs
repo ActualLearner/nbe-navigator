@@ -32,6 +32,7 @@ function respond(path) {
 const PAGES = [
   ['/', /official|documents/i],
   ['/documents', /official publications|documents/i],
+  ['/topics/forex-and-trade', 'Paying for imports, keeping export earnings'],
   ['/new', 'Sources checked just now · 985 documents · 164 ready for questions'],
   [`/documents/${known.id}`, known.title],
   [`/documents/${unseen.id}`, unseen.title],
