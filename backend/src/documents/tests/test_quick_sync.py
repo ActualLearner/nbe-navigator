@@ -135,6 +135,30 @@ class FetchBackoffTests(TestCase):
         doc.refresh_from_db()
         self.assertEqual((doc.fetch_failures, doc.next_fetch_at), (0, None))
 
+    @patch("documents.services.etl.time.sleep")
+    @patch("documents.services.etl.download_pdf_to_file")
+    def test_a_file_that_left_the_listing_unread_is_still_fetched(
+        self, download, _sleep
+    ):
+        def doc(name, **fields):
+            url = f"{BASE}/{name}.pdf"
+            return create_document(filename=f"{name}.pdf", source_url=url, **fields)
+
+        unread = doc("unread")
+        doc("scan", extracted_markdown="")
+        doc("waiting", next_fetch_at=timezone.now() + timedelta(hours=1))
+        doc("copy", doc_kind=Document.DocKind.DUPLICATE)
+        doc("elsewhere", source=source("esx"))
+        download.return_value = etl.Path("/nonexistent.pdf")
+
+        with patch.object(etl, "extract_pdf_to_text", return_value="# Text"):
+            summary = etl.harvest_source(_DiscoveringConnector([]))
+
+        self.assertEqual([c.args[0] for c in download.mock_calls], [unread.source_url])
+        self.assertEqual((summary.extracted, summary.pdf_links_found), (1, 0))
+        unread.refresh_from_db()
+        self.assertEqual(unread.extracted_markdown, "# Text")
+
     @patch("documents.services.etl.harvest_html_page")
     def test_quick_harvest_skips_html_pages(self, harvest_html):
         item = replace(

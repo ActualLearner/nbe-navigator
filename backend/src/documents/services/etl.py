@@ -30,6 +30,7 @@ from core.llm import LLMUnavailableError, ProviderAuthError
 from documents.connectors.base import (
     INTER_REQUEST_DELAY,
     Connector,
+    DiscoveredItem,
     build_requests_session,
 )
 from documents.models import Document, Source
@@ -145,7 +146,118 @@ def _record_fetch_failure(document: Document) -> None:
     )
 
 
-def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSummary:  # noqa: C901  # baseline 2026-12; split when next changed
+def _unlisted_files(source: Source, listed: set[str]) -> list[PendingItem]:
+    """Registered files that still have no text and that no listing shows any more.
+
+    A file can leave the listing before its first successful download. Discovery
+    never yields it again, so it is picked up from the library instead.
+    """
+    due = Q(next_fetch_at__isnull=True) | Q(next_fetch_at__lte=timezone.now())
+    unread = (
+        Document.objects.filter(
+            due,
+            source=source,
+            doc_kind=Document.DocKind.FILE,
+            extracted_markdown__isnull=True,
+        )
+        .exclude(source_url__in=listed)
+        .defer("extracted_markdown")
+    )
+    return [
+        PendingItem(
+            document=document,
+            item=DiscoveredItem(
+                source_url=document.source_url,
+                title=document.title,
+                category=document.category,
+                source_page=document.source_page,
+                upload_year=document.upload_year,
+                upload_month=document.upload_month,
+            ),
+        )
+        for document in unread
+    ]
+
+
+def _harvest_pages(
+    pending: list[PendingItem], http: requests.Session, summary: HarvestSummary
+) -> None:
+    for entry in pending:
+        document = entry.document
+        status, error = harvest_html_page(document, session=http)
+        if status == "updated":
+            summary.extracted += 1
+            # D3 (v2-decisions.md:40): a hash change triggers re-indexing only.
+            # UPDATED_IN_SOURCE alert events are NOT created here; the event type
+            # is reserved for explicit product-triggered updates confirmed in a
+            # future decision record.
+            # The filter ran inside harvest_html_page; re-read the flag it
+            # persisted so all-Amharic pages surface in the harvest output.
+            document.refresh_from_db(fields=["english_extracted"])
+            if not document.english_extracted:
+                summary.non_english += 1
+            logger.info("Harvested HTML page %s", document.source_url)
+        elif status == "unchanged":
+            summary.duplicates_skipped += 1
+            logger.info(
+                "HTML page unchanged, skipping re-embed: %s", document.source_url
+            )
+        else:
+            summary.errors.append(error or f"{document.source_url}: harvest failed")
+
+
+def _harvest_files(
+    pending: list[PendingItem], http: requests.Session, summary: HarvestSummary
+) -> None:
+    total_files = len(pending)
+    for index, entry in enumerate(pending, start=1):
+        document, item = entry.document, entry.item
+        label = document.filename or document.title or item.source_page
+        try:
+            logger.info("Downloading file %d/%d: %s", index, total_files, label)
+            time.sleep(INTER_REQUEST_DELAY)
+            pdf_path = download_pdf_to_file(
+                item.source_url,
+                session=http,
+                label=label,
+                position=index,
+                total=total_files,
+            )
+        except requests.RequestException as exc:
+            logger.warning("Failed to download PDF %s", item.source_url, exc_info=True)
+            summary.errors.append(f"{item.source_url}: {exc}")
+            _record_fetch_failure(document)
+            continue
+        except Exception:
+            logger.exception("Failed to download PDF %s", item.source_url)
+            summary.errors.append(f"{item.source_url}: download failed")
+            _record_fetch_failure(document)
+            continue
+
+        try:
+            logger.info("Extracting file %d/%d: %s", index, total_files, label)
+            markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
+        except Exception:
+            logger.exception("Error extracting %s", document.filename)
+            summary.errors.append(f"{document.source_url}: extraction failed")
+            _record_fetch_failure(document)
+            continue
+
+        result = persist_extracted_markdown(
+            document, markdown_text, listing_date=item.listing_date
+        )
+        Document.objects.filter(pk=document.pk).update(
+            fetch_failures=0, next_fetch_at=None
+        )
+        if not result.is_english:
+            summary.non_english += 1
+        summary.extracted += 1
+        logger.info(
+            "Completed extraction for file %d/%d: %s", index, total_files, label
+        )
+
+
+def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSummary:
     """Run one source connector's harvest: discover, register, download, extract.
 
     ``quick`` (hourly sync) stops discovery at already-registered documents and
@@ -224,28 +336,7 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
 
         pending.append(PendingItem(document=document, item=item))
 
-    for pending_entry in pending_html:
-        document = pending_entry.document
-        status, error = harvest_html_page(document, session=http)
-        if status == "updated":
-            summary.extracted += 1
-            # D3 (v2-decisions.md:40): a hash change triggers re-indexing only.
-            # UPDATED_IN_SOURCE alert events are NOT created here; the event type
-            # is reserved for explicit product-triggered updates confirmed in a
-            # future decision record.
-            # The filter ran inside harvest_html_page; re-read the flag it
-            # persisted so all-Amharic pages surface in the harvest output.
-            document.refresh_from_db(fields=["english_extracted"])
-            if not document.english_extracted:
-                summary.non_english += 1
-            logger.info("Harvested HTML page %s", document.source_url)
-        elif status == "unchanged":
-            summary.duplicates_skipped += 1
-            logger.info(
-                "HTML page unchanged, skipping re-embed: %s", document.source_url
-            )
-        else:
-            summary.errors.append(error or f"{document.source_url}: harvest failed")
+    _harvest_pages(pending_html, http, summary)
 
     summary.pages_visited = connector.pages_visited
     summary.errors.extend(connector.errors)
@@ -255,53 +346,8 @@ def harvest_source(connector: Connector, *, quick: bool = False) -> HarvestSumma
     if not source.backfill_completed:
         Source.objects.filter(pk=source.pk).update(backfill_completed=True)
 
-    total_files = len(pending)
-    for index, entry in enumerate(pending, start=1):
-        document, item = entry.document, entry.item
-        label = document.filename or document.title or item.source_page
-        try:
-            logger.info("Downloading file %d/%d: %s", index, total_files, label)
-            time.sleep(INTER_REQUEST_DELAY)
-            pdf_path = download_pdf_to_file(
-                item.source_url,
-                session=http,
-                label=label,
-                position=index,
-                total=total_files,
-            )
-        except requests.RequestException as exc:
-            logger.warning("Failed to download PDF %s", item.source_url, exc_info=True)
-            summary.errors.append(f"{item.source_url}: {exc}")
-            _record_fetch_failure(document)
-            continue
-        except Exception:
-            logger.exception("Failed to download PDF %s", item.source_url)
-            summary.errors.append(f"{item.source_url}: download failed")
-            _record_fetch_failure(document)
-            continue
-
-        try:
-            logger.info("Extracting file %d/%d: %s", index, total_files, label)
-            markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
-        except Exception:
-            logger.exception("Error extracting %s", document.filename)
-            summary.errors.append(f"{document.source_url}: extraction failed")
-            _record_fetch_failure(document)
-            continue
-
-        result = persist_extracted_markdown(
-            document, markdown_text, listing_date=item.listing_date
-        )
-        Document.objects.filter(pk=document.pk).update(
-            fetch_failures=0, next_fetch_at=None
-        )
-        if not result.is_english:
-            summary.non_english += 1
-        summary.extracted += 1
-        logger.info(
-            "Completed extraction for file %d/%d: %s", index, total_files, label
-        )
-
+    pending += _unlisted_files(source, seen_urls)
+    _harvest_files(pending, http, summary)
     return summary
 
 
