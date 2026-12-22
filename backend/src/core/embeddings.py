@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from google.genai.types import ContentEmbedding
 
 EMBEDDING_DIMENSIONS = 1536
+RECENT_QUERIES = 128
 
 _embeddings = None
 
@@ -57,6 +58,7 @@ class GoogleGenAIEmbeddings:
         self.api_key = api_key or os.environ.get("GOOGLE_API_KEY")
         self._http_options = http_options
         self._client = genai.Client(api_key=self.api_key, http_options=http_options)
+        self._recent_queries: dict[str, list[float]] = {}
         self._aio: AsyncClient | None = None
         self._aio_loop: asyncio.AbstractEventLoop | None = None
 
@@ -156,9 +158,15 @@ class GoogleGenAIEmbeddings:
         raise RuntimeError("Embeddings provider returned empty or malformed response")
 
     async def aembed_query(self, text: str) -> list[float]:
-        """Async query embedding with RETRIEVAL_QUERY task type."""
+        """Async query embedding with RETRIEVAL_QUERY task type.
+
+        Remembers recent questions: one question can need two searches, and every
+        embedding counts against the provider's daily limit.
+        """
         if not text:
             return []
+        if known := self._recent_queries.get(text):
+            return known
         from google.genai import types
 
         config = types.EmbedContentConfig(
@@ -171,7 +179,11 @@ class GoogleGenAIEmbeddings:
             config=config,
         )
         if hasattr(response, "embeddings") and response.embeddings:
-            return _normalise_vectors([_vector(response.embeddings[0])])[0]
+            vector = _normalise_vectors([_vector(response.embeddings[0])])[0]
+            while len(self._recent_queries) >= RECENT_QUERIES:
+                self._recent_queries.pop(next(iter(self._recent_queries)))
+            self._recent_queries[text] = vector
+            return vector
         raise RuntimeError("Embeddings provider failed to embed query")
 
 

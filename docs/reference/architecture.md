@@ -200,6 +200,11 @@ routes:
    or decides which documents exist. Sources are collected from whichever
    retrievers actually contributed.
 
+When a retrieved law was replaced or amended (`documents.services.law_status`), a second
+search adds the best passages of those later laws, because an amendment is short and ranks
+below the text it changes. Each excerpt from such a law is headed "No longer in force" or
+"Amended by". Questions pinned to one document get the heading but no extra passages.
+
 Semantic retrieval is skipped only when a question is purely structural (e.g. a
 bare "how many documents do you have?"), so a count never drags in irrelevant
 excerpts or wastes an embedding call.

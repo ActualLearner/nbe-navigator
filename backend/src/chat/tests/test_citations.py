@@ -35,6 +35,7 @@ from core.test_pgvector_store import (
     _test_database_url,
 )
 from core.vector_store import ProductionVectorAdapter
+from documents.models import Document
 from documents.tests.factories import create_document
 from users.models import User
 
@@ -398,6 +399,81 @@ class PipelineCitationTests(TransactionTestCase):
         )
         self.assertEqual([c.as_dict() for c in result.citations], done["citations"])
         self.assertEqual(result.source_urls, [URL_B, URL_A])
+
+    def _amend_the_capital_directive(self):
+        """Two amendments the search does not find; the first was itself replaced."""
+        Document.objects.filter(pk=self.capital.pk).update(reference="SBB/1/2020")
+        for number, year, fields in (
+            (2, 2021, {"amends": ["SBB/1/2020"]}),
+            (3, 2022, {"amends": ["SBB/1/2020"], "repeals": ["SBB/2/2021"]}),
+        ):
+            create_document(
+                filename=f"{number}.pdf",
+                title=f"Amendment {number}",
+                source_url=f"https://nbe.gov.et/{number}.pdf",
+                reference=f"SBB/{number}/{year}",
+                embedded=True,
+                **fields,
+            )
+        return [
+            _chunk(URL_A, "Capital is 10%."),
+            _chunk("https://nbe.gov.et/2.pdf", "Capital is 11%."),
+            _chunk("https://nbe.gov.et/3.pdf", "Capital is 12%."),
+        ]
+
+    def _ask_with_first_search_finding_only(self, url, docs, **kwargs):
+        store = FakeVectorAdapter(docs)
+        search = store.asearch
+
+        async def first_search_is_narrow(query, *, source_urls=None, **options):
+            return await search(query, source_urls=source_urls or [url], **options)
+
+        store.asearch = first_search_is_narrow
+        llm = RecordingLLM(["Capital is 12% [2]."])
+        bot = RagChatBot(store, llm)
+        events = list(drain(bot.stream_answer(QUESTION, history=[], **kwargs)))
+        return llm.prompts[0], events[-1]["citations"]
+
+    def test_the_amendment_in_force_comes_along_with_the_law_it_changes(self):
+        docs = self._amend_the_capital_directive()
+        prompt, citations = self._ask_with_first_search_finding_only(URL_A, docs)
+
+        self.assertIn("Capital is 12%.", prompt)
+        self.assertNotIn("Capital is 11%.", prompt)
+        self.assertEqual([c["title"] for c in citations], ["Amendment 3"])
+
+    def test_the_extra_passages_come_from_documents_not_found_yet(self):
+        docs = self._amend_the_capital_directive()
+        # Lending was replaced by Capital, and Amendment 3 is published twice.
+        Document.objects.filter(pk=self.lending.pk).update(reference="SBB/9/2019")
+        Document.objects.filter(pk=self.capital.pk).update(
+            repeals=["SBB/9/2019"], embedded=True
+        )
+        again = Document.objects.get(title="Amendment 3")
+        create_document(
+            filename="3-1.pdf",
+            title="Amendment 3",
+            source_url="https://nbe.gov.et/3-1.pdf",
+            reference=again.reference,
+            amends=again.amends,
+            embedded=True,
+        )
+        store = FakeVectorAdapter([docs[0], _chunk(URL_B, "Old loans."), docs[2]])
+        bot = RagChatBot(store, RecordingLLM(["12% [3]."]))
+        found = [_chunk(URL_A, "Capital is 10%."), _chunk(URL_B, "Old loans.")]
+        async_to_sync(bot._from_later_laws)(QUESTION, found)
+
+        [call] = store.calls
+        self.assertEqual(call["source_urls"], ["https://nbe.gov.et/3-1.pdf"])
+
+    def test_a_question_about_one_document_stays_with_that_document(self):
+        docs = self._amend_the_capital_directive()
+        prompt, _ = self._ask_with_first_search_finding_only(
+            URL_A, docs, explicit_document_ids=(self.capital.id,)
+        )
+        self.assertIn("Capital is 10%.", prompt)
+        self.assertIn("Amended by Amendment 3.", prompt)
+        self.assertNotIn("Capital is 12%.", prompt)
 
     def test_scoped_question_cites_only_the_excerpts_given_to_the_model(self):
         docs = [_chunk(URL_B, "Loans are limited."), _chunk(URL_A, "Capital rules.")]

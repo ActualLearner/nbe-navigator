@@ -13,7 +13,11 @@ from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase
 from google.genai import types
 
-from core.embeddings import EMBEDDING_DIMENSIONS, GoogleGenAIEmbeddings
+from core.embeddings import (
+    EMBEDDING_DIMENSIONS,
+    RECENT_QUERIES,
+    GoogleGenAIEmbeddings,
+)
 
 
 def _response(vectors: list[list[float]]) -> MagicMock:
@@ -111,6 +115,20 @@ class GoogleGenAIEmbeddingsTests(SimpleTestCase):
         config = client.aio.models.embed_content.call_args.kwargs["config"]
         self.assertEqual(config.task_type, "RETRIEVAL_QUERY")
         self.assertEqual(config.output_dimensionality, EMBEDDING_DIMENSIONS)
+
+    def test_a_recent_question_is_not_embedded_twice(self):
+        service, client = self._service()
+        self._install(client, [1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1))
+        ask = async_to_sync(service.aembed_query)
+        embed = client.aio.models.embed_content
+
+        self.assertEqual(ask("first"), ask("first"))
+        self.assertEqual(embed.await_count, 1)
+
+        for n in range(RECENT_QUERIES):
+            ask(f"question {n}")
+        ask("first")  # pushed out by the newer ones
+        self.assertEqual(embed.await_count, RECENT_QUERIES + 2)
 
     def test_wrong_length_vector_raises(self):
         service, client = self._service()

@@ -6,6 +6,7 @@ harvested today changes the status of the ones it replaces at once.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from django.db.models import Q
@@ -146,6 +147,22 @@ class LawBook:
         """The laws that are no longer in force."""
         return [law.id for law in self._laws if self._replacing(law)]
 
+    def later_ids(self, document_ids: Iterable[int]) -> set[int]:
+        """The laws in force that replaced or amended these, also through another law."""
+        found: set[int] = set()
+        todo = list(document_ids)
+        while todo:
+            law = self._by_id.get(todo.pop())
+            if law is None:
+                continue
+            for other in self._laws:
+                if other.id not in found and _names(
+                    other, other.repeals + other.amends, law
+                ):
+                    found.add(other.id)
+                    todo.append(other.id)
+        return found.difference(self.replaced_ids())
+
     def status(self, document_id: int) -> LawStatus:
         law = self._by_id.get(document_id)
         if law is None:
@@ -165,3 +182,18 @@ class LawBook:
             replaces=_once([o for o in self._laws if _names(law, law.repeals, o)]),
             amends=_once([o for o in self._laws if _names(law, law.amends, o)]),
         )
+
+
+def later_law_urls(source_urls: Iterable[str]) -> list[str]:
+    """Other files, one per law, that replaced or amended the laws in these files."""
+    documents = Document.objects.publications()
+    found = documents.filter(source_url__in=list(source_urls))
+    known = dict(found.values_list("pk", "reference"))
+    later = LawBook.load().later_ids(known) - known.keys()
+    searchable = documents.filter(pk__in=later, embedded=True).order_by("pk")
+    by_law = {
+        reference or url: url
+        for reference, url in searchable.values_list("reference", "source_url")
+        if not reference or reference not in known.values()
+    }
+    return list(by_law.values())
