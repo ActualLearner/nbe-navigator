@@ -11,6 +11,8 @@ import os
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from core.gemini import open_client
+
 if TYPE_CHECKING:
     from google.genai.client import AsyncClient
     from google.genai.types import ContentEmbedding
@@ -52,12 +54,10 @@ class GoogleGenAIEmbeddings:
         api_key: str | None = None,
         http_options=None,
     ):
-        import google.genai as genai
-
         self.model = model or os.environ.get("EMBEDDINGS_MODEL", "text-embedding-004")
         self.api_key = api_key or os.environ.get("GOOGLE_API_KEY")
         self._http_options = http_options
-        self._client = genai.Client(api_key=self.api_key, http_options=http_options)
+        self._client = open_client(self.api_key, http_options)
         self._recent_queries: dict[str, list[float]] = {}
         self._aio: AsyncClient | None = None
         self._aio_loop: asyncio.AbstractEventLoop | None = None
@@ -72,9 +72,7 @@ class GoogleGenAIEmbeddings:
         """
         loop = asyncio.get_running_loop()
         if self._aio is None or self._aio_loop is not loop:
-            import google.genai as genai
-
-            client = genai.Client(api_key=self.api_key, http_options=self._http_options)
+            client = open_client(self.api_key, self._http_options)
             self._aio, self._aio_loop = client.aio, loop
         return self._aio.models
 

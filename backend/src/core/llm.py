@@ -15,6 +15,7 @@ from typing import Any, NoReturn
 
 from django.conf import settings
 
+from core.gemini import open_client
 from core.prompts import AIMessage
 
 logger = logging.getLogger(__name__)
@@ -63,12 +64,16 @@ _UNAVAILABLE_MARKERS = (
 
 
 def is_unavailable_error(exc: BaseException) -> bool:
-    """True for transient provider errors: rate limits, 5xx, timeouts."""
+    """True for transient provider errors: rate limits, 5xx, timeouts, no connection."""
     status = _status(exc)
     if status == 429 or (status is not None and status >= 500):
         return True
-    name = type(exc).__name__
-    if "Timeout" in name or "Connection" in name:
+    # By name: groq raises httpx errors in its own classes, google-genai raises
+    # httpx2 errors as they are. Both libraries derive them from TransportError.
+    names = [cls.__name__ for cls in type(exc).__mro__]
+    if any("Timeout" in name or "Connection" in name for name in names):
+        return True
+    if "TransportError" in names:
         return True
     text = str(exc).lower()
     return any(marker in text for marker in _UNAVAILABLE_MARKERS)
@@ -191,7 +196,6 @@ class GeminiClient(LLMClient):
             or getattr(settings, "GEMINI_MODEL", None)
             or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
         )
-        import google.genai as genai
         from google.genai import types
 
         api_key = getattr(settings, "GOOGLE_API_KEY", None) or os.environ.get(
@@ -206,7 +210,7 @@ class GeminiClient(LLMClient):
             if self.timeout
             else None
         )
-        self._client = genai.Client(api_key=api_key, http_options=http_options)
+        self._client = open_client(api_key, http_options)
 
     def _convert_messages_to_contents_and_config(
         self, messages: list[dict[str, str]] | str
@@ -284,7 +288,7 @@ class GeminiClient(LLMClient):
 
     async def aclose(self) -> None:
         """Close the async SDK pool in the loop that opened it (#261)."""
-        # genai 2.7 creates the async client eagerly in Client.__init__; a
+        # genai creates the async client eagerly in Client.__init__; a
         # fake or older client may have no async side, and we must not create
         # one just to close it.
         aio = getattr(self._client, "aio", None)

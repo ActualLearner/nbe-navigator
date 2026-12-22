@@ -6,7 +6,6 @@ import json
 from contextlib import contextmanager
 from unittest.mock import patch
 
-import httpx
 import sentry_sdk
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
@@ -188,6 +187,6 @@ class ModelFailureTests(SimpleTestCase):
             ),
         )
         with recording_sentry() as sent:
-            with self.assertRaises(httpx.ConnectError):
+            with self.assertRaisesRegex(Exception, "refused"):
                 client.models.generate_content(model="gemini-test", contents="hi")
         self.assertEqual(sent, [])
