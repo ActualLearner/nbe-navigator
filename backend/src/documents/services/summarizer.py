@@ -21,12 +21,16 @@ from core.llm import (
     is_auth_error,
 )
 from core.prompts import PromptTemplate
+from documents.services.language_filter import readable_text
 from documents.services.token_utils import estimate_prompt_tokens
 
 logger = logging.getLogger(__name__)
 
-# Content threshold: skip LLM call for documents with < 200 chars
-CONTENT_THRESHOLD = 200
+# Readable characters a document needs for a summary. Below this it is a letterhead or
+# scattered words, and models then make something up from the title.
+CONTENT_THRESHOLD = 600
+# What the model answers when the text says nothing about the document.
+NO_SUMMARY = "NONE"
 # Kept for backward compatibility with older rows that stored this string as
 # their summary; new runs never write it (see generate_summary).
 MAX_RETRIES = 2
@@ -78,8 +82,10 @@ def fit_to_token_budget(markdown: str, max_tokens: int = MAX_INPUT_TOKENS) -> st
 
 
 def _get_summarizer_client():
+    # Gemini first: Groq's requests of the day are for the chat, which starts there.
+    chain = sorted(settings.LLM_CHAIN.split(","), key=lambda e: "gemini:" not in e)
     return build_llm(
-        settings.LLM_CHAIN,
+        chain,
         temperature=SUMMARY_TEMPERATURE,
         max_tokens=SUMMARY_MAX_TOKENS,
         reasoning_effort="low",
@@ -98,22 +104,28 @@ async def generate_summary(markdown: str) -> str | None:
         markdown: Extracted markdown text from a document
 
     Returns:
-        Summary string, or None if generation failed or content too short.
-        Never returns an empty string.
+        The summary, "" when the text does not say enough for one, or None when
+        generation failed and should be tried again.
     """
-    # Content threshold check
-    if len(markdown.strip()) < CONTENT_THRESHOLD:
-        logger.debug("Markdown too short (%d chars), skipping", len(markdown))
-        return None
+    title = markdown.partition("\n")[0]
+    readable = readable_text(markdown)
+    if len(readable) < CONTENT_THRESHOLD:
+        return ""
 
-    markdown = fit_to_token_budget(markdown)
+    markdown = fit_to_token_budget(f"{title}\n\n{readable}")
 
     prompt_template = PromptTemplate.from_messages(
         [
             (
                 "system",
-                "You are a concise document summarizer. Generate a short 1-2 sentence "
-                "summary of the document. Be specific and informative.",
+                "You are a concise document summarizer for a library of official "
+                "Ethiopian documents. Generate a short 1-2 sentence summary of the "
+                "document. Be specific and informative: name the institution and the "
+                "main rules, figures or topics. Write in English, also when the "
+                "document is in Amharic. Take facts only from the text, and never "
+                "comment on its layout or quality. Only if the text gives no idea of "
+                "the subject, because it is unreadable, a letterhead or an advert, "
+                f"answer just {NO_SUMMARY}.",
             ),
             (
                 "user",
@@ -154,6 +166,9 @@ async def generate_summary(markdown: str) -> str | None:
                         await asyncio.sleep(backoff)
                         continue
                     return None
+
+                if summary.strip(' ."*') == NO_SUMMARY:
+                    return ""
 
                 logger.debug("Generated summary: %s", summary[:50])
                 return _strip_leaked_prefix(summary)

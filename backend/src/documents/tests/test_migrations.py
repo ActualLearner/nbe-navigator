@@ -171,3 +171,52 @@ class OriginalTitleMigrationTests(MigrationTestCase):
             ),
             [("", None, None), ("", 2026, 2026), ("", 2026, 2026)],
         )
+
+
+class RereadThinTextsMigrationTests(MigrationTestCase):
+    migrate_from = [("documents", "0022_original_title")]
+    migrate_to = [("documents", "0023_reread_thin_texts")]
+
+    def test_scans_go_to_ocr_and_poor_summaries_are_redone(self):
+        apps = self._migrate(self.migrate_from)
+        nbe, _ = apps.get_model("documents", "Source").objects.get_or_create(
+            slug="nbe", defaults={"name": "NBE", "institution": "NBE"}
+        )
+        Document = apps.get_model("documents", "Document")
+        rule = "\n\n".join(f"Banks report item {n} every month." for n in range(40))
+        good, thin = (
+            f"# T\n\n## Page 1\n\n{rule}",
+            "# T\n\n## Page 1\n\n1\n\n## Page 2\n\n2",
+        )
+        for name, text, summary, ocr_at in (
+            ("good", good, "Banks report monthly.", None),
+            ("scan", thin, "It appears to be empty.", None),
+            ("read by OCR", thin, "Mostly blank pages.", "2026-12-22T10:00Z"),
+            ("amharic summary", good, "ባንኮች በየወሩ ሪፖርት ያደርጋሉ", None),
+            ("advert", good, "The document is a spam PDF.", None),
+        ):
+            Document.objects.create(
+                source=nbe,
+                source_url=f"https://x/{name}",
+                title=name,
+                extracted_markdown=text,
+                summary=summary,
+                ocr_at=ocr_at,
+                embedded=True,
+            )
+
+        Document = self._migrate(self.migrate_to).get_model("documents", "Document")
+
+        self.assertEqual(
+            {
+                d.title: (bool(d.extracted_markdown), d.summary, d.embedded)
+                for d in Document.objects.all()
+            },
+            {
+                "good": (True, "Banks report monthly.", True),
+                "scan": (False, None, False),
+                "read by OCR": (True, None, True),
+                "amharic summary": (True, None, True),
+                "advert": (True, None, True),
+            },
+        )

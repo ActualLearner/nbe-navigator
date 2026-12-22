@@ -29,7 +29,16 @@ NON_ENGLISH_RATIO = 0.9
 # the search index.
 MIN_ENGLISH_SHARE = 0.2
 
+# In December 2026 the PDFs without a real text layer had 0 to 38 readable characters a
+# page, and the emptiest real one, a report of tables, had 50.
+MIN_READABLE_PER_PAGE = 40
+
+# A line with a smaller share of its characters in English words and Amharic is not
+# readable: figures, dotted lines, or a font from before Unicode.
+MIN_READABLE_SHARE = 0.4
+
 _ENGLISH_WORD_RE = re.compile(r"[A-Za-z]{3,}")
+_PAGE_HEADING_RE = re.compile(r"^## Page \d+$", re.MULTILINE)
 _BLOCK_SEPARATOR_RE = re.compile(r"\n{2,}")
 
 
@@ -51,15 +60,46 @@ def ethiopic_ratio(text: str) -> float:
     return ethiopic / total
 
 
+def english_share(text: str) -> float:
+    """Fraction of non-whitespace characters in words of three letters or more."""
+    total = sum(1 for ch in text if not ch.isspace())
+    words = sum(len(word) for word in _ENGLISH_WORD_RE.findall(text))
+    return words / total if total else 0.0
+
+
+def readable_text(markdown_text: str) -> str:
+    """The lines a person can read, in English or Amharic, each of them once.
+
+    Without the title and page headings that extraction adds. A watermark or an advert
+    on every page counts as one line.
+    """
+    _, _, body = _PAGE_HEADING_RE.sub("\f", markdown_text).partition("\f")
+    lines = (line.strip() for line in (body or markdown_text).splitlines())
+    return "\n".join(
+        line
+        for line in dict.fromkeys(lines)
+        if english_share(line) + ethiopic_ratio(line) >= MIN_READABLE_SHARE
+    )
+
+
+def lacks_text_layer(markdown_text: str) -> bool:
+    """Whether a PDF's extracted text says next to nothing for its number of pages.
+
+    Such a file is a scan whose pages still carry a watermark or page numbers, or it
+    uses a font from before Unicode. OCR reads both.
+    """
+    pages = len(_PAGE_HEADING_RE.findall(markdown_text))
+    readable = len(readable_text(markdown_text))
+    return pages > 0 and readable < MIN_READABLE_PER_PAGE * pages
+
+
 def has_english(text: str) -> bool:
     """Whether a passage holds enough English for a question to find it.
 
     Amharic in the fonts from before Unicode is made of Latin characters, so
     ``ethiopic_ratio`` does not see it. Rows of bare figures fail too.
     """
-    total = sum(1 for ch in text if not ch.isspace())
-    words = sum(len(word) for word in _ENGLISH_WORD_RE.findall(text))
-    return total > 0 and words / total >= MIN_ENGLISH_SHARE
+    return english_share(text) >= MIN_ENGLISH_SHARE
 
 
 def filter_english_blocks(markdown_text: str | None) -> EnglishFilterResult:

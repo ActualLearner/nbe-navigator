@@ -1,19 +1,25 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from core.llm import LLMUnavailableError
+from documents.models import Document
 from documents.services import etl
 from documents.services.summarizer import (
     ELISION_MARKER,
     MAX_INPUT_TOKENS,
+    _get_summarizer_client,
     fit_to_token_budget,
 )
 from documents.services.token_utils import estimate_prompt_tokens, estimate_tokens
 from documents.tests.factories import create_document
 
 LONG_MARKDOWN = "# Report\n\n" + "Banks must hold the minimum capital. " * 30
+SCATTERED = "# Penalty directive\n\n" + "\n\n".join(
+    f"## Page {n}\n\nwww.example.com\n\n!\"#$%&' ()*+ {n}/2005 ..... ____"
+    for n in range(1, 60)
+)
 
 # Counted offline with tiktoken's o200k_base, the tokenizer family of gpt-oss.
 AMHARIC = (
@@ -105,6 +111,51 @@ class SummarizeQueueTests(TestCase):
         mock_generate_summary.assert_not_called()
 
 
+class NothingToSummarizeTests(TestCase):
+    """A document that says too little gets no summary, and none made up from its title."""
+
+    def _summarize(self, markdown: str, answer: str) -> tuple[list, Document]:
+        asked = []
+
+        class Model:
+            async def ainvoke(self, messages):
+                asked.append(messages[-1]["content"])
+                return type("R", (), {"content": answer})()
+
+        document = create_document(extracted_markdown=markdown, summary=None)
+        with patch("documents.services.summarizer.ChatGroq", Model):
+            result = etl.summarize_pending_documents()
+        self.assertEqual(result, (int(answer != "NONE" and bool(asked)), 0))
+        document.refresh_from_db()
+        return asked, document
+
+    def test_a_watermark_and_symbols_are_not_sent_to_a_model(self):
+        self.assertGreater(len(SCATTERED), 2000)
+        asked, document = self._summarize(SCATTERED, "It sets penalties.")
+        self.assertEqual((asked, document.summary), ([], ""))
+
+    def test_the_model_can_say_that_the_text_says_nothing(self):
+        asked, document = self._summarize(LONG_MARKDOWN, "NONE")
+        self.assertEqual((len(asked), document.summary), (1, ""))
+
+    def test_the_model_reads_the_title_and_the_readable_lines(self):
+        asked, document = self._summarize(
+            f"{SCATTERED}\n\n{LONG_MARKDOWN}", "Banks hold capital."
+        )
+        self.assertEqual(document.summary, "Banks hold capital.")
+        self.assertIn("# Penalty directive", asked[0])
+        self.assertEqual(asked[0].count("www.example.com"), 1)
+        self.assertNotIn("____", asked[0])
+
+    @override_settings(LLM_CHAIN="groq:a,gemini:b,gemini:c,groq:d")
+    def test_summaries_leave_the_chats_first_model_alone(self):
+        with patch("documents.services.summarizer.build_llm") as build:
+            _get_summarizer_client()
+        self.assertEqual(
+            build.call_args.args[0], ["gemini:b", "gemini:c", "groq:a", "groq:d"]
+        )
+
+
 class LeakedPrefixTests(SimpleTestCase):
     """The system prompt's own wording sometimes gets echoed back as a prefix
     ("Here is a 2-sentence summary of the document: ...") — it must be stripped
@@ -152,7 +203,9 @@ class PayloadShrinkTests(SimpleTestCase):
 
         from documents.services import summarizer
 
-        long_markdown = "# Report\n\n" + ("Numbers 12345 67890.\n\n" * 3000)
+        long_markdown = "# Report\n\n" + "\n\n".join(
+            f"Reserves of bank {n}: 12345 67890." for n in range(3000)
+        )
 
         class MockChain:
             def __init__(self, fn):
