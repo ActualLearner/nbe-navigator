@@ -2,10 +2,11 @@ import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
 import BrandLockup from './brand/BrandLockup'
 import { Button } from '@/components/ui/button'
+import { topics } from '../data/topics'
 
 /*
-  Company-standard marketing footer. Four zones on desktop: brand + blurb,
-  Product links, Legal links, and a conversion card promoting document alerts
+  Company-standard marketing footer. Five zones on desktop: brand + blurb,
+  Product links, topics, Legal links, and a conversion card promoting document alerts
   (the retention feature). Every link resolves to a real route — no dead ends.
 */
 const PRODUCT_LINKS = [
@@ -14,6 +15,8 @@ const PRODUCT_LINKS = [
   { label: "What's new", to: '/new' },
   { label: 'Account & alerts', to: '/account' },
 ]
+
+const TOPIC_LINKS = topics.map(({ name, slug }) => ({ label: name, to: `/topics/${slug}` }))
 
 const LEGAL_LINKS = [
   { label: 'Privacy policy', to: '/privacy' },
@@ -45,7 +48,7 @@ function LinkColumn({ overline, links }) {
 export default function Footer() {
   return (
     <footer className="border-border/40 border-t bg-muted/20">
-      <div className="container grid gap-10 py-14 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)] md:gap-10">
+      <div className="container grid gap-10 py-14 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_minmax(0,1.3fr)]">
         {/* Brand + blurb + contact */}
         <div className="max-w-xs">
           <BrandLockup size="sm" to="/" />
@@ -63,6 +66,7 @@ export default function Footer() {
         </div>
 
         <LinkColumn overline="Product" links={PRODUCT_LINKS} />
+        <LinkColumn overline="Topics" links={TOPIC_LINKS} />
         <LinkColumn overline="Legal" links={LEGAL_LINKS} />
 
         {/* Retention CTA — alerts are the feature that keeps users current */}

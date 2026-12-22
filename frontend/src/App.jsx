@@ -7,6 +7,7 @@ import { trackPageview } from './lib/posthog'
 import { ToastProvider } from './context/ToastContext'
 import ToastContainer from './components/ToastContainer'
 import ConsentBanner from './components/ConsentBanner'
+import { topics } from './data/topics'
 
 function LoadingScreen() {
   return (
@@ -93,6 +94,12 @@ export const routes = [
         path: '/new',
         lazy: () => import('./pages/NewPage.jsx'),
         entry: 'src/pages/NewPage.jsx',
+      },
+      {
+        path: '/topics/:slug',
+        lazy: () => import('./pages/TopicPage.jsx'),
+        entry: 'src/pages/TopicPage.jsx',
+        getStaticPaths: () => topics.map(({ slug }) => `/topics/${slug}`),
       },
       {
         path: '/documents/:documentId',

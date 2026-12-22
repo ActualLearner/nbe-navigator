@@ -34,6 +34,11 @@ function pick(doc) {
     file_type: doc.file_type || 'file',
     source_url: doc.source_url || '',
     source_name: doc.source_name || '',
+    source_slug: doc.source_slug || '',
+    // "replaced" or "amended" by a later law.
+    status: doc.status || '',
+    // The chat can search it.
+    embedded: Boolean(doc.embedded),
     source_host: doc.source_host || '',
     source_page: doc.source_page || '',
     created_at: doc.created_at || null,
