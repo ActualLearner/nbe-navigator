@@ -130,6 +130,20 @@ class RepairPageNumbersTests(TestCase):
         self.assertEqual(self._rows(), [])
         self.assertIn("summaries_of_nothing_cleared=1", out)
 
+    def test_removes_extra_copies_but_keeps_text_the_document_repeats(self):
+        # The same page twice, stored by two overlapping embedding passes.
+        page = "\n\n".join(f"Clause {i} of the form." for i in range(80))
+        markdown = _old_text(page, page)
+        document = self._document(markdown)
+        chunks = split_markdown(markdown)
+        self._store(document, *[chunk.text for chunk in chunks])
+        out, err = self._run()
+
+        self.assertEqual(len(self._rows()), len(chunks))
+        self.assertIn(f"chunks_removed_copies={len(chunks)}", out)
+        self.assertEqual(err, "")
+        self.assertTrue(all("page" in metadata for _, metadata in self._rows()))
+
     def test_reports_a_stored_chunk_that_is_not_in_the_text(self):
         document = self._document(_old_text("One."))
         self._store(document, "Left over from an older version.")

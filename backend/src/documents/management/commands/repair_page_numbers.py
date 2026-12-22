@@ -8,6 +8,9 @@ a separator and changing a digit does not change what a chunk means.
 The separators also made scanned PDFs look like they had text. Those lose the
 chunks and the summary that were made from page markers alone.
 
+Embedding passes that overlapped, before they took a lock (#200), stored some
+chunks more than once. The extra copies go, so they stop crowding search results.
+
 Safe to run again: a corrected document no longer matches.
 """
 
@@ -94,7 +97,8 @@ class Command(BaseCommand):
         for row_id, content, _ in rows:
             ids_by_text[content].append(row_id)
         updates, empty = [], []
-        for chunk in split_markdown(markdown) if rows else []:
+        chunks = split_markdown(markdown) if rows else []
+        for chunk in chunks:
             if not ids_by_text[chunk.text]:
                 continue
             row_id = ids_by_text[chunk.text].pop()
@@ -104,6 +108,8 @@ class Command(BaseCommand):
                 updates.append((fixed.text, pages, row_id))
             else:
                 empty.append(row_id)
+        # Left over: more copies of a chunk than the text has, or text it lacks.
+        copies = [i for text in {c.text for c in chunks} for i in ids_by_text.pop(text)]
         unmatched = sum(len(ids) for ids in ids_by_text.values())
         if unmatched:
             self.stderr.write(
@@ -122,7 +128,8 @@ class Command(BaseCommand):
                     updates,
                 )
                 cursor.execute(
-                    f"DELETE FROM {VECTOR_TABLE} WHERE langchain_id = ANY(%s)", [empty]
+                    f"DELETE FROM {VECTOR_TABLE} WHERE langchain_id = ANY(%s)",
+                    [empty + copies],
                 )
             stored = Document.objects.filter(pk=document.pk)
             if old and no_text:
@@ -137,5 +144,6 @@ class Command(BaseCommand):
             summaries_of_nothing_cleared=int(no_text and bool(document.summary)),
             chunks_updated=len(updates),
             chunks_removed_empty=len(empty),
+            chunks_removed_copies=len(copies),
             chunks_unmatched=unmatched,
         )
