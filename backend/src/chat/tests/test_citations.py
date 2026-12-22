@@ -7,7 +7,7 @@ from uuid import uuid4
 import psycopg
 from asgiref.sync import async_to_sync
 from django.db import connection
-from django.test import SimpleTestCase, TransactionTestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -17,6 +17,7 @@ from chat.services.citations import (
     DocumentRef,
     Excerpt,
     format_context,
+    lookup_documents,
     number_excerpts,
     page_span,
     resolve_citations,
@@ -145,6 +146,38 @@ class NumberExcerptsTests(SimpleTestCase):
             f"Source: {URL_B}", format_context(excerpts, include_source_url=True)
         )
         self.assertEqual(format_context([]), "")
+
+
+class LawStatusInContextTests(TestCase):
+    def test_the_model_reads_which_laws_are_no_longer_in_force(self):
+        def law(url, title, **fields):
+            return create_document(
+                filename="law.pdf",
+                title=title,
+                source_url=url,
+                category="Directives",
+                **fields,
+            )
+
+        law(URL_A, "SBB/84/2022 Reserve Requirement", reference="SBB/84/2022")
+        law(
+            URL_B,
+            "SBB/97/2025 Reserve Requirement",
+            reference="SBB/97/2025",
+            repeals=["SBB/84/2022"],
+        )
+        chunks = [_chunk(URL_A, "7%", page=2), _chunk(URL_B, "10%", page=3)]
+        context = format_context(
+            number_excerpts(chunks, lookup_documents([URL_A, URL_B]))
+        )
+        self.assertEqual(
+            context,
+            "[1] SBB/84/2022 Reserve Requirement (page 2)\n"
+            "No longer in force: replaced by SBB/97/2025 Reserve Requirement.\n"
+            "7%\n\n"
+            "[2] SBB/97/2025 Reserve Requirement (page 3)\n"
+            "10%",
+        )
 
 
 class ResolveCitationsTests(SimpleTestCase):

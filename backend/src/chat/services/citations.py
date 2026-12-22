@@ -49,6 +49,8 @@ class DocumentRef(NamedTuple):
 
     id: int
     title: str
+    # "No longer in force: replaced by ..." or "Amended by ...", else "".
+    law_note: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +64,7 @@ class Excerpt:
     page: int | None
     page_end: int | None
     texts: tuple[str, ...]
+    law_note: str = ""
 
     def header(self) -> str:
         title = self.title or "Untitled document"
@@ -133,9 +136,10 @@ def lookup_documents(source_urls: Iterable[str | None]) -> dict[str, DocumentRef
     """The ``Document`` rows behind the given source URLs (one query, sync ORM).
 
     Chunk metadata only narrows retrieval; the relational row is the
-    authority for a citation's document id and title.
+    authority for a citation's document id, title and legal status.
     """
     from documents.models import Document
+    from documents.services.law_status import LawBook
 
     urls = sorted({url for url in source_urls if url})
     if not urls:
@@ -143,8 +147,13 @@ def lookup_documents(source_urls: Iterable[str | None]) -> dict[str, DocumentRef
     rows = Document.objects.filter(source_url__in=urls).values_list(
         "source_url", "id", "title", "filename"
     )
+    book = LawBook.load()
     return {
-        url: DocumentRef(id=doc_id, title=title or filename or "")
+        url: DocumentRef(
+            id=doc_id,
+            title=title or filename or "",
+            law_note=book.status(doc_id).note,
+        )
         for url, doc_id, title, filename in rows
     }
 
@@ -185,6 +194,7 @@ def number_excerpts(
                 "document_id": document.id if document else None,
                 "page": page,
                 "page_end": page_end,
+                "law_note": document.law_note if document else "",
                 "texts": [],
             }
             order.append(key)
@@ -202,6 +212,8 @@ def format_context(excerpts: list[Excerpt], *, include_source_url: bool = False)
     blocks = []
     for excerpt in excerpts:
         lines = [excerpt.header()]
+        if excerpt.law_note:
+            lines.append(excerpt.law_note)
         if include_source_url and excerpt.source_url:
             lines.append(f"Source: {excerpt.source_url}")
         lines.append("\n\n".join(excerpt.texts))
