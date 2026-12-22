@@ -74,6 +74,21 @@ describe('answer allowance in chat', () => {
     expect(await screen.findByText('6 of 10 free answers left today')).toBeInTheDocument()
   })
 
+  it('clears the first words of an answer that starts over', async () => {
+    let finish
+    api.messages.ask.mockImplementation((id, question, onToken, { onRestart }) => {
+      onToken('Capital is 9')
+      onRestart()
+      onToken('It is 10%')
+      return new Promise(resolve => { finish = resolve })
+    })
+    renderChat()
+    fireEvent.click(screen.getByText('Send'))
+    expect(await screen.findByText('ai: It is 10%')).toBeInTheDocument()
+    finish({ id: 'a1', role: 'ai', content: 'It is 10%.' })
+    expect(await screen.findByText('ai: It is 10%.')).toBeInTheDocument()
+  })
+
   it('hides the count from accounts until it runs low', async () => {
     Object.assign(authState, { user: { id: 'acct' }, isGuest: false })
     api.account.get.mockResolvedValue({ answers: { limit: 50, remaining: 30 } })

@@ -150,7 +150,8 @@ export const api = {
     list: (sessionId) => request(`/api/sessions/${sessionId}/messages/`),
     // documentIds (optional) scopes the question to specific documents — used
     // by the document-detail "ask about this document" flow.
-    ask: (sessionId, content, onToken, { documentIds = [] } = {}) =>
+    // onRestart: a model broke off and the next one starts the answer over.
+    ask: (sessionId, content, onToken, { documentIds = [], onRestart = undefined } = {}) =>
       streamRequest(`/api/sessions/${sessionId}/messages/ask/`, {
         method: 'POST',
         body: JSON.stringify({
@@ -158,6 +159,7 @@ export const api = {
           ...(documentIds?.length ? { document_ids: documentIds } : {}),
         }),
       }, payload => {
+        if (payload.restart) onRestart?.()
         if (payload.token) onToken?.(payload.token)
       }),
     delete: (sessionId, messageId) =>

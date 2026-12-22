@@ -49,7 +49,7 @@ class DocumentSerializer(serializers.ModelSerializer):
     def get_found_in_text(self, obj) -> bool:
         return getattr(obj, "in_title", None) is False
 
-    # "replaced" or "amended" by a later law; "" when nothing says so.
+    # "draft", or "replaced" or "amended" by a later law; "" when nothing says so.
     status = serializers.SerializerMethodField()
 
     def get_status(self, obj) -> str:
@@ -184,8 +184,8 @@ class DocumentDetailSerializer(DocumentSerializer):
 
     def get_can_follow(self, obj) -> bool:
         """Only a law that later laws can name, and that none has replaced yet."""
-        replaced = self.context["law_book"].status(obj.pk).replaced_by
-        return bool(obj.reference) and not replaced
+        status = self.context["law_book"].status(obj.pk).label
+        return bool(obj.reference) and status not in ("replaced", "draft")
 
     def get_follow_id(self, obj) -> int | None:
         user = self.context["request"].user
@@ -194,7 +194,7 @@ class DocumentDetailSerializer(DocumentSerializer):
         entries = WatchlistEntry.objects.filter(user=user, document=obj)
         return entries.values_list("pk", flat=True).first()
 
-    def get_law(self, obj) -> dict[str, list[dict]]:
+    def get_law(self, obj) -> dict[str, list[dict] | bool]:
         """The laws in the library that this one replaces, changes, or gave way to."""
         status = self.context["law_book"].status(obj.pk)
         return {
@@ -202,6 +202,7 @@ class DocumentDetailSerializer(DocumentSerializer):
             "amended_by": [law.as_link() for law in status.amended_by],
             "replaces": [law.as_link() for law in status.replaces],
             "amends": [law.as_link() for law in status.amends],
+            "draft": status.draft,
         }
 
     class Meta(DocumentSerializer.Meta):

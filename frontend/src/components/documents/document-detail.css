@@ -53,7 +53,8 @@
   line-height: 1.65;
 }
 
-.law-status[data-status='replaced'] {
+.law-status[data-status='replaced'],
+.law-status[data-status='draft'] {
   background: hsl(var(--accent));
   color: hsl(var(--accent-foreground));
 }
