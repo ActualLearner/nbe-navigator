@@ -105,6 +105,11 @@ class DiscoveredItem:
 TLS_EXCEPTION_HOSTS = ("www.mor.gov.et",)
 
 
+# Says who is asking and where to find us. ESX answers 503 to agents it does not
+# like, so check every source by hand before changing this.
+USER_AGENT = "Birr-AI/1.0 (+https://birrai.tech)"
+
+
 class HarvestSession(requests.Session):
     """Session applying per-host TLS exceptions during harvest downloads."""
 
@@ -116,13 +121,7 @@ class HarvestSession(requests.Session):
 
 def build_requests_session() -> requests.Session:
     session = HarvestSession()
-    session.headers.update(
-        {
-            "User-Agent": (
-                "nbe-navigator/1.0 (+https://github.com/your-username/nbe-navigator)"
-            )
-        }
-    )
+    session.headers["User-Agent"] = USER_AGENT
     return session
 
 
