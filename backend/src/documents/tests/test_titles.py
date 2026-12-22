@@ -55,9 +55,33 @@ class ReadableTitleTests(SimpleTestCase):
             with self.subTest(name=name):
                 self.assertEqual(readable_title(name, name), title)
 
+    def test_capitals_become_words_but_numbers_and_abbreviations_stay(self):
+        for shouted, title in (
+            (
+                "SBB/97/2025 – RESERVE REQUIREMENTS (9TH – REPLACEMENT)",
+                "SBB/97/2025 – Reserve Requirements (9th – Replacement)",
+            ),
+            (
+                "SBB/98/2025 A DIRECTIVE TO REPEAL INVESTMENT ON DBE BONDS NO. SBB/81/2021",
+                "SBB/98/2025 A Directive to Repeal Investment on DBE Bonds No. SBB/81/2021",
+            ),
+            (
+                "NOTICE-of-REGISTRATION-of-SECURITIES-of-BERHAN-BANK-S.C",
+                "Notice of Registration of Securities of Berhan Bank S.C",
+            ),
+            (
+                "WARNING TO THE PUBLIC: ECMA’S AML/CFT GUIDANCE, PART II",
+                "Warning to the Public: ECMA’s AML/CFT Guidance, Part II",
+            ),
+        ):
+            with self.subTest(title=shouted):
+                self.assertEqual(readable_title(shouted, "some-file.pdf"), title)
+                self.assertEqual(readable_title(title, "some-file.pdf"), title)
+
     def test_real_titles_are_untouched(self):
         for title in (
-            "SBB/97/2025 – RESERVE REQUIREMENTS (9TH – REPLACEMENT)",
+            "Financial Stability Report MARCH 2026",
+            "NBE and ESX sign MoU",
             "FIS-03-2020",
             "Open Market Operations and Standing Facilities",
             "Opening,Relocation and Closure of Branch",
