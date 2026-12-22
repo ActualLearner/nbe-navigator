@@ -236,7 +236,7 @@ class SummarizerFailFastTests(TestCase):
                 extracted_markdown="Long enough directive text. " * 40,
             )
         failing = AsyncMock(side_effect=LLMUnavailableError("all rate limited"))
-        with patch("documents.services.summarizer.ChatGroq") as client:
+        with patch("documents.services.summarizer._get_summarizer_client") as client:
             client.return_value.ainvoke = failing
             ok, errors = etl.summarize_pending_documents()
         self.assertEqual((ok, errors, failing.await_count), (0, 1, 1))

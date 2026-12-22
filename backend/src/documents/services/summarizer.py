@@ -1,7 +1,7 @@
 """
 Document summarizer service.
 
-Generates short summaries from extracted markdown text using Groq LLM
+Generates short summaries from extracted markdown text
 with retry logic and content threshold checks.
 """
 
@@ -82,18 +82,12 @@ def fit_to_token_budget(markdown: str, max_tokens: int = MAX_INPUT_TOKENS) -> st
 
 
 def _get_summarizer_client():
-    # Gemini first: Groq's requests of the day are for the chat, which starts there.
-    chain = sorted(settings.LLM_CHAIN.split(","), key=lambda e: "gemini:" not in e)
     return build_llm(
-        chain,
+        settings.LLM_BACKGROUND_CHAIN,
         temperature=SUMMARY_TEMPERATURE,
         max_tokens=SUMMARY_MAX_TOKENS,
         reasoning_effort="low",
     )
-
-
-# Backward-compatibility alias for tests that patch ChatGroq on this module
-ChatGroq = _get_summarizer_client
 
 
 async def generate_summary(markdown: str) -> str | None:
@@ -134,7 +128,7 @@ async def generate_summary(markdown: str) -> str | None:
         ]
     )
 
-    client = ChatGroq() if callable(ChatGroq) else ChatGroq
+    client = _get_summarizer_client()
 
     try:
         budget = MAX_INPUT_TOKENS

@@ -356,12 +356,12 @@ class CallSiteTests(SimpleTestCase):
             client.model_kwargs["response_format"], {"type": "json_object"}
         )
 
-    def test_summaries_use_the_full_chain(self):
+    def test_summaries_leave_the_models_that_answer_alone(self):
         from documents.services import summarizer
 
-        self.assertCountEqual(
-            summarizer._get_summarizer_client().chain, parse_chain(settings.LLM_CHAIN)
-        )
+        chain = summarizer._get_summarizer_client().chain
+        self.assertEqual(chain, parse_chain(settings.LLM_BACKGROUND_CHAIN))
+        self.assertFalse(set(chain) & set(parse_chain(settings.LLM_CHAIN)[:3]))
 
 
 class GroqConfigTests(SimpleTestCase):
