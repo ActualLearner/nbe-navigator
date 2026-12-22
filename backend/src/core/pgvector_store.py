@@ -407,6 +407,22 @@ class PgVectorStore:
             chunks.append(Chunk(page_content=content_val, metadata=meta_val or {}))
         return chunks
 
+    async def amove_source_url(self, old_url: str, new_url: str) -> None:
+        """Give the chunks of one address to another."""
+        conn = await self._get_conn()
+        async with conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    UPDATE {_quote_ident(self.table_name)}
+                    SET langchain_metadata = jsonb_set(
+                        langchain_metadata, '{{source_url}}', to_jsonb(%s::text)
+                    )
+                    WHERE langchain_metadata->>'source_url' = %s;
+                    """,
+                    (new_url, old_url),
+                )
+
     async def _keyword_search(
         self,
         query: str,

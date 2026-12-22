@@ -121,7 +121,7 @@ export const topics = [
     intro: 'Mobile money, agents, cash limits, and licences for payment companies.',
     documents: [
       {
-        id: 212,
+        id: 170,
         name: 'Cash withdrawal limit',
         what: 'How much cash a person or a company may take out in a day and in a month.',
         question: 'How much cash can a company withdraw from the bank in a day?',
@@ -144,7 +144,7 @@ export const topics = [
         question: 'What are the steps to get a payment system operator licence?',
       },
       {
-        id: 215,
+        id: 126,
         name: 'Use of agents',
         what: 'Serving customers through shops and other agents: who may do it and under which conditions.',
       },
