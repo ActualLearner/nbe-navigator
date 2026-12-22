@@ -10,6 +10,7 @@ from django.test import TransactionTestCase
 from chat.services.rag_chain import RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import FakeLLMClient
+from documents.tests import factories
 from documents.tests.factories import create_document
 
 from .helpers import drain as _drain
@@ -17,6 +18,9 @@ from .test_orchestrator import FakeVectorAdapter
 
 
 class AnswerPipelineTests(TransactionTestCase):
+    def setUp(self):
+        factories.seed_sources()
+
     def _bot(self, reply: str, docs: list) -> RagChatBot:
         llm = FakeLLMClient(responses=[reply])
         return RagChatBot(FakeVectorAdapter(docs), llm)
@@ -81,7 +85,7 @@ class AnswerPipelineTests(TransactionTestCase):
         self.assertTrue(result.came_from_structured_facts)
         self.assertEqual(
             result.answer.splitlines()[0],
-            "The collection has 1 document in Directives (2024):",
+            "The collection has 1 document in Directives or Domestic Directives (2024):",
         )
         self.assertIn("Directive C", result.answer)
         self.assertEqual(result.source_urls, [doc.source_url])

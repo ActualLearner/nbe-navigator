@@ -6,12 +6,16 @@ from chat.services.rag_chain import RagChatBot
 from core.document import Chunk as LCDocument
 from core.llm import GeminiClient, GroqClient
 from core.prompts import AIMessage, HumanMessage
+from documents.tests import factories
 
 from .helpers import drain as _drain
 from .test_orchestrator import FakeVectorAdapter
 
 
 class RagPipelineExtendedTests(TransactionTestCase):
+    def setUp(self):
+        factories.seed_sources()
+
     @staticmethod
     def _chunk(url: str, text: str) -> LCDocument:
         return LCDocument(page_content=text, metadata={"source_url": url})
