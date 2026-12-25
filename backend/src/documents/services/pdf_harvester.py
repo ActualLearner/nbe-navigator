@@ -24,6 +24,7 @@ from documents.connectors.base import (
     build_requests_session,
 )
 from documents.models import Document, Source
+from documents.services.errors import NotADocumentError
 from documents.services.titles import readable_title
 
 logger = logging.getLogger(__name__)
@@ -124,6 +125,20 @@ def encode_file_url(url: str) -> str:
     return urllib.parse.quote(url, safe=":/?&=%")
 
 
+# A few institutions publish Word files, which are ZIP archives.
+_WORD_FILE = b"PK\x03\x04"
+
+
+def _is_document(path: Path) -> bool:
+    """Tell a document from a web page or script, whatever its address says.
+
+    Without this the reader opens an HTML page or a text file as well.
+    """
+    with path.open("rb") as handle:
+        head = handle.read(1024)
+    return b"%PDF-" in head or head.startswith(_WORD_FILE)
+
+
 def download_pdf_to_file(
     pdf_url: str,
     *,
@@ -168,6 +183,8 @@ def download_pdf_to_file(
                 format_bytes(written),
                 pdf_path,
             )
+        if not _is_document(pdf_path):
+            raise NotADocumentError("neither a PDF nor a Word file")
     except Exception:
         try:
             pdf_path.unlink()
