@@ -20,6 +20,7 @@ markers back to documents and pages afterwards (``citations``, #270).
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import Counter
 from collections.abc import AsyncIterator
@@ -32,7 +33,7 @@ import sentry_sdk
 from asgiref.sync import sync_to_async
 from django.utils import timezone
 
-from core.llm import RESTART, build_llm
+from core.llm import RESTART, LLMUnavailableError, build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
 from documents.services.law_status import later_law_urls
@@ -45,6 +46,7 @@ from .citations import (
     number_excerpts,
     resolve_citations,
 )
+from .figures import unsupported_figures
 from .question_signals import QueryPlan, build_plan
 from .small_talk import small_talk_reply
 from .structured_retrieval import (
@@ -52,6 +54,8 @@ from .structured_retrieval import (
     build_structured_context,
     document_cards,
 )
+
+logger = logging.getLogger(__name__)
 
 # How many chunks semantic retrieval fetches per question. Check a change with
 # `manage.py run_retrieval_eval`: 5 chunks missed 5 of 48 passages that 10 find.
@@ -172,6 +176,17 @@ _REMINDER = (
     "earlier ones unless asked. If a rule depends on a group or term the "
     "excerpts don't define, say so; never guess what it means. Put the excerpt's "
     "number after every claim."
+)
+
+# Sent with an answer whose rate or amount stands in none of the excerpts.
+_FIGURE_REMINDER = (
+    "The excerpts don't contain {figures}. Answer the question again, using only "
+    "figures that stand in the excerpts. If they don't give the figure that was asked "
+    "for, say that you couldn't find it. Don't mention this correction."
+)
+_FIGURE_WARNING = (
+    "\n\nI couldn't find {figures} in the documents I searched, so check the source "
+    "before you rely on it."
 )
 
 _TITLE_INSTRUCTION = (
@@ -524,6 +539,50 @@ class RagChatBot:
         else:
             yield str(self.llm)
 
+    async def _checked_tokens(
+        self, messages: list[dict[str, str]], sources: list[str]
+    ) -> AsyncIterator[str]:
+        """Stream an answer, and a second one if it states a figure of its own.
+
+        If the second one does so too, a warning ends it.
+        """
+        parts: list[str] = []
+        async for token in self._stream_llm(messages):
+            if token == RESTART:
+                parts.clear()
+            else:
+                parts.append(token or "")
+            yield token
+        first = "".join(parts)
+        invented = unsupported_figures(first, sources)
+        if not invented:
+            return
+
+        logger.warning("Answer with figures from no source: %s", invented)
+        figures = " or ".join(invented)
+        correction = _FIGURE_REMINDER.format(figures=figures)
+        yield RESTART
+        parts.clear()
+        try:
+            async for token in self._stream_llm(
+                [
+                    *messages,
+                    {"role": "assistant", "content": first},
+                    {"role": "user", "content": correction},
+                ]
+            ):
+                if token == RESTART:
+                    parts.clear()
+                else:
+                    parts.append(token or "")
+                yield token
+        except LLMUnavailableError:
+            yield RESTART
+            parts = [first]
+            yield first
+        if still := unsupported_figures("".join(parts), sources):
+            yield _FIGURE_WARNING.format(figures=" or ".join(still))
+
     # ── Public API ────────────────────────────────────────────────────────────
 
     async def stream_answer(
@@ -617,7 +676,13 @@ class RagChatBot:
 
             answer_parts: list[str] = []
             with sentry_sdk.start_span(name="llm.generation", op="llm.generation"):
-                async for token in self._stream_llm(formatted_messages):
+                grounding = [
+                    inputs["context"],
+                    inputs["structured_facts"],
+                    question,
+                    *(message.content for message in history),
+                ]
+                async for token in self._checked_tokens(formatted_messages, grounding):
                     if not token:
                         continue
                     if token == RESTART:
