@@ -19,7 +19,7 @@ export default function Seo({ title, description, path, type = 'website', jsonLd
       {url && <link rel="canonical" href={url} />}
       <meta name="twitter:card" content="summary_large_image" />
       {jsonLd && (
-        <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
+        <script type="application/ld+json">{JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
       )}
     </Head>
   )

@@ -49,4 +49,7 @@ def seed_sources() -> None:
 def create_document(**kwargs) -> Document:
     kwargs.setdefault("source", source())
     kwargs.setdefault("doc_kind", Document.DocKind.FILE)
+    if kwargs["doc_kind"] == Document.DocKind.FILE:
+        # Read, and without a text layer. None says that nobody has read it yet.
+        kwargs.setdefault("extracted_markdown", "")
     return Document.objects.create(**kwargs)

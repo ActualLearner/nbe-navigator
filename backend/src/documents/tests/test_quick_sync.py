@@ -100,7 +100,11 @@ class FetchBackoffTests(TestCase):
     @patch("documents.services.etl.time.sleep")
     @patch("documents.services.etl.download_pdf_to_file", side_effect=OSError("404"))
     def test_dead_link_waits_out_its_backoff(self, download, _sleep):
-        dead = create_document(filename="dead.pdf", source_url=f"{BASE}/dead.pdf")
+        dead = create_document(
+            filename="dead.pdf",
+            source_url=f"{BASE}/dead.pdf",
+            extracted_markdown=None,
+        )
         connector = _DiscoveringConnector([_item(dead.source_url)])
 
         etl.harvest_source(connector)
@@ -126,6 +130,7 @@ class FetchBackoffTests(TestCase):
         doc = create_document(
             filename="flaky.pdf",
             source_url=f"{BASE}/flaky.pdf",
+            extracted_markdown=None,
             fetch_failures=3,
             next_fetch_at=timezone.now() - timedelta(seconds=1),
         )
@@ -142,6 +147,7 @@ class FetchBackoffTests(TestCase):
     ):
         def doc(name, **fields):
             url = f"{BASE}/{name}.pdf"
+            fields = {"extracted_markdown": None} | fields
             return create_document(filename=f"{name}.pdf", source_url=url, **fields)
 
         unread = doc("unread")
