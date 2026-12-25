@@ -209,7 +209,9 @@ its place in the queue:
 
 1. Split the persisted Markdown into chunks. Chunks with almost no English (Amharic
    text, rows of bare figures) are left out. A document with none left gets
-   `english_extracted=False`.
+   `english_extracted=False`. `manage.py drop_passages_without_english --dry-run`
+   counts such chunks among those embedded before 2026-12-22, and without `--dry-run`
+   it deletes them.
 2. Call the Gemini embedding provider through google-genai.
 3. Write vectors to the pgvector table, then delete the document's older chunks.
 4. Mark `Document.embedded = True`.

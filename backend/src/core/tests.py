@@ -438,7 +438,7 @@ class PgVectorStoreSchemaTests(TestCase):
             "sample",
             filter={"source": "nbe", "source_url": ["https://x/a.pdf"]},
         )
-        search_sql = mock_cur.execute.await_args.args[0]
+        search_sql = mock_cur.execute.await_args_list[-2].args[0]
         self.assertIn("SELECT content, langchain_metadata", search_sql)
         self.assertIn("langchain_metadata->>'source'", search_sql)
         self.assertIn("MATERIALIZED", search_sql)

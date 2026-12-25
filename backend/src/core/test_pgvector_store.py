@@ -16,7 +16,7 @@ from django.test import SimpleTestCase, TestCase
 
 from core.document import Chunk
 from core.embeddings import EMBEDDING_DIMENSIONS
-from core.pgvector_store import PgVectorStore, exact_terms
+from core.pgvector_store import PgVectorStore, PruneResult, exact_terms
 from core.vector_store import ProductionVectorAdapter, VectorProvider
 
 
@@ -466,10 +466,10 @@ class PgVectorStoreSearchTests(PgVectorStoreTestCase):
         query = "capital adequacy requirements for commercial banks"
 
         nearest = async_to_sync(self.store.asimilarity_search)(query, k=1)
-        self.assertEqual(len(nearest), 1)
-        self.assertEqual(nearest[0].metadata["source_url"], "https://x/a.pdf")
+        # The second one shares words with the question.
         self.assertEqual(
-            len(async_to_sync(self.store.asimilarity_search)(query, k=2)), 2
+            [chunk.metadata["source_url"] for chunk in nearest],
+            ["https://x/a.pdf", "https://x/b.pdf"],
         )
 
         filters = [
@@ -495,6 +495,48 @@ class PgVectorStoreSearchTests(PgVectorStoreTestCase):
                     [chunk.metadata["source_url"] for chunk in results],
                     expected_urls,
                 )
+
+    def test_a_passage_with_the_questions_words_joins_the_nearest(self):
+        async_to_sync(self.store.ensure_table)()
+        table = "monthly employment income " + " ".join(f"row{n}" for n in range(40))
+        near = [f"tax {n}" for n in range(8)]
+        self._seed(
+            [
+                _doc(text, "mor", f"https://x/{n}.pdf", "file")
+                for n, text in enumerate([*near, table])
+            ]
+        )
+        question = "tax on monthly employment income"
+        with patch.object(
+            self.embedding,
+            "aembed_query",
+            AsyncMock(return_value=self.embedding.embed("tax 1")),
+        ):
+            found = async_to_sync(self.store.asimilarity_search)(question, k=2)
+        texts = [chunk.page_content for chunk in found]
+
+        self.assertEqual(texts[0], "tax 1")
+        self.assertIn(table, texts[2:])
+        self.assertEqual(len(texts), len(set(texts)))
+
+    def test_prune_deletes_what_it_is_asked_to(self):
+        async_to_sync(self.store.ensure_table)()
+        mixed, figures = "https://x/report.pdf", "https://x/table.pdf"
+        self._seed(
+            [
+                _doc("the rate of tax", "nbe", mixed, "file"),
+                _doc("24.6 22.3", "nbe", mixed, "file"),
+                _doc("33.5 27.3", "nbe", figures, "file"),
+            ]
+        )
+        prune = async_to_sync(self.store.aprune)
+        expected = PruneResult(refused=2, kept=1, emptied=[figures])
+
+        self.assertEqual(prune(lambda text: "tax" in text, delete=False), expected)
+        count = f"SELECT count(*) FROM {self._quoted_table()}"
+        self.assertEqual(self._query_one(count), (3,))
+        self.assertEqual(prune(lambda text: "tax" in text, delete=True), expected)
+        self.assertEqual(self._query_one(count), (1,))
 
     def test_hybrid_recovers_identifier_chunk_farthest_by_vector(self):
         async_to_sync(self.store.ensure_table)()
@@ -553,7 +595,7 @@ class PgVectorStoreSearchTests(PgVectorStoreTestCase):
         self.assertEqual(exact_terms(plain_query), [])
         expected = self._expected_vector_order(plain_query, k=5)
         actual = async_to_sync(self.store.asimilarity_search)(plain_query, k=5)
-        self.assertEqual([chunk.page_content for chunk in actual], expected)
+        self.assertEqual([chunk.page_content for chunk in actual][:5], expected)
 
     def _expected_vector_order(self, query: str, k: int) -> list[str]:
         query_vector = json.loads(
