@@ -11,9 +11,12 @@ class DocumentQuerySet(models.QuerySet):
     def publications(self):
         """What people see and count: files, without web pages or duplicates.
 
-        Web pages are read only to answer questions (D3, #70).
+        Web pages are read only to answer questions (D3, #70). A file is listed once
+        it has been read. Until then all we have is a title and a link from the
+        institution's site, and in December 2026 thirteen of those led to test pages
+        and scripts.
         """
-        return self.filter(doc_kind=Document.DocKind.FILE)
+        return self.filter(Document.published())
 
     def without_text(self):
         """Defer the extracted text; annotate ``has_text`` computed in SQL."""
@@ -191,6 +194,16 @@ class Document(models.Model):
 
     def __str__(self):
         return self.title or self.filename
+
+    @staticmethod
+    def published(prefix: str = "") -> Q:
+        """The condition behind ``publications()``, for queries on other tables."""
+        return Q(
+            **{
+                f"{prefix}doc_kind": Document.DocKind.FILE,
+                f"{prefix}{TEXT_FIELD}__isnull": False,
+            }
+        )
 
 
 class SavedDocument(models.Model):

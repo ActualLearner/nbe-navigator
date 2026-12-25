@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -45,6 +45,7 @@ from documents.services.errors import (
     DailyQuotaError,
     EmbeddingDeferred,
     EmbeddingTooLarge,
+    NotADocumentError,
 )
 from documents.services.extractor import extract_pdf_to_text, markdown_has_content
 from documents.services.html_harvester import harvest_html_page
@@ -233,7 +234,7 @@ def _harvest_files(
                 position=index,
                 total=total_files,
             )
-        except requests.RequestException as exc:
+        except (requests.RequestException, NotADocumentError) as exc:
             logger.warning("Failed to download PDF %s", item.source_url, exc_info=True)
             summary.errors.append(f"{item.source_url}: {exc}")
             _record_fetch_failure(document)
@@ -247,6 +248,11 @@ def _harvest_files(
         try:
             logger.info("Extracting file %d/%d: %s", index, total_files, label)
             markdown_text = _extract_markdown_from_temp_pdf(document, pdf_path)
+        except NotADocumentError as exc:
+            logger.warning("Could not read %s: %s", document.source_url, exc)
+            summary.errors.append(f"{document.source_url}: {exc}")
+            _record_fetch_failure(document)
+            continue
         except Exception:
             logger.exception("Error extracting %s", document.filename)
             summary.errors.append(f"{document.source_url}: extraction failed")
@@ -454,8 +460,8 @@ def _read_scanned_documents(
                 markdown_text = ocr.ocr_pdf(pdf_path, title=label)
             finally:
                 _delete_temp_pdf(pdf_path)
-        except requests.RequestException:
-            # The institution's site didn't answer; the document is tried again later.
+        except (requests.RequestException, NotADocumentError):
+            # The institution's site didn't serve it; the document is tried again later.
             logger.warning(
                 "Failed to download scan %s", document.source_url, exc_info=True
             )
@@ -492,19 +498,20 @@ def _read_scanned_documents(
 
 
 def embed_pending_documents(
-    source=None, deadline: float | None = None
+    source=None, deadline: float | None = None, only: Collection[int] | None = None
 ) -> tuple[int, int]:
     """Embed harvested documents that have markdown but are not embedded.
 
     ``source`` optionally scopes the pass to one Source (used by ``sync_docs``
     when recording per-source run counts); None means all sources. ``deadline``
-    shares one time budget across all source passes in a sync run.
+    shares one time budget across all source passes in a sync run. ``only`` limits
+    the pass to these document ids.
     """
     with embedding_run_lock() as acquired:
         if not acquired:
             logger.info("Another embedding pass is active; skipping this pass.")
             return 0, 0
-        return _embed_pending_documents(source=source, deadline=deadline)
+        return _embed_pending_documents(source, deadline, only)
 
 
 def _one_at_a_time(queryset):
@@ -537,7 +544,9 @@ async def _embed_in_own_loop(doc, embed_pass: EmbedPass, per_vector: int) -> int
         await aclose_embeddings()
 
 
-def _embedding_queue(source, budget: int) -> Iterator[tuple[Document, int]]:
+def _embedding_queue(
+    source, budget: int, only: Collection[int] | None = None
+) -> Iterator[tuple[Document, int]]:
     """Yield documents to embed, each with how many passages share a vector.
 
     Documents without vectors come first, several passages to one vector unless all
@@ -557,6 +566,8 @@ def _embedding_queue(source, budget: int) -> Iterator[tuple[Document, int]]:
     def in_order(queryset):
         if source is not None:
             queryset = queryset.filter(source=source)
+        if only is not None:
+            queryset = queryset.filter(pk__in=only)
         return _one_at_a_time(_short_laws_first(queryset))
 
     characters = waiting.aggregate(total=Sum(Length("extracted_markdown")))["total"]
@@ -569,13 +580,14 @@ def _embedding_queue(source, budget: int) -> Iterator[tuple[Document, int]]:
 
 
 def _embed_pending_documents(
-    source=None, deadline: float | None = None
+    source=None, deadline: float | None = None, only: Collection[int] | None = None
 ) -> tuple[int, int]:
     """Run only after acquiring the shared embedding-stage lock."""
     embed_ok = embed_err = 0
     embed_pass = EmbedPass.from_settings(deadline)
 
-    for doc, per_vector in _embedding_queue(source, embed_pass.remaining_today()):
+    queue = _embedding_queue(source, embed_pass.remaining_today(), only)
+    for doc, per_vector in queue:
         if embed_pass.expired():
             logger.info("Embedding time budget reached; stopping pass.")
             break

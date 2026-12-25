@@ -96,7 +96,17 @@ class Command(BaseCommand):
             help="How this run was triggered (recorded on HarvestRun).",
         )
 
+        parser.add_argument(
+            "--document",
+            type=int,
+            action="append",
+            metavar="ID",
+            help="With --stage embed: make only this document searchable now. Repeatable.",
+        )
+
     def handle(self, *args, **options):
+        if options["document"] and options["stage"] != "embed":
+            raise CommandError("--document needs --stage embed.")
         scheduled = options["trigger"] == "scheduler"
         with scheduled_sync() if scheduled else nullcontext():
             self._sync(options)
@@ -149,7 +159,7 @@ class Command(BaseCommand):
             if stage in ("titles", "all"):
                 self._run_titles()
             if stage in ("embed", "all"):
-                self._run_embed(runs)
+                self._run_embed(runs, only=options["document"])
             if stage in ("summarize", "all"):
                 self._run_summarize(runs)
             if stage in ("alerts", "all"):
@@ -268,7 +278,7 @@ class Command(BaseCommand):
             return
         self.stdout.write(f"  translated={renamed} left={left}")
 
-    def _run_embed(self, runs):
+    def _run_embed(self, runs, only=None):
         from documents.services.etl import embed_pending_documents
 
         self.stdout.write("=== Stage 3: Embed ===")
@@ -278,7 +288,7 @@ class Command(BaseCommand):
         )
         for slug, run in runs.items():
             embed_ok, embed_err = embed_pending_documents(
-                source=run.source, deadline=deadline
+                source=run.source, deadline=deadline, only=only
             )
             run.embedded = embed_ok
             run.failed += embed_err

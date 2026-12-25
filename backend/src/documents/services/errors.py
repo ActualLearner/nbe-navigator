@@ -13,4 +13,13 @@ class EmbeddingTooLarge(RuntimeError):
     """The document has more chunks than the whole daily embedding budget."""
 
 
-__all__ = ["DailyQuotaError", "EmbeddingDeferred", "EmbeddingTooLarge"]
+class NotADocumentError(ValueError):
+    """What an institution's site served under a file's address can't be read."""
+
+
+__all__ = [
+    "DailyQuotaError",
+    "EmbeddingDeferred",
+    "EmbeddingTooLarge",
+    "NotADocumentError",
+]

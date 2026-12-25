@@ -68,10 +68,10 @@ def news() -> QuerySet[AlertEvent]:
         Q(document__summary__gt="") | Q(created_at__lt=now - WAIT_FOR_SUMMARY),
         Q(document__publication_date=None)
         | Q(document__publication_date__gte=F("created_at") - NEWS_AGE),
+        Document.published("document__"),
         ~Exists(same_law),
         ~Exists(same_file),
         event_type=AlertEvent.EventType.NEW_IN_SOURCE,
-        document__doc_kind=Document.DocKind.FILE,
         created_at__gte=now - LOOKBACK,
     )
 

@@ -76,8 +76,10 @@ class MetadataPathsSkipTextTests(TestCase):
         }
         self.assertEqual(
             flags,
-            {self.document.pk: True, self.scanned.pk: False, unread.pk: False},
+            {self.document.pk: True, self.scanned.pk: False},
         )
+        # Nobody has read it yet, so it isn't listed.
+        self.assertNotIn(unread.pk, flags)
         self.assert_no_text_selected(captured)
 
     def test_detail_loads_text_only_when_asked(self):

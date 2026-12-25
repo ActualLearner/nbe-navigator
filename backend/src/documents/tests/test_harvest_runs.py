@@ -122,7 +122,7 @@ class SyncDocsHarvestRunTests(TestCase):
         ):
             call_command("sync_docs", "--source", "nbe", "--stage", "all")
 
-        mock_embed.assert_called_once_with(source=nbe, deadline=ANY)
+        mock_embed.assert_called_once_with(source=nbe, deadline=ANY, only=None)
         mock_summarize.assert_called_once_with(source=nbe)
 
     def test_all_scopes_embed_and_summarize_per_source(self):

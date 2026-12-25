@@ -95,7 +95,7 @@ def source_statuses() -> list[SourceStatus]:
         .values_list("source_id")
         .annotate(Max("finished_at"))
     )
-    in_library = Q(documents__doc_kind=Document.DocKind.FILE)
+    in_library = Document.published("documents__")
     sources = (
         Source.objects.filter(active=True)
         .annotate(
