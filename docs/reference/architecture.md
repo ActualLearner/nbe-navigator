@@ -208,7 +208,8 @@ Semantic retrieval takes the 10 nearest passages and the 3 that match the questi
 words best, because a table of rates says little to a vector. Many laws are printed in
 Amharic and English side by side; the Amharic lines reach the model only when the
 question is in Amharic or asks for it. They cost several tokens a letter, and a prompt
-over the first model's limit goes to a weaker one.
+over the first model's limit goes to a weaker one. For the same reason the last passages
+are left out above `CONTEXT_TOKENS`.
 
 When a retrieved law was replaced or amended (`documents.services.law_status`), a second
 search adds the best passages of those later laws, because an amendment is short and ranks

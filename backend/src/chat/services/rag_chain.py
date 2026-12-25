@@ -64,6 +64,9 @@ RETRIEVAL_K = 10
 # Passages added from laws that replaced or amended the ones found. For ten questions
 # answered by an amendment (Dec 2026) the search alone found 4; 4 more found 9, 6 all.
 LATER_LAWS_K = 6
+# The first model takes 8,000 tokens: 2,048 of them for the answer, about 900 for the
+# instructions, and some for the conversation. A longer prompt goes to a weaker model.
+CONTEXT_TOKENS = 4500
 
 # D21: the answer LLM may place this marker on its own line where a
 # document-list UI belongs; it is stripped before display/persistence and the
@@ -230,6 +233,25 @@ def _wants_amharic(question: str, history: list[BaseMessage]) -> bool:
     return ethiopic_ratio(question) > 0 or any("amharic" in a.lower() for a in asked)
 
 
+def _fit_context(docs: list) -> list:
+    """The passages without their Amharic, up to what the first model can read.
+
+    A letter of Amharic costs it 2.3 tokens. Other characters come at 2.9 to a token,
+    averaged over the index with its many tables. The best passages come first, so
+    the last ones go.
+    """
+    fitting = []
+    left = float(CONTEXT_TOKENS)
+    for doc in docs:
+        text = without_amharic_lines(doc.page_content)
+        amharic = ethiopic_ratio(text) * len(text)
+        cost = amharic * 2.3 + (len(text) - amharic) / 2.9
+        if cost <= left:
+            left -= cost
+            fitting.append(replace(doc, page_content=text))
+    return fitting
+
+
 class RagChatBot:
     """Async chat orchestrator. Always instantiate via ``await RagChatBot.create()``."""
 
@@ -331,8 +353,10 @@ class RagChatBot:
         return out
 
     @classmethod
-    async def _excerpts(cls, docs: list) -> list[Excerpt]:
+    async def _excerpts(cls, docs: list, *, amharic: bool) -> list[Excerpt]:
         """Number the chunks for the prompt, titled from their Document rows."""
+        if not amharic:
+            docs = _fit_context(docs)
         documents = await sync_to_async(lookup_documents)(
             [cls._doc_source_url(d) for d in docs]
         )
@@ -679,14 +703,7 @@ class RagChatBot:
                 is_document_scoped=bool(plan.explicit_document_ids),
             )
             amharic = _wants_amharic(question, history)
-            excerpts = await self._excerpts(docs)
-            if not amharic:
-                # A letter of Amharic costs several tokens, and a prompt over the first
-                # model's limit goes to a weaker one.
-                excerpts = [
-                    replace(e, texts=tuple(map(without_amharic_lines, e.texts)))
-                    for e in excerpts
-                ]
+            excerpts = await self._excerpts(docs, amharic=amharic)
             inputs = self._chain_inputs(
                 question,
                 history,

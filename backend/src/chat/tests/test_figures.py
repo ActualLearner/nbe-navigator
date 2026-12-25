@@ -141,6 +141,20 @@ class CheckedAnswerTests(TransactionTestCase):
                 self.assertIn(VAT, llm.prompt)
                 self.assertEqual(amharic in llm.prompt, shown)
 
+    def test_the_last_passages_go_when_the_first_model_cannot_read_them_all(self):
+        passages = [f"Passage {n}. " + "banking policy " * 110 for n in range(10)]
+        docs = [
+            Chunk(page_content=text, metadata={"source_url": f"https://a.et/{n}.pdf"})
+            for n, text in enumerate(passages)
+        ]
+        for question, read in (("What is the policy?", 7), ("ፖሊሲው ምንድን ነው?", 10)):
+            with self.subTest(question):
+                llm = Recorder(["It is a policy [1]."])
+                bot = RagChatBot(FakeVectorAdapter(docs), llm)
+                drain(bot.stream_answer(question, history=[]))
+                shown = [n for n in range(10) if f"Passage {n}." in llm.prompt]
+                self.assertEqual(shown, list(range(read)))
+
     def test_a_right_answer_is_written_once(self):
         events = self.ask(FakeLLMClient(["Half of it, 50% of the tax [1]."]))
         self.assertFalse(any("restart" in event for event in events))
