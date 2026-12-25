@@ -171,7 +171,7 @@ class NewsTests(AlertTestCase):
         self.assertEqual(self._titles(), set())
 
         Document.objects.filter(pk=event.document_id).update(
-            title="Fee schedule", summary="Trading fees."
+            title="Fee schedule", summary="Trading fees.", extracted_markdown="Fees"
         )
         self.assertEqual(self._titles(), {"Fee schedule"})
 

@@ -140,6 +140,9 @@ It does not download PDFs. Downloading belongs to
 document at a time:
 
 1. Download the PDF to a unique temp file (`/tmp/nbe_pdf_<random>.pdf`) so concurrent harvests never clobber each other.
+   What isn't a PDF or Word file by its first bytes, or can't be opened, raises
+   `NotADocumentError`: a warning, and a later try like a failed download. The
+   library lists a file only once it has been read (`Document.published`).
 2. Extract Markdown with `pymupdf4llm`.
 3. Delete the temp file in a `finally` block.
 4. Save Markdown to `Document.extracted_markdown`. Each PDF page starts with a
@@ -200,7 +203,9 @@ Document.objects.filter(embedded=False)
 Rules that no later law replaced come first, then whatever was registered in the last
 seven days, then the shortest, with a proclamation counted at a tenth of its length because it is the main
 law. A directive harvested today does not wait behind the backlog, and the daily
-budget covers as many documents as it can. For each document:
+budget covers as many documents as it can. To make one law searchable now, whatever
+its place in the queue:
+`python src/manage.py sync_docs --all --stage embed --document <id>`. For each document:
 
 1. Split the persisted Markdown into chunks. Chunks with almost no English (Amharic
    text, rows of bare figures) are left out. A document with none left gets

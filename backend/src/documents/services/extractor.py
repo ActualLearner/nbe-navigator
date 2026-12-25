@@ -20,6 +20,7 @@ from pathlib import Path
 import fitz
 from pymupdf4llm.helpers import pymupdf_rag
 
+from documents.services.errors import NotADocumentError
 from documents.services.language_filter import lacks_text_layer
 
 MULTISPACE_RE = re.compile(r"[ \t]{2,}")
@@ -98,7 +99,11 @@ def _extract_pdf(pdf: fitz.Document, title: str) -> str:
 def extract_pdf_to_text(pdf_path: Path | str, title: str | None = None) -> str:
     """Extract a PDF file from disk and return markdown as a string."""
     path = Path(pdf_path)
-    with fitz.open(path) as pdf:
+    try:
+        pdf = fitz.open(path)
+    except fitz.FileDataError as exc:
+        raise NotADocumentError(f"damaged file: {exc}") from exc
+    with pdf:
         return _extract_pdf(pdf, title or path.stem)
 
 

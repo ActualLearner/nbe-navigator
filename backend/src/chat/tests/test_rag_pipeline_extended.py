@@ -22,7 +22,9 @@ class RagPipelineExtendedTests(TransactionTestCase):
 
     def test_token_streaming_with_mocked_groq(self):
         chunks = [
-            self._chunk("https://nbe.gov.et/a.pdf", "Capital requirement is 5B."),
+            self._chunk(
+                "https://nbe.gov.et/a.pdf", "Capital requirement is 5 billion birr."
+            ),
         ]
         vector_store = FakeVectorAdapter(chunks)
 
