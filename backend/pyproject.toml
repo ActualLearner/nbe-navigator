@@ -17,7 +17,7 @@ dependencies = [
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pyjwt>=2.15.1",
-    "pymupdf4llm>=1.25.0.0",
+    "pymupdf4llm>=2.3",
     "python-dotenv>=1.2.4",
     "requests>=2.31",
     # <3: chat tracing uses start_transaction, which the 3.x API removes.
