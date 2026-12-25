@@ -9,7 +9,7 @@ engine + store pair; both the embed path and the chat path consume it, so
 calling for the adapter is cheap everywhere.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol, runtime_checkable
 from uuid import uuid4
 
@@ -18,7 +18,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 from .document import Chunk
 from .embeddings import EMBEDDING_DIMENSIONS, get_embeddings
-from .pgvector_store import PgVectorStore
+from .pgvector_store import PgVectorStore, PruneResult
 
 VECTOR_TABLE = "corpus_chunks"
 VECTOR_SIZE = EMBEDDING_DIMENSIONS
@@ -87,6 +87,10 @@ class ProductionVectorAdapter:
     ) -> None:
         """Delete a document's chunks, except the ids in ``keep``."""
         await self._store.adelete_by_source_url(source_url, keep=keep)
+
+    async def aprune(self, keep: Callable[[str], bool], *, delete: bool) -> PruneResult:
+        """Find the passages whose text ``keep`` refuses, and delete them if asked."""
+        return await self._store.aprune(keep, delete=delete)
 
     async def amove_source_url(self, old_url: str, new_url: str) -> None:
         """Give the chunks of one address to another."""

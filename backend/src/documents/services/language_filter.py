@@ -82,6 +82,16 @@ def readable_text(markdown_text: str) -> str:
     )
 
 
+def without_amharic_lines(text: str) -> str:
+    """The English lines of a law printed in both languages.
+
+    The text comes back whole if it says nothing in English.
+    """
+    lines = text.splitlines()
+    kept = "\n".join(line for line in lines if ethiopic_ratio(line) <= DROP_BLOCK_RATIO)
+    return kept if has_english(kept) else text
+
+
 def lacks_text_layer(markdown_text: str) -> bool:
     """Whether a PDF's extracted text says next to nothing for its number of pages.
 

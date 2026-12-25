@@ -199,9 +199,16 @@ routes:
    The LLM only writes prose and rephrases follow-ups; it never computes counts
    or decides which documents exist. Sources are collected from whichever
    retrievers actually contributed.
-4. **A check of its figures** (`chat.services.figures`): a rate or Birr amount that
-   stands in none of the excerpts, facts or earlier messages sends the question back
-   once, and a second one ends the answer with a warning.
+4. **A check of the answer**: a rate or Birr amount that stands in none of the excerpts,
+   facts or earlier messages (`chat.services.figures`) sends the question back once, and
+   a second one ends the answer with a warning. An answer in Amharic that nobody asked
+   for is sent back once too.
+
+Semantic retrieval takes the 10 nearest passages and the 3 that match the question's
+words best, because a table of rates says little to a vector. Many laws are printed in
+Amharic and English side by side; the Amharic lines reach the model only when the
+question is in Amharic or asks for it. They cost several tokens a letter, and a prompt
+over the first model's limit goes to a weaker one.
 
 When a retrieved law was replaced or amended (`documents.services.law_status`), a second
 search adds the best passages of those later laws, because an amendment is short and ranks

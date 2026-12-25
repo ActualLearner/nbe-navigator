@@ -78,14 +78,23 @@ class FailsSecond(FakeLLMClient):
             yield token
 
 
+class Recorder(FakeLLMClient):
+    prompt = ""
+
+    async def astream(self, messages):
+        self.prompt = self.prompt or str([m["content"] for m in messages])
+        async for token in super().astream(messages):
+            yield token
+
+
 class CheckedAnswerTests(TransactionTestCase):
     def setUp(self):
         factories.seed_sources()
 
-    def ask(self, llm):
-        docs = [Chunk(page_content=VAT, metadata={"source_url": "https://a.et/v.pdf"})]
+    def ask(self, llm, question="What is the VAT rate?", text=VAT):
+        docs = [Chunk(page_content=text, metadata={"source_url": "https://a.et/v.pdf"})]
         bot = RagChatBot(FakeVectorAdapter(docs), llm)
-        events = drain(bot.stream_answer("What is the VAT rate?", history=[]))
+        events = drain(bot.stream_answer(question, history=[]))
         return list(events)
 
     def test_an_invented_rate_is_answered_again(self):
@@ -106,6 +115,31 @@ class CheckedAnswerTests(TransactionTestCase):
         answer = self.ask(FailsSecond(["It is 6 percent [1]."]))[-1]["result"].answer
         self.assertTrue(answer.startswith("It is 6 percent [1]."))
         self.assertIn("I couldn't find 6 percent in the documents", answer)
+
+    def test_an_english_question_is_not_answered_in_amharic(self):
+        amharic = "የተጨማሪ እሴት ታክስ መጣኔ 50 በመቶ ነው [1]."
+        events = self.ask(FakeLLMClient([amharic, "It is 50 percent [1]."]))
+        self.assertEqual(events[-1]["result"].answer, "It is 50 percent [1].")
+
+        for question in (
+            "የታክስ መጣኔ ስንት ነው?",
+            "What is the VAT rate? Answer in Amharic.",
+        ):
+            with self.subTest(question):
+                events = self.ask(FakeLLMClient([amharic]), question)
+                self.assertFalse(any("restart" in event for event in events))
+
+    def test_only_a_question_in_amharic_gets_the_amharic_lines(self):
+        amharic = "የሚከፈለው ታክስ ሃምሳ በመቶ ነው"
+        for question, shown in (
+            ("What is the VAT rate?", False),
+            ("የታክስ መጣኔ ስንት ነው?", True),
+        ):
+            with self.subTest(question):
+                llm = Recorder(["It is 50 percent [1]."])
+                self.ask(llm, question, text=f"{amharic}\n{VAT}")
+                self.assertIn(VAT, llm.prompt)
+                self.assertEqual(amharic in llm.prompt, shown)
 
     def test_a_right_answer_is_written_once(self):
         events = self.ask(FakeLLMClient(["Half of it, 50% of the tax [1]."]))

@@ -36,6 +36,7 @@ from django.utils import timezone
 from core.llm import RESTART, LLMUnavailableError, build_llm
 from core.prompts import BaseMessage, MessagesPlaceholder, PromptTemplate
 from core.vector_store import VectorAdapter, get_vector_store
+from documents.services.language_filter import ethiopic_ratio, without_amharic_lines
 from documents.services.law_status import later_law_urls
 
 from .citations import (
@@ -158,7 +159,7 @@ _BASE_SYSTEM = (
     "you did find, if there is one. If the question is about something else "
     "altogether, don't answer it from memory: say in one sentence that you only "
     "answer from Ethiopia's official financial and tax documents.\n"
-    "- Reply in the language of the question.\n"
+    "- Reply in the language of the question, unless you are asked for another one.\n"
     "Cite the Context excerpts you use: put the excerpt's number in square "
     "brackets right after the claim it supports, e.g. [1], or [1][3] for "
     "several. Use only numbers that head an excerpt below; never cite "
@@ -183,6 +184,10 @@ _FIGURE_REMINDER = (
     "The excerpts don't contain {figures}. Answer the question again, using only "
     "figures that stand in the excerpts. If they don't give the figure that was asked "
     "for, say that you couldn't find it. Don't mention this correction."
+)
+_LANGUAGE_REMINDER = (
+    "Your answer is in Amharic. Unless the question is too, write it again in the "
+    "language of the question. Don't mention this correction."
 )
 _FIGURE_WARNING = (
     "\n\nI couldn't find {figures} in the documents I searched, so check the source "
@@ -217,6 +222,12 @@ _SCOPED_DOCUMENT_NOTE = (
     "excerpts; if they do not contain the answer, say so plainly instead of "
     "drawing on other documents.\n\n"
 )
+
+
+def _wants_amharic(question: str, history: list[BaseMessage]) -> bool:
+    """Whether a question is written in Amharic or, earlier or now, asks for it."""
+    asked = [question, *(m.content for m in history if m.role == "user")]
+    return ethiopic_ratio(question) > 0 or any("amharic" in a.lower() for a in asked)
 
 
 class RagChatBot:
@@ -540,11 +551,12 @@ class RagChatBot:
             yield str(self.llm)
 
     async def _checked_tokens(
-        self, messages: list[dict[str, str]], sources: list[str]
+        self, messages: list[dict[str, str]], sources: list[str], *, amharic: bool
     ) -> AsyncIterator[str]:
-        """Stream an answer, and a second one if it states a figure of its own.
+        """Stream an answer, and a second one if the first has a fault code can see.
 
-        If the second one does so too, a warning ends it.
+        That is a figure of its own, or Amharic where nobody asked for it. A figure of
+        its own in the second one too gets a warning.
         """
         parts: list[str] = []
         async for token in self._stream_llm(messages):
@@ -554,13 +566,16 @@ class RagChatBot:
                 parts.append(token or "")
             yield token
         first = "".join(parts)
-        invented = unsupported_figures(first, sources)
-        if not invented:
+        corrections = []
+        if invented := unsupported_figures(first, sources):
+            logger.warning("Answer with figures from no source: %s", invented)
+            corrections.append(_FIGURE_REMINDER.format(figures=" or ".join(invented)))
+        if not amharic and ethiopic_ratio(first) > 0.5:
+            logger.warning("Answer in Amharic to a question in another language")
+            corrections.append(_LANGUAGE_REMINDER)
+        if not corrections:
             return
 
-        logger.warning("Answer with figures from no source: %s", invented)
-        figures = " or ".join(invented)
-        correction = _FIGURE_REMINDER.format(figures=figures)
         yield RESTART
         parts.clear()
         try:
@@ -568,7 +583,7 @@ class RagChatBot:
                 [
                     *messages,
                     {"role": "assistant", "content": first},
-                    {"role": "user", "content": correction},
+                    {"role": "user", "content": "\n".join(corrections)},
                 ]
             ):
                 if token == RESTART:
@@ -663,7 +678,15 @@ class RagChatBot:
                 is_new_session,
                 is_document_scoped=bool(plan.explicit_document_ids),
             )
+            amharic = _wants_amharic(question, history)
             excerpts = await self._excerpts(docs)
+            if not amharic:
+                # A letter of Amharic costs several tokens, and a prompt over the first
+                # model's limit goes to a weaker one.
+                excerpts = [
+                    replace(e, texts=tuple(map(without_amharic_lines, e.texts)))
+                    for e in excerpts
+                ]
             inputs = self._chain_inputs(
                 question,
                 history,
@@ -682,7 +705,9 @@ class RagChatBot:
                     question,
                     *(message.content for message in history),
                 ]
-                async for token in self._checked_tokens(formatted_messages, grounding):
+                async for token in self._checked_tokens(
+                    formatted_messages, grounding, amharic=amharic
+                ):
                     if not token:
                         continue
                     if token == RESTART:

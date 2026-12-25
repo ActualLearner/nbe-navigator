@@ -435,5 +435,59 @@
    "https://nbe.gov.et/wp-content/uploads/2023/09/2019-20-First-Quarter.pdf"
   ],
   "passage": "6\\.0 ?(percent|%)"
+ },
+ {
+  "id": "everyday-01",
+  "kind": "everyday",
+  "question": "What is the VAT rate in Ethiopia?",
+  "expected": [
+   "https://www.mor.gov.et/DomesticProclamations/1755160957456-480715100-pdf-\u00e1\u008a\u00a0\u00e1\u008b\u008b\u00e1\u008c\u0085-\u00e1\u0089\u0081\u00e1\u008c\u00a5\u00e1\u0088\u00ad-341-2016.pdf"
+  ],
+  "passage": "any other case 15 percent"
+ },
+ {
+  "id": "everyday-02",
+  "kind": "everyday",
+  "question": "What are the income tax rates on a monthly salary?",
+  "expected": [
+   "https://www.mor.gov.et/DomesticProclamations/1786970364007-582645424-pdf-\u00e1\u008a\u00a0\u00e1\u008b\u008b\u00e1\u008c\u0085-\u00e1\u0089\u0081\u00e1\u008c\u00a5\u00e1\u0088\u00ad-1395-2017.pdf"
+  ],
+  "passage": "10,001 ?-14,000 30%"
+ },
+ {
+  "id": "everyday-03",
+  "kind": "everyday",
+  "question": "How much tax do I pay on my salary?",
+  "expected": [
+   "https://www.mor.gov.et/DomesticProclamations/1786970364007-582645424-pdf-\u00e1\u008a\u00a0\u00e1\u008b\u008b\u00e1\u008c\u0085-\u00e1\u0089\u0081\u00e1\u008c\u00a5\u00e1\u0088\u00ad-1395-2017.pdf"
+  ],
+  "passage": "10,001 ?-14,000 30%"
+ },
+ {
+  "id": "everyday-04",
+  "kind": "everyday",
+  "question": "At what turnover must a business register for VAT?",
+  "expected": [
+   "https://www.mor.gov.et/DomesticProclamations/1755160957456-480715100-pdf-\u00e1\u008a\u00a0\u00e1\u008b\u008b\u00e1\u008c\u0085-\u00e1\u0089\u0081\u00e1\u008c\u00a5\u00e1\u0088\u00ad-341-2016.pdf"
+  ],
+  "passage": "threshold is 2,000,000"
+ },
+ {
+  "id": "everyday-05",
+  "kind": "everyday",
+  "question": "How much tax does a landlord pay on rent?",
+  "expected": [
+   "https://www.mor.gov.et/DomesticProclamations/1786970364007-582645424-pdf-\u00e1\u008a\u00a0\u00e1\u008b\u008b\u00e1\u008c\u0085-\u00e1\u0089\u0081\u00e1\u008c\u00a5\u00e1\u0088\u00ad-1395-2017.pdf"
+  ],
+  "passage": "24,001-48,000 15%"
+ },
+ {
+  "id": "everyday-06",
+  "kind": "everyday",
+  "question": "How long do I have to object to a tax assessment?",
+  "expected": [
+   "https://www.mor.gov.et/DomesticProclamations/1755169454633-393503516-pdf-\u00e1\u008a\u00a0\u00e1\u008b\u008b\u00e1\u008c\u0085-\u00e1\u0089\u0081\u00e1\u008c\u00a5\u00e1\u0088\u00ad-983-2008-\u00e1\u008a\u00a5\u00e1\u008a\u0095\u00e1\u008c\u008d\u00e1\u0088\u008a\u00e1\u008b\u0098\u00e1\u008a\u009b.pdf"
+  ],
+  "passage": "objection to the decision.{0,80}21"
  }
 ]

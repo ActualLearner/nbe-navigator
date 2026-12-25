@@ -14,6 +14,7 @@ from documents.services.language_filter import (
     has_english,
     lacks_text_layer,
     readable_text,
+    without_amharic_lines,
 )
 
 AMHARIC_BLOCK = "ይህ የአማርኛ መግለጫ ነው። ሁሉም ቃላት የኢትዮጵያ ፊደል ይጠቀማሉ።"
@@ -78,6 +79,17 @@ class HasEnglishTests(TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(has_english(text), expected)
+
+
+class WithoutAmharicLinesTests(TestCase):
+    def test_a_law_in_both_languages_keeps_its_english(self):
+        english = "The rate of value added tax is 15 percent."
+        self.assertEqual(
+            without_amharic_lines(f"የተጨማሪ እሴት ታክስ ነው\n{english}\n፲፭ በመቶ ይሆናል"), english
+        )
+
+    def test_text_in_amharic_alone_stays(self):
+        self.assertEqual(without_amharic_lines("ታክስ ከፋይ\n12"), "ታክስ ከፋይ\n12")
 
 
 class FilterEnglishBlocksTests(TestCase):

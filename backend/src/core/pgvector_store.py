@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from core.document import Chunk
@@ -24,6 +26,18 @@ logger = logging.getLogger(__name__)
 
 _EXACT_TERM_PUNCTUATION = ".,;:!?()[]{}\"'"
 _RRF_K = 60
+# How many matches by words join the nearest passages. For 3 of the 9 test questions that
+# the vectors miss (Dec 2026) the passage is among them; 5 find one more, and a longer
+# prompt is refused by the first model more often.
+WORD_MATCHES = 3
+
+
+@dataclass(frozen=True)
+class PruneResult:
+    refused: int
+    kept: int
+    # Source addresses with no passage left.
+    emptied: list[str]
 
 
 def _quote_ident(identifier: str) -> str:
@@ -371,7 +385,10 @@ class PgVectorStore:
         k: int = 5,
         filter: dict | None = None,
     ) -> list[Chunk]:
-        """Cosine similarity search, falling back to keyword search on embedding errors."""
+        """The ``k`` nearest passages, then the best matches of its words among the rest.
+
+        Without an embedding the words alone decide.
+        """
         try:
             query_emb = await self.embedding_service.aembed_query(query)
         except Exception as exc:
@@ -396,6 +413,10 @@ class PgVectorStore:
                         )
                     else:
                         rows = await self._vector_search(cur, emb_str, k, filter)
+            if not terms:
+                nearest = {content for content, _ in rows}
+                by_words = await self._keyword_search(query, WORD_MATCHES, filter)
+                rows += [row for row in by_words if row[0] not in nearest]
 
         chunks: list[Chunk] = []
         for content_val, meta_val in rows:
@@ -406,6 +427,36 @@ class PgVectorStore:
                     meta_val = {}
             chunks.append(Chunk(page_content=content_val, metadata=meta_val or {}))
         return chunks
+
+    async def aprune(self, keep: Callable[[str], bool], *, delete: bool) -> PruneResult:
+        """Find the passages whose text ``keep`` refuses, and delete them if asked."""
+        table = _quote_ident(self.table_name)
+        refused: list[Any] = []
+        kept: Counter[str] = Counter()
+        emptied: set[str] = set()
+        conn = await self._get_conn()
+        async with conn, conn.transaction():
+            async with conn.cursor(name="prune") as cur:
+                await cur.execute(
+                    "SELECT langchain_id, langchain_metadata->>'source_url', content "
+                    f"FROM {table}"
+                )
+                async for chunk_id, url, content in cur:
+                    if keep(content):
+                        kept[url] += 1
+                    else:
+                        refused.append(chunk_id)
+                        emptied.add(url)
+            if delete and refused:
+                await conn.execute(
+                    f"DELETE FROM {table} WHERE langchain_id = ANY(%s::uuid[])",
+                    (refused,),
+                )
+        return PruneResult(
+            refused=len(refused),
+            kept=kept.total(),
+            emptied=sorted(url for url in emptied if not kept[url]),
+        )
 
     async def amove_source_url(self, old_url: str, new_url: str) -> None:
         """Give the chunks of one address to another."""
