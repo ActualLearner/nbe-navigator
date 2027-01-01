@@ -1,6 +1,6 @@
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-FROM python:3.12-slim AS base
+FROM python:3.15-slim AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
   gcc \
